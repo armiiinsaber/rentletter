@@ -74,14 +74,18 @@ const STATE = () => {
     applicants: document.querySelectorAll('#__next [id^="applicant-"]').length,
     fields: document.querySelectorAll('#__next input').length,
     nav: document.documentElement.dataset.nav || '',
+    landed: document.documentElement.hasAttribute('data-landed'),
     sheet: document.documentElement.classList.contains('rl-sheet-open'),
     same: window.__sameDocument === 'yes',
   };
 };
-// A real screen: no Loader, no picture, no transition, nothing moved, and the screen's own content
-// for its URL (the URL changes with the tap, before the screen arrives).
+// A real screen: no Loader, no picture, no transition, nothing moved, the screen's own content for
+// its URL (the URL changes with the tap, before the screen arrives), and its page landed with the
+// swipe listening (components/nav/RouteFrame.js html[data-landed]). A screen seen recently shows at
+// once, before its page lands, and looks exactly like it; the swipe waits for the page, so a gesture
+// started on the picture alone is refused, and under load (a slow data route) that window is wide.
 const content = (s) => (s.path === '/dashboard' ? s.cards > 0 : /^\/listing\//.test(s.path) ? s.applicants > 0 && s.cards === 0 : s.path === '/profile' ? s.fields > 0 && s.cards === 0 && s.applicants === 0 : false);
-const realScreen = (s) => !!s && /^\/(dashboard|listing\/[^/]+|profile)$/.test(s.path) && !s.routeLoading && !s.failed && !s.beneath && !s.snapshot && !s.busy && !s.moved && !s.nav && content(s);
+const realScreen = (s) => !!s && /^\/(dashboard|listing\/[^/]+|profile)$/.test(s.path) && !s.routeLoading && !s.failed && !s.beneath && !s.snapshot && !s.busy && !s.moved && !s.nav && s.landed && content(s);
 const onDashboard = (s) => realScreen(s) && s.path === '/dashboard' && s.cards > 0;
 async function waitFor(page, ok, ms) {
   const t0 = Date.now(); let s = null;

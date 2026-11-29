@@ -70,3 +70,20 @@ test('the gesture: where it starts, how it follows, how it ends', async () => {
   const m = await import('../lib/motion.js');
   assert.equal(m.NATIVE.push, 280); assert.equal(m.NATIVE.fade, 120);
 });
+
+test('landed: html[data-landed] marks the page landed with the swipe listening, and the walk waits for it', () => {
+  // A screen seen recently shows at once and looks exactly like its page while the page is still on
+  // its way; the swipe waits for the page (no swipe while a screen is on its way), so the walk's real
+  // screen is one whose page has landed (edge-swipe-flake: under load the window is wide).
+  const f = src('components/nav/RouteFrame.js');
+  assert.match(f, /const mark = \(\) => \{ if \(!active && !shown\) html\.setAttribute\('data-landed', ''\); else html\.removeAttribute\('data-landed'\); \};/, 'on when nothing is in flight and nothing stands in the page\'s place');
+  assert.match(f, /const uninstallEdge = installEdgeBack\(\{ allowed: edgeAllowed, open: edgeOpen, commit: edgeCommit, close: drop \}\);\s*\n\s*mark\(\);/, 'on from the moment the swipe listens');
+  assert.match(f, /const id = \+\+seq; active = \{ id, url \}; mark\(\);/, 'off from the start of a navigation');
+  assert.match(f, /at\.current = url; scope\(new URL\(url, window\.location\.href\)\.pathname\); mark\(\);/, 'on again when it lands');
+  assert.match(f, /arm\(id, prev\.url, 1\);\s*\n\s*mark\(\);\s*\n\s*window\.history\.back\(\);/, 'off while a completed swipe goes back');
+  assert.match(f, /if \(url\) forgetData\(url\);\s*\n\s*mark\(\);/, 'and when a navigation ends without arriving');
+  assert.match(f, /uninstallEdge\(\); html\.removeAttribute\('data-landed'\);/, 'off once the swipe no longer listens');
+  const walk = src('tests/routes/edgeWebkit.test.mjs');
+  assert.match(walk, /landed: document\.documentElement\.hasAttribute\('data-landed'\),/);
+  assert.match(walk, /const realScreen = \(s\) => [^\n]*!s\.nav && s\.landed && content\(s\);/, 'a real screen is a landed one');
+});

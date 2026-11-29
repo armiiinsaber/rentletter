@@ -13,15 +13,18 @@
 // the phone's floating surfaces (fix/phone-standalone) joined lane a; the phone's shell
 // (fix/phone-shell) joined lane b, the shorter one by then. The listing photos walk
 // (listing-details-photos, about 50s an engine) joined lane a, the shorter one by 60s or more. The
-// installed app's touch walk (native-feel) joined lane a, the shorter one by 20s or more.
+// installed app's touch walk (native-feel) joined lane a, the shorter one by 20s or more. The phone
+// shell walk's top bar scan (native-feel) made lane b the longer one by 31s in WebKit and 53s in
+// Chrome, so the reconsider walk (about 20s an engine) moved to lane a (edge-swipe-flake).
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
     'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'photosWebkit', 'touchWebkit',
+    'reconsiderWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
-    'reconsiderWebkit', 'mlsWebkit', 'docsFirstWebkit', 'brandKitWebkit', 'logoWebkit', 'profileCircleWebkit', 'fitWebkit',
+    'mlsWebkit', 'docsFirstWebkit', 'brandKitWebkit', 'logoWebkit', 'profileCircleWebkit', 'fitWebkit',
     'doorWebkit', 'integrityWebkit', 'billingOffWebkit', 'officeWebkit', 'partiesWebkit', 'creditWebkit', 'dashboardWebkit',
     'applyWebkit', 'phoneShellWebkit',
   ]),

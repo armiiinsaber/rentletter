@@ -41,6 +41,12 @@
 // left (routes.js rememberScreen), else its Loader. A completed swipe hands that picture to the
 // frame in the Loader's place, under the same watch, until the screen itself arrives, scrolled
 // where it was left.
+// LANDED: html[data-landed] is on while no navigation is in flight and the screen on view is the
+// page at its URL, from the moment the swipe's listener is attached. It is off from the start of a
+// navigation until it lands or ends with nothing in its place. A seen screen drawn at once looks
+// exactly like its page while the page is still on its way, and the swipe from the edge waits for
+// the page (no swipe while a screen is still on its way), so a walk reads this before a gesture
+// (tests/routes/edgeWebkit.test.mjs).
 import { useEffect, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import Router, { useRouter } from 'next/router';
@@ -89,6 +95,8 @@ export default function RouteFrame({ children }) {
     let moving = null; // the view transition on screen
     let restore = null; // { url, y }: where a screen gone back to by a swipe was scrolled
     let aimed = null; // { x, y, at }: a tap that came during it
+    // html[data-landed] (above): on when nothing is in flight and nothing stands in the page's place.
+    const mark = () => { if (!active && !shown) html.setAttribute('data-landed', ''); else html.removeAttribute('data-landed'); };
     // The watch on a Loader: round 1 retries once by itself, round 2 shows the line and the pill.
     const arm = (id, url, round) => {
       clearTimeout(watch);
@@ -114,7 +122,7 @@ export default function RouteFrame({ children }) {
       if (!shown && !moving) rememberScreen(at.current, captureScreen());
       if (restore && !samePath(restore.url, url)) restore = null;
       clearTimeout(clearing); clearTimeout(watch);
-      const id = ++seq; active = { id, url };
+      const id = ++seq; active = { id, url }; mark();
       const again = retrying && samePath(retrying.url, url) ? retrying : null; retrying = null;
       const dir = takeDirection() || (to.depth < from.depth ? 'back' : 'push');
       // Nothing slides at 1024 and wider, on any navigation: the sidebar and the header controls
@@ -165,7 +173,7 @@ export default function RouteFrame({ children }) {
       setHeading(null);
       active = null; shown = null; retrying = null; clearTimeout(watch); clearTimeout(clearing);
       settleAhead(); trailLanded(url);
-      at.current = url; scope(new URL(url, window.location.href).pathname);
+      at.current = url; scope(new URL(url, window.location.href).pathname); mark();
       const back = restore && samePath(restore.url, url) ? restore : null; restore = null;
       // Gone back by a swipe: the screen itself, where it was left (as its picture showed it).
       if (back) { flushSync(() => setPending(null)); window.scrollTo({ top: back.y, left: 0, behavior: 'instant' }); }
@@ -179,6 +187,7 @@ export default function RouteFrame({ children }) {
     const failed = (err, url) => {
       clearTimeout(watch); active = null;
       if (url) forgetData(url);
+      mark();
       // A cancelled navigation is usually followed at once by the next, which marks its own place.
       setHeading(null);
       if (landed) { landed(); landed = null; } later = null;
@@ -186,10 +195,10 @@ export default function RouteFrame({ children }) {
         if (retrying && samePath(retrying.url, url)) return; // a retry of this screen takes over the Loader
         // The next navigation usually starts in the same moment and decides what shows; if none
         // does, the screen underneath shows.
-        clearing = setTimeout(() => { if (!active) { shown = null; setPending(null); } }, 0);
+        clearing = setTimeout(() => { if (!active) { shown = null; setPending(null); mark(); } }, 0);
         return;
       }
-      shown = null; retrying = null; setPending(null);
+      shown = null; retrying = null; setPending(null); mark();
     };
     // A back while a screen was on its way: its entry is forward history now.
     const popped = () => { settleAhead(); trailPopped(); };
@@ -240,9 +249,11 @@ export default function RouteFrame({ children }) {
       }
       // The same watch as any Loader, from now: never permanent, even if the back never began.
       const id = ++seq; active = { id, url: prev.url }; arm(id, prev.url, 1);
+      mark();
       window.history.back();
     };
     const uninstallEdge = installEdgeBack({ allowed: edgeAllowed, open: edgeOpen, commit: edgeCommit, close: drop });
+    mark(); // the swipe's listener is attached: landed, unless a navigation is already in flight
     // A tap during a transition: the transition ends, and the tap goes where it was aimed. On the
     // window, in the capture phase, so it comes before the press and the tap resolver.
     const touched = (e) => {
@@ -270,7 +281,7 @@ export default function RouteFrame({ children }) {
       window.removeEventListener('pointerdown', touched, true); window.removeEventListener('click', clicked, true);
       Router.events.off('routeChangeStart', start); Router.events.off('routeChangeComplete', done); Router.events.off('routeChangeError', failed);
       Router.events.off('beforeHistoryChange', alignAhead); window.removeEventListener('popstate', popped);
-      clearTimeout(watch); clearTimeout(clearing); uninstallEdge();
+      clearTimeout(watch); clearTimeout(clearing); uninstallEdge(); html.removeAttribute('data-landed');
     };
   }, []);
   // A screen seen recently is its page itself (components/nav/routes.js registerScreenView), drawn in
