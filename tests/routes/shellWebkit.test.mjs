@@ -368,7 +368,7 @@ async function deskWalk(browser, tag) {
     await open(phone);
     assert.equal(await visible(phone, '[data-shell-side]'), false, `${tag}: no sidebar`);
     assert.equal(await visible(phone, '[data-needs-you]'), false, `${tag}: Needs you is the bell's on a phone`);
-    const tabs = await phone.locator('[data-main-nav]').evaluate((n) => { const r = n.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), height: Math.round(r.height), items: [...n.querySelectorAll('[data-nav], [data-tab-new]')].map((e) => e.getAttribute('data-nav') || 'new'), current: [...n.querySelectorAll('[aria-current="page"]')].map((e) => e.getAttribute('data-nav')), red: getComputedStyle(n.querySelector('[data-tab-new]')).backgroundColor }; });
+    const tabs = await phone.locator('[data-main-nav]').evaluate((n) => { const r = n.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(innerWidth - r.right), bottom: Math.round(innerHeight - r.bottom), height: Math.round(r.height), items: [...n.querySelectorAll('[data-nav], [data-tab-new]')].map((e) => e.getAttribute('data-nav') || 'new'), current: [...n.querySelectorAll('[aria-current="page"]')].map((e) => e.getAttribute('data-nav')), red: getComputedStyle(n.querySelector('[data-tab-new] .mn-new-disc')).backgroundColor }; });
     assert.deepEqual(tabs, { left: 16, right: 16, bottom: 16, height: 68, items: ['listings', 'pipeline', 'new', 'circle', 'profile'], current: ['listings'], red: 'rgb(215, 32, 39)' }, `${tag}: the tab bar`);
     // The report sent above: nothing waits, so the board is one compact row (fix/phone-standalone);
     // with L1's report unsent again, the four tiles two by two.

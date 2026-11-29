@@ -37,7 +37,9 @@ const FounderPill = ({ r }) => (r.accountStatus === 'founding' ? (
   </span>
 ) : r.accountStatus === 'trialing' ? <span className="ad-pill trial">Trial</span> : r.accountStatus === 'trial_expired' ? <span className="ad-pill quiet">Trial ended</span> : r.accountStatus === 'paid' ? <span className="ad-pill on">Paid</span> : r.accountStatus === 'past_due' ? <span className="ad-pill danger">Past due</span> : null);
 
-const COLS = [['email', 'Email'], ['name', 'Name'], ['brokerage', 'Brokerage'], ['province', 'Prov'], ['signupAt', 'Signed up'], ['listings', 'Listings'], ['applications', 'Applications'], ['lastActivity', 'Last activity'], ['active', 'Status']];
+// The headings are the words the phone's cards use (joined, apps, seen), so the table holds its
+// widest values at 1280 without a column squeezed to one word a line.
+const COLS = [['email', 'Email'], ['name', 'Name'], ['brokerage', 'Brokerage'], ['province', 'Prov'], ['signupAt', 'Joined'], ['listings', 'Listings'], ['applications', 'Apps'], ['lastActivity', 'Seen'], ['active', 'Status']];
 
 export default function Admin({ authed: initialAuthed }) {
   const router = useRouter();
@@ -204,8 +206,8 @@ export default function Admin({ authed: initialAuthed }) {
                 <tr key={r.id} className={sel.has(r.id) ? 'sel' : ''}>
                   <td><input type="checkbox" aria-label={`Select ${r.email || r.name}`} checked={sel.has(r.id)} onChange={() => toggle(r.id)} /></td>
                   <td className="ad-mono"><span className="ad-email" title={r.email || undefined}>{r.email || '—'}</span></td>
-                  <td style={{ fontWeight: 700 }}>{r.name || <span style={{ color: C.instMute, fontWeight: 500 }}>—</span>} <FounderPill r={r} />{r.promoCodeUsed && <span className="ad-mono" style={{ color: C.instMute, marginLeft: 6 }} title="Promo code used">{r.promoCodeUsed}</span>}</td>
-                  <td>{r.brokerage || '—'}</td>
+                  <td style={{ fontWeight: 700 }}><span className="ad-name">{r.name || <span style={{ color: C.instMute, fontWeight: 500 }}>—</span>}</span> <FounderPill r={r} />{r.promoCodeUsed && <span className="ad-mono" style={{ color: C.instMute, marginLeft: 6 }} title="Promo code used">{r.promoCodeUsed}</span>}</td>
+                  <td><span className="ad-brok">{r.brokerage || '—'}</span></td>
                   <td>{r.province || '—'}</td>
                   <td className="ad-num" style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.signupAt)}</td>
                   <td className="ad-num">{r.listings}</td>
@@ -312,9 +314,9 @@ export default function Admin({ authed: initialAuthed }) {
         .ad-table-card { overflow-x: auto; -webkit-overflow-scrolling: touch; }
         .ad-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 900px; }
         .ad-table th { text-align: left; padding: 0; border-bottom: 1px solid ${C.instRule}; white-space: nowrap; }
-        .ad-table th button { font: inherit; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: ${C.instMute}; font-weight: 700; padding: 12px 12px; background: transparent; border: none; cursor: pointer; width: 100%; text-align: left; min-height: 44px; }
+        .ad-table th button { font: inherit; font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; color: ${C.instMute}; font-weight: 700; padding: 12px 10px; background: transparent; border: none; cursor: pointer; width: 100%; text-align: left; min-height: 44px; }
         .ad-table th button[aria-sort] { color: ${C.instText}; }
-        .ad-table td { padding: 10px 12px; border-bottom: 1px solid ${C.instRule}; vertical-align: middle; color: ${C.instText}; }
+        .ad-table td { padding: 10px; border-bottom: 1px solid ${C.instRule}; vertical-align: middle; color: ${C.instText}; }
         .ad-table tr:last-child td { border-bottom: none; }
         .ad-table tr.sel td { background: rgba(var(--c-red-bright-rgb), 0.08); }
         .ad-table input[type="checkbox"], .ad-row input[type="checkbox"] { width: 20px; height: 20px; accent-color: ${C.redFill}; }
@@ -324,6 +326,10 @@ export default function Admin({ authed: initialAuthed }) {
            320), the whole address on hover, and in the checkbox's name. */
         .ad-email { display: block; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .ad-table .ad-email { max-width: 280px; }
+        /* A name is one line (a long two word name broke into one word a line at 1280), and a
+           brokerage two balanced lines at most: its column keeps the room for that. */
+        .ad-table .ad-name { white-space: nowrap; }
+        .ad-table .ad-brok { display: block; min-width: 13em; text-wrap: balance; }
         .ad-row input[type="checkbox"] { margin-top: 2px; flex-shrink: 0; }
         .ad-row.sel { border-color: ${C.redBright}; }
         /* Below 345px an email stays on one line: the row's own face at 13px, where the fixed width one runs out of room. */

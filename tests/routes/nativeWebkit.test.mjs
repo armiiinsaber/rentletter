@@ -3,7 +3,7 @@
 //   1. Realtor navigation never reloads: the dashboard to a listing and back stays one document, the
 //      push and the back run as view transitions with their direction (a crossfade under reduced
 //      motion), and nothing is left transformed afterwards.
-//   2. The press: a held finger scales a control to 0.98 after the rest time, a tap shows it too, a
+//   2. The press: a held finger scales a control to 0.97 after the rest time, a tap shows it too, a
 //      move of more than a few pixels or a scroll drops it, a disabled control never reacts, reduced
 //      motion dips the opacity instead, and the tenant pages have none.
 //   3. Pipeline: the whole card opens and closes, the controls inside keep their own action, Enter
@@ -119,7 +119,7 @@ async function press(browser, tag) {
   // Held: nothing before the rest time, the press after it, gone after the let go.
   let r = await PROBE(page, btn, [['down'], ['wait', 30], ['read'], ['wait', 250], ['read'], ['up'], ['wait', 300], ['read']]);
   assert.deepEqual(r.map((x) => x.pressing), [false, true, false], `${tag}: held, after the rest time`);
-  assert.ok(Math.abs(parseFloat(r[1].scale) - 0.98) < 0.002, `${tag}: 0.98, read ${r[1].scale}`);
+  assert.ok(Math.abs(parseFloat(r[1].scale) - 0.97) < 0.002, `${tag}: 0.97, read ${r[1].scale}`);
   // A quick tap still shows it.
   r = await PROBE(page, btn, [['down'], ['wait', 20], ['up'], ['wait', 30], ['read'], ['wait', 300], ['read']]);
   assert.deepEqual(r.map((x) => x.pressing), [true, false], `${tag}: a tap shows it`);
@@ -156,7 +156,8 @@ async function press(browser, tag) {
 // ── 3. Pipeline ──────────────────────────────────────────────────────────────────────────────
 async function pipeline(browser, tag) {
   const { ctx, page } = await phone(browser);
-  await open(page, '/demo/dashboard');
+  // The Pipeline view (the dashboard's Listings view shows a summary of it, components/dashboard/PipelineSoon.js).
+  await open(page, '/demo/dashboard?view=pipeline');
   const card = page.locator('#people li[data-person]').first().locator('[role=button][aria-expanded]').first();
   await card.scrollIntoViewIfNeeded();
   const expanded = () => card.getAttribute('aria-expanded');

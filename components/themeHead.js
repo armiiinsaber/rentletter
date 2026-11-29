@@ -54,3 +54,17 @@ html[data-theme-switch] *, html[data-theme-switch] *::before, html[data-theme-sw
 // Before the first paint (pages/_document.js): the stored choice onto html[data-theme], unless the
 // page is always light. Anything but light or dark, or no storage, is Automatic.
 export const THEME_HEAD = `(function(){var d=document.documentElement;try{if(d.hasAttribute('data-theme-lock')||${ALWAYS_LIGHT}.test(location.pathname)){d.setAttribute('data-theme','light');d.setAttribute('data-theme-lock','');return;}var p=null;try{p=window.localStorage.getItem('${STORAGE_KEY}');}catch(e){}if(p==='light'||p==='dark')d.setAttribute('data-theme',p);else d.removeAttribute('data-theme');}catch(e){}})();`;
+
+// The page's paper on html and body from the first paint, before any other stylesheet and before
+// any script (pages/_document.js): the light paper, and the dark one wherever the dark theme is in
+// force, by the device or by the choice. :where() keeps it under every rule of the page, so the
+// canvas of components/ui.js (the tenant pages' deep paper, the office's ink) takes over as it is
+// read: between two screens, and before JavaScript runs, the window is never white.
+export const FIRST_PAINT_CSS = `:where(html),:where(html) :where(body){background-color:${LIGHT.paper}}`
+  + `@media screen and (prefers-color-scheme: dark){:where(html:not([data-theme="light"])),:where(html:not([data-theme="light"])) :where(body){background-color:${DARK.paper}}}`
+  + `:where(html[data-theme="dark"]),:where(html[data-theme="dark"]) :where(body){background-color:${DARK.paper}}`;
+// The installed app, marked before the first paint (html.rl-standalone): iOS sets
+// navigator.standalone, other browsers match the display mode. The phone's top bar reads it
+// (components/dashboard/DashboardHeader.js APP_TOP), so it is drawn at its height from the start;
+// components/UprightOverlay.js keeps the same mark after.
+export const STANDALONE_HEAD = `(function(){try{var n=window.navigator;if(n.standalone===true||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches))document.documentElement.classList.add('rl-standalone');}catch(e){}})();`;

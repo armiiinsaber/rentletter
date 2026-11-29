@@ -1,8 +1,10 @@
 // components/dashboard/MainNav.js
 // The realtor's main navigation on a phone, under 1024px: a floating glass tab bar at the bottom of
 // the window, inset 16px from its edges, 68px tall, fully rounded, above the home indicator:
-// Listings, Pipeline, the red New listing in the middle (round and raised, the one main action),
-// Circle and Profile. The current tab is ink, the others grey. Between these places nothing slides
+// Listings, Pipeline, the red New listing in the middle (a red disc inside the bar, its centre level
+// with the other tabs' icons, the one main action), Circle and Profile. Every tab is ink: the current
+// one heavier, its icon's stroke too (on the clear glass a grey word faded into a dark card passing
+// under it). Between these places nothing slides
 // (components/nav/RouteFrame.js, routes.js isMainSection), and Listings and Pipeline are views of the
 // dashboard, chosen in place. At 1024 and wider the sidebar (components/dashboard/DashShell.js) takes
 // its place and the bar is not drawn. The Circle tab carries a small red dot while a request waits
@@ -10,6 +12,9 @@
 // caller's own id on the server) through useCirclePending, which the sidebar reads too: one request
 // for both. The sandbox draws it too, over its own sample Circle (lib/demoAdapter.js). No count, or
 // a failed read: no dot.
+// THE GLASS is the clear one (components/ui.js --glass-fill-tab, --glass-blur-tab): the cards show
+// through the bar as they pass under it. Its words and icons carry a halo of the page's paper right
+// around them, so they stay clear over a white card, dark text or a red button passing under.
 // The bar is fixed to the screen at every moment: at rest, as the page scrolls, while a sheet is
 // up, as a screen pushes in or goes back, and after the theme changes. It is drawn on the body,
 // outside the page (components/FloatLayer.js), so nothing that moves the page can carry it, and
@@ -18,14 +23,16 @@
 // components/dashboard/DashShell.js .ds-tabbed); a view shorter than the screen gets no more room
 // than that and does not scroll. In a view transition it is a picture of its own
 // (view-transition-name rl-main-nav): it stays where it is while the page moves, and fades where the
-// next screen has no bar.
+// next screen has no bar. While the keyboard is up (components/nav/keyboard.js) the bar and its
+// fade step out of the way at once, and come back when it closes.
 // THE FADE behind it: fixed to the bottom of the screen, from FADE_ABOVE px above the bar (12, less
 // than END_GAP, so at the end of a view it starts under the gap and never shows as an empty band) to
 // the very bottom edge, the home indicator's area included, the page's own paper from clear at its
 // top to solid by the middle of the bar and under it, so what scrolls down to the bar fades out and
-// nothing shows in the gap under the bar or around its round ends. Under the bar, never over it,
-// and never a target (pointer-events none); on the body with the bar, and in a view transition a
-// picture of its own (rl-main-fade) that holds still and fades with it.
+// nothing shows in the gap under the bar or beside its round ends. Behind the bar itself it is open
+// (a mask the bar's own shape), so what passes under the bar shows through its glass. Under the
+// bar, never over it, and never a target (pointer-events none); on the body with the bar, and in a
+// view transition a picture of its own (rl-main-fade) that holds still and fades with it.
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { C } from '../theme';
@@ -34,6 +41,7 @@ import { useFloating } from '../FloatLayer';
 import { NATIVE } from '../../lib/motion';
 import { useAdapter } from '../../lib/dashboardAdapter';
 import { linkProps, isHere, placeOf, useHeading, goView, routeOf } from '../nav/routes';
+import { useKeyboard } from '../nav/keyboard';
 
 export const CIRCLE_PATH = '/circle';
 // The bar's height, its inset from the screen's sides and bottom, and the fade above it.
@@ -86,6 +94,8 @@ export default function MainNav({ current: onView, onNew = null }) {
   // Its box at the end of the body, once the bar is drawn there (components/FloatLayer.js); null
   // while in place.
   const host = useFloating({ where: 'end' });
+  // The keyboard: the bar steps out of its way (html[data-keyboard], below).
+  useKeyboard();
   // The tab tapped is marked at once (components/nav/RouteFrame.js), else the one on view.
   const heading = useHeading();
   const current = (heading && tabOf(placeOf(heading))) || tabOf(onView) || onView;
@@ -102,7 +112,7 @@ export default function MainNav({ current: onView, onNew = null }) {
       return (
         <span key="new" className="mn-new-slot">
           <button type="button" className="mn-new" aria-label="New listing" data-tab-new="" onClick={(e) => onNew && onNew(e)}>
-            <Icon name="plus" size={24} strokeWidth={2} />
+            <span className="mn-new-disc" aria-hidden="true"><Icon name="plus" size={26} strokeWidth={2.2} /></span>
           </button>
         </span>
       );
@@ -135,24 +145,48 @@ export default function MainNav({ current: onView, onNew = null }) {
       <style jsx>{`
         /* Fixed to the screen: inset 16px from its sides and above the home indicator. */
         .mn { position: fixed; z-index: 70; left: ${TAB_INSET}px; right: ${TAB_INSET}px; bottom: calc(${TAB_INSET}px + var(--safe-bottom)); height: ${TAB_H}px; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; padding: 0 6px; border-radius: 999px; box-shadow: inset 0 1px 0 var(--glass-hi), 0 0 0 1px var(--glass-edge), 0 10px 30px rgba(var(--c-shadow-rgb), 0.12); }
-        .mn :global(.mn-item) { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; height: 56px; border-radius: 999px; color: ${C.inkSoft}; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+        .mn :global(.mn-item) { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; height: 56px; border-radius: 999px; color: ${C.ink}; text-decoration: none; -webkit-tap-highlight-color: transparent; }
         .mn :global(.mn-item[aria-current='page']) { color: ${C.ink}; }
         .mn :global(.mn-item:focus-visible) { outline: none; box-shadow: 0 0 0 2px ${C.ink}; }
         .mn :global(.mn-icon) { position: relative; display: inline-flex; }
-        .mn :global(.mn-label) { font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; letter-spacing: 0.01em; }
+        .mn :global(.mn-label) { font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; letter-spacing: 0.01em; text-shadow: 0 0 1px rgba(var(--c-paper-rgb), 1), 0 0 3px rgba(var(--c-paper-rgb), 0.95), 0 0 7px rgba(var(--c-paper-rgb), 0.85), 0 0 14px rgba(var(--c-paper-rgb), 0.6); }
+        /* The halo around each icon, the same paper as around the words. */
+        .mn :global(.mn-icon svg) { filter: drop-shadow(0 0 1px rgba(var(--c-paper-rgb), 1)) drop-shadow(0 0 4px rgba(var(--c-paper-rgb), 0.9)) drop-shadow(0 0 9px rgba(var(--c-paper-rgb), 0.6)); }
         .mn :global(.mn-item[aria-current='page'] .mn-label) { font-weight: 800; }
         .mn :global(.mn-dot) { position: absolute; top: -2px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: ${C.red}; box-shadow: 0 0 0 2px ${C.paper}; }
         .mn :global(.mn-sr) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-        /* The one main action: round, red, raised above the bar. */
-        .mn :global(.mn-new-slot) { display: flex; justify-content: center; }
-        .mn :global(.mn-new) { display: inline-flex; align-items: center; justify-content: center; width: 60px; height: 60px; margin-top: -22px; border-radius: 50%; background: ${C.redFill}; color: ${C.onRed}; border: 3px solid ${C.paper}; box-shadow: 0 8px 20px rgba(var(--c-red-fill-rgb), 0.32), 0 2px 4px rgba(var(--c-shadow-rgb), 0.12); cursor: pointer; }
-        .mn :global(.mn-new:focus-visible) { outline: none; box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }
+        /* The one main action: a red disc inside the bar, nothing of it above the bar's top edge.
+           The button is the whole slot, as tall and as wide as a tab, so its target is a tab's;
+           the disc sits where the tabs' icons sit, its centre on theirs, with the room a tab gives
+           its label (the 3px gap and the 11px line) left empty under it. */
+        .mn :global(.mn-new-slot) { display: flex; justify-content: center; min-width: 0; }
+        .mn :global(.mn-new) { display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; padding: 0 0 14px; border-radius: 999px; background: transparent; border: none; cursor: pointer; }
+        .mn :global(.mn-new-disc) { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: ${C.redFill}; color: ${C.onRed}; box-shadow: 0 4px 12px rgba(var(--c-red-fill-rgb), 0.3), 0 1px 2px rgba(var(--c-shadow-rgb), 0.12); }
+        .mn :global(.mn-new:focus-visible) { outline: none; }
+        .mn :global(.mn-new:focus-visible .mn-new-disc) { box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }
+        /* The keyboard is up (components/nav/keyboard.js): the bar and its fade out of its way. */
+        :global(html[data-keyboard]) .mn, :global(html[data-keyboard] .mn-fade) { visibility: hidden; }
         @media (max-width: 344.98px) { .mn { left: 12px; right: 12px; } .mn :global(.mn-label) { font-size: 10px; } }
         @media (min-width: 1024px) { .mn { display: none; } }
-        /* The fade: the paper, clear FADE_ABOVE px over the bar, solid by the middle of the bar and
-           to the screen's bottom edge. The stops ease in, so it never reads as a band. */
+        /* The fade: the paper, clear FADE_ABOVE px over the bar, still light at the bar's top edge (the
+           glass takes over there), solid by the middle of the bar and to the screen's bottom edge.
+           The stops ease in, so it never reads as a band. */
         :global(.mn-fade) { position: fixed; z-index: 69; left: 0; right: 0; bottom: 0; height: calc(${FADE_ABOVE + TAB_H + TAB_INSET}px + var(--safe-bottom)); pointer-events: none;
-          background: linear-gradient(to bottom, rgba(var(--c-paper-rgb), 0) 0, rgba(var(--c-paper-rgb), 0.38) ${FADE_ABOVE * 0.5}px, rgba(var(--c-paper-rgb), 0.7) ${FADE_ABOVE}px, rgba(var(--c-paper-rgb), 0.9) ${FADE_ABOVE + TAB_H * 0.3}px, ${C.paper} ${FADE_ABOVE + TAB_H * 0.5}px, ${C.paper} 100%); }
+          background: linear-gradient(to bottom, rgba(var(--c-paper-rgb), 0) 0, rgba(var(--c-paper-rgb), 0.12) ${FADE_ABOVE}px, rgba(var(--c-paper-rgb), 0.55) ${FADE_ABOVE + TAB_H * 0.25}px, ${C.paper} ${FADE_ABOVE + TAB_H * 0.5}px, ${C.paper} 100%); }
+        /* Open behind the bar: the bar's own shape cut out of the fade (its two round ends, half
+           discs of its radius, and the straight between them, each its own mask layer, taken out
+           of the whole), so what passes under the bar shows through its glass; beside the bar and
+           under it the fade stays. --mn-in is the bar's inset from the screen's sides. */
+        :global(.mn-fade) { --mn-in: ${TAB_INSET}px;
+          -webkit-mask-image: radial-gradient(circle at 100% 50%, ${C.ink} ${TAB_H / 2 - 0.5}px, transparent ${TAB_H / 2}px), radial-gradient(circle at 0 50%, ${C.ink} ${TAB_H / 2 - 0.5}px, transparent ${TAB_H / 2}px), linear-gradient(${C.ink}, ${C.ink}), linear-gradient(${C.ink}, ${C.ink});
+          -webkit-mask-size: ${TAB_H / 2}px ${TAB_H}px, ${TAB_H / 2}px ${TAB_H}px, calc(100% - 2 * (var(--mn-in) + ${TAB_H / 2}px)) ${TAB_H}px, 100% 100%;
+          -webkit-mask-position: var(--mn-in) ${FADE_ABOVE}px, right var(--mn-in) top ${FADE_ABOVE}px, calc(var(--mn-in) + ${TAB_H / 2}px) ${FADE_ABOVE}px, 0 0;
+          -webkit-mask-repeat: no-repeat; -webkit-mask-composite: xor, xor, xor, source-over;
+          mask-image: radial-gradient(circle at 100% 50%, ${C.ink} ${TAB_H / 2 - 0.5}px, transparent ${TAB_H / 2}px), radial-gradient(circle at 0 50%, ${C.ink} ${TAB_H / 2 - 0.5}px, transparent ${TAB_H / 2}px), linear-gradient(${C.ink}, ${C.ink}), linear-gradient(${C.ink}, ${C.ink});
+          mask-size: ${TAB_H / 2}px ${TAB_H}px, ${TAB_H / 2}px ${TAB_H}px, calc(100% - 2 * (var(--mn-in) + ${TAB_H / 2}px)) ${TAB_H}px, 100% 100%;
+          mask-position: var(--mn-in) ${FADE_ABOVE}px, right var(--mn-in) top ${FADE_ABOVE}px, calc(var(--mn-in) + ${TAB_H / 2}px) ${FADE_ABOVE}px, 0 0;
+          mask-repeat: no-repeat; mask-composite: exclude, exclude, exclude, add; }
+        @media (max-width: 344.98px) { :global(.mn-fade) { --mn-in: 12px; } }
         @media (min-width: 1024px) { :global(.mn-fade) { display: none; } }
         :global(.mn-fade[data-float='body']) { view-transition-name: rl-main-fade; }
         /* On the body, a picture of its own in a view transition: it holds still while the page

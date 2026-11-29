@@ -34,6 +34,8 @@
 //  10. The CRM's List view: before db/027 every record and one quiet line; after it the pinned
 //      question, the prospects by priority with their category labels, the filters, every block
 //      balanced, and the prospect sheet, whose status change moves the card on the board.
+//  11. The realtors table with the long brokerage and names at the long end: at 1280 every cell
+//      one line or two balanced ones and the table inside its card; the cards at 390 and 320 too.
 // Screenshots to /tmp/office/<engine>/. A WebKit walk fails, never skips, when the binary is missing.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -528,6 +530,30 @@ async function walk(type, opts, engine) {
     const lead = (await (await page.request.get('/api/admin/crm')).json()).leads.find((l) => l.name === 'Property.ca');
     assert.deepEqual([lead.status, lead.stage], ['talking', 'contacted'], 'Talking, and the card moved from New to Contacted on the board');
     assert.equal(await json('/__fake/office?crm=none').then((j) => j.leads), 0);
+
+    // 11. The realtors table (native-feel): the seeded realtors (the brokerage as Ontario requires
+    // it, 47 characters) and three names at the long end (GET /__fake/kpi?long=1). At 1280 every
+    // cell holds one line or wraps balanced, a name on one line and the brokerage on two even
+    // lines, and the table fits its card, nothing to scroll sideways; at 390 and 320 the cards that
+    // stand for it hold the same rule.
+    assert.deepEqual(await json('/__fake/kpi?long=1'), { long: 3 });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/admin', { waitUntil: 'load' }); await page.locator('.ad-table tbody tr').nth(30).waitFor({ timeout: 30000 }); await settle(page);
+    const table = await page.locator('.ad-table-card').evaluate((card) => ({
+      card: card.clientWidth, wide: card.scrollWidth,
+      names: [...card.querySelectorAll('.ad-name')].map((n) => n.textContent),
+      brokerage: [...card.querySelectorAll('.ad-brok')].filter((b) => /Harbourfront Residential/.test(b.textContent)).length,
+    }));
+    for (const n of ['Alexandria Konstantinopoulou', 'María Fernanda González Rodríguez', 'Bartholomew Nakamura Whitfield']) assert.ok(table.names.includes(n), `${engine}: ${n} in the table`);
+    assert.ok(table.brokerage >= 30, `${engine}: the long brokerage on the seeded rows (${table.brokerage})`);
+    assert.ok(table.wide <= table.card, `${engine}: at 1280 the table fits its card (${table.wide} in ${table.card})`);
+    await balancedUnder(page, '.ad-table-card', `${engine}, the realtors table at 1280`, 40);
+    await page.locator('.ad-table-card').screenshot({ path: `${OUT}/${engine}/realtors-1280.png` });
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 }); await settle(page);
+      await balancedUnder(page, '.ad-list', `${engine}, the realtors list at ${width}`, 40);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
 
     assert.deepEqual(errors, [], `${engine}: no page error`);
     await ctx.close();

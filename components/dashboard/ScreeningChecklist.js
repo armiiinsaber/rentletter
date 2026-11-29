@@ -198,7 +198,7 @@ export default function ScreeningChecklist({ applicant, listing, profile, onChan
                     <div style={{ fontSize: 'var(--t-body-2)', color: C.ink, lineHeight: 1.4, overflowWrap: 'anywhere', textWrap: 'balance' }}>Six closed questions go to <span style={{ fontWeight: 700 }}>{landlordEmail}</span>. Nothing goes to {String(app.full_name || 'the applicant').split(/\s+/)[0]}.</div>
                     <div className="rl-ctrl-row" style={{ marginTop: 'var(--gap-card)' }}>
                       <button type="button" onClick={sendAsk} disabled={sending} style={{ ...btn(false), minWidth: 0, opacity: sending ? 0.7 : 1 }}><Pending busy={sending} label="Sending the questions">Send</Pending></button>
-                      <button type="button" onClick={() => setAsking(false)} disabled={sending} style={{ minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.inkSoft, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}>Cancel</button>
+                      <button type="button" onClick={() => setAsking(false)} disabled={sending} className="ds-btn ds-btn-line">Cancel</button>
                     </div>
                   </div>
                 ) : null}
@@ -215,10 +215,10 @@ export default function ScreeningChecklist({ applicant, listing, profile, onChan
                     <button type="button" onClick={() => setAsking(true)} style={{ ...btn(false), minWidth: 0 }}>Ask by email</button>
                   ) : null}
                   {row.key === 'landlord' && refResp && refResp.status === 'pending' && canAsk && !asking ? (
-                    <button type="button" onClick={() => setAsking(true)} style={{ minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.ink, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}>Send again</button>
+                    <button type="button" onClick={() => setAsking(true)} className="ds-btn ds-btn-line">Send again</button>
                   ) : null}
                   {row.key === 'id' && idDoc ? (
-                    <button type="button" onClick={viewId} disabled={viewBusy} style={{ minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.ink, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', opacity: viewBusy ? 0.6 : 1 }}><Pending busy={viewBusy} label="Opening the ID">View ID</Pending></button>
+                    <button type="button" onClick={viewId} disabled={viewBusy} className="ds-btn ds-btn-line"><Pending busy={viewBusy} label="Opening the ID">View ID</Pending></button>
                   ) : null}
                 </div>
               ) : row.key && shared ? (

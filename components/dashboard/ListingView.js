@@ -904,7 +904,9 @@ export default function ListingView({ initialProfile, initialListing, initialApp
     const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
     const isPrimaryCard = a.linkId === primaryLinkId;
     const primaryBtn = { display: 'block', width: '100%', minHeight: 44, marginTop: 'var(--s-2)', background: isPrimaryCard ? 'var(--action)' : 'transparent', color: isPrimaryCard ? C.onRed : C.ink, border: isPrimaryCard ? 'none' : `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer' };
-    const textBtn = { display: 'inline-flex', alignItems: 'center', minHeight: 44, padding: 0, marginTop: 'var(--s-1)', background: 'transparent', color: C.ink, border: 'none', fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer' };
+    // A card's second action (Send again, Undo, Restore): the dashboard's outlined button
+    // (components/dashboard/DashShell.js .ds-btn-line), under the card's one main action.
+    const lineBtn = 'ds-btn ds-btn-line';
     const stateLine = { fontSize: 'var(--t-body-2)', color: C.inkSoft, marginTop: 'var(--s-1)', lineHeight: 1.35, paddingLeft: tracking ? 'var(--lv-indent)' : 0 };
     // The card's state as pills (components/ui.js StatusPills): short facts, never a sentence. The
     // card's own button carries the action, so no pill here is filled.
@@ -979,7 +981,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
               <div style={{ fontSize: 'var(--t-body-2)', fontWeight: 700, color: C.inkSoft, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{app.full_name || 'Applicant'}</div>
               {a.decisionReasonCode ? <div style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)', marginTop: 'var(--s-1)', textWrap: 'balance' }}>{noWidow(stateLabel('set_aside', 'line', { reason: reasonLabel(a.decisionReasonCode) }))}</div> : null}
             </div>
-            <button type="button" onClick={stop(() => restoreApplicant(a))} style={{ ...textBtn, marginTop: 0, color: C.ink, flexShrink: 0 }}>Restore</button>
+            <button type="button" onClick={stop(() => restoreApplicant(a))} className={lineBtn} style={{ flexShrink: 0 }}>Restore</button>
             <span className={`m-chev ${open ? 'open' : ''}`} aria-hidden="true" style={{ flexShrink: 0, marginLeft: 'auto' }}><Icon name="chevronD" size={16} /></span>
           </div>
         ) : (
@@ -1040,7 +1042,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
             {pills(facts(reconsideredLine(a.reconsiderReason)))}
             {inviteNotSent[a.linkId] && <div style={{ ...stateLine, color: C.ink }}>{RECONSIDER_COPY.emailNotSent}</div>}
             {dup}
-            {undoFor === a.linkId && <div style={{ paddingLeft: tracking ? 'var(--lv-indent)' : 0 }}><button type="button" data-no-swipe onClick={stop(() => undoReconsider(a))} style={textBtn}>{RECONSIDER_COPY.undo}</button></div>}
+            {undoFor === a.linkId && <div style={{ paddingLeft: tracking ? 'var(--lv-indent)' : 0 }}><button type="button" data-no-swipe onClick={stop(() => undoReconsider(a))} className={lineBtn} style={{ marginTop: 'var(--s-2)' }}>{RECONSIDER_COPY.undo}</button></div>}
           </>)}
           {/* The landlord's answer on the latest report snapshot, one line in the collapsed state. */}
           {!open && a.landlordAnswer && a.landlordAnswer.answer && (
@@ -1054,7 +1056,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
           {docSt === 'requested' && (<>
             {pills([stateLabel('requested', 'line'), st.since ? shortDate(st.since) : null, (() => { const n = a.docRequest?.nudgedAt; const last = Array.isArray(n) && n.length ? n[n.length - 1] : null; return last ? `nudged ${shortDate(last)}` : null; })()])}
             {dup}
-            {!open && <div className="lv-act" style={{ paddingLeft: tracking ? 'var(--lv-indent)' : 0 }}><button type="button" onClick={stop(() => focusApplicantDocs(a.linkId))} style={textBtn}>Send again</button></div>}
+            {!open && <div className="lv-act" style={{ paddingLeft: tracking ? 'var(--lv-indent)' : 0 }}><button type="button" onClick={stop(() => focusApplicantDocs(a.linkId))} className={lineBtn} style={{ marginTop: 'var(--s-2)' }}>Send again</button></div>}
           </>)}
           {docSt === 'checked' && (<>
             {pills(facts(stateLabel('checked', 'line')))}
@@ -1075,7 +1077,9 @@ export default function ListingView({ initialProfile, initialListing, initialApp
         )}
 
         {/* The open body appears at once: nothing on the card fades or scales in. */}
-        {open && (<div id={`applicant-${a.linkId}-body`}>
+        {/* The open card's body: its facts, emails, phone numbers and notes stay selectable on the
+            tappable card (components/ui.js .rl-copy); its buttons keep none. */}
+        {open && (<div id={`applicant-${a.linkId}-body`} className="rl-copy">
           {/* Status line: rank and marks that only matter once you are looking at this person. */}
           {/* The pills and the application number share the row; when they do not fit, the number goes under them at the right. */}
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--s-2)', marginTop: 'var(--s-3)' }}>
@@ -1453,11 +1457,14 @@ export default function ListingView({ initialProfile, initialListing, initialApp
               {l.snapshot && sentPills(l.snapshot) && (
                 <div style={{ marginTop: 'var(--s-2)', display: 'flex', alignItems: 'center', gap: 'var(--s-2) var(--s-3)', flexWrap: 'wrap' }}>
                   <StatusPills label="The report" items={sentPills(l.snapshot)} />
-                  <a href={`https://rentletter.ca/r/${l.snapshot.token}`} target="_blank" rel="noopener" onClick={() => setBrandHint(true)} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, color: C.ink, fontWeight: 700, textDecoration: 'underline' }}>View as landlord</a>
+                  <a href={`https://rentletter.ca/r/${l.snapshot.token}`} target="_blank" rel="noopener" onClick={() => setBrandHint(true)} className="ds-btn ds-btn-line" data-press="">View as landlord</a>
                 </div>
               )}
               {brandHint && needsBrandingHint(profile) && (
-                <p style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)', margin: 'var(--s-2) 0 0', textWrap: 'balance' }}>{BRANDING_HINT} <a {...linkProps(adapter.paths.profile)} style={{ color: C.ink, fontWeight: 700, textDecoration: 'underline' }}>{BRANDING_HINT_LINK}</a></p>
+                <div style={{ margin: 'var(--s-2) 0 0' }}>
+                  <p style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)', margin: 0, textWrap: 'balance' }}>{`${BRANDING_HINT} ${BRANDING_HINT_LINK}`}</p>
+                  <a {...linkProps(adapter.paths.profile)} className="ds-btn ds-btn-line" data-press="" style={{ marginTop: 'var(--s-2)' }}>Open your profile</a>
+                </div>
               )}
               {sendMsg && (
                 <div style={{ marginTop: 'var(--s-2)', fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)', textWrap: 'balance' }}>{sendMsg}</div>
@@ -1562,7 +1569,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                     ) : (
                       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-3)', minHeight: 44, flexWrap: 'wrap' }}>
                         <span style={{ fontSize: 'var(--t-body-2)', color: C.ink, fontWeight: 600, overflowWrap: 'anywhere' }}>{signingName(profile)}</span>
-                        <button type="button" onClick={() => { setSigDraft(signingName(profile, '')); setSigEditing(true); }} style={{ background: 'transparent', border: 'none', color: C.ink, fontWeight: 700, cursor: 'pointer', fontSize: 'var(--t-body-2)', padding: 0, minHeight: 44, textDecoration: 'underline', fontFamily: 'inherit' }}>Change</button>
+                        <button type="button" onClick={() => { setSigDraft(signingName(profile, '')); setSigEditing(true); }} className="ds-btn ds-btn-line">Change</button>
                       </div>
                     )}
                     <div style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, lineHeight: 'var(--lh-body)', textWrap: 'balance' }}>The name that signs this report and every report after it.</div>
@@ -1577,10 +1584,10 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                         {l.landlord_phone && <div style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, overflowWrap: 'anywhere' }}>{l.landlord_phone}</div>}
                       </>
                     ) : (
-                      <div style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, lineHeight: 'var(--lh-body)', minHeight: 44, display: 'flex', alignItems: 'center', gap: 'var(--s-1)', flexWrap: 'wrap' }}>Not set. <button type="button" onClick={() => setEditOpen(true)} style={{ background: 'transparent', border: 'none', color: C.ink, fontWeight: 700, cursor: 'pointer', textDecoration: 'underline', padding: 0, fontSize: 'var(--t-body-2)', minHeight: 44, fontFamily: 'inherit' }}>Edit listing</button> to add them.</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2) var(--s-3)', flexWrap: 'wrap' }}><span style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, lineHeight: 'var(--lh-body)' }}>Not set.</span><button type="button" onClick={() => setEditOpen(true)} className="ds-btn ds-btn-line">Edit listing</button></div>
                     )}
                   </div>
-                  {/* The invite link row: URL, Copy, Regenerate as text, Add by application number as text. */}
+                  {/* The invite link row: URL, Copy, then Regenerate link and Add by application number, two outlined buttons. */}
                   <div style={{ marginTop: 'var(--s-4)', paddingTop: 'var(--s-3)', borderTop: `1px solid ${C.rule}` }}>
                     <div style={{ fontSize: 'var(--t-eyebrow)', color: C.inkMute, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 'var(--s-2)' }}>Invite link</div>
                     {!listingOpen(l) ? (
@@ -1594,10 +1601,10 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                     ) : (
                       <button onClick={() => getInvite(false)} disabled={inviteLoading} style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}><Pending busy={inviteLoading} label="Creating your invite link">Get invite link</Pending></button>
                     )}
-                    {/* The two text links share one row and, on a phone, one width (R2, components/ui.js rl-ctrl-row). */}
+                    {/* The two buttons share one row and, on a phone, one width (R2, components/ui.js rl-ctrl-row). */}
                     <div className="rl-ctrl-row" style={{ marginTop: 'var(--s-1)' }}>
-                      {inviteShareUrl && listingOpen(l) && <button onClick={() => getInvite(true)} disabled={inviteLoading} style={{ minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.ink, fontSize: 'var(--t-body-2)', fontWeight: 700, textAlign: 'left', textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}><Pending busy={inviteLoading} label="Making a new link">Regenerate link</Pending></button>}
-                      <button type="button" onClick={() => setAddOpen((o) => !o)} aria-expanded={addOpen} style={{ minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.ink, fontSize: 'var(--t-body-2)', fontWeight: 700, textAlign: 'left', textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}>Add by application number</button>
+                      {inviteShareUrl && listingOpen(l) && <button onClick={() => getInvite(true)} disabled={inviteLoading} className="ds-btn ds-btn-line"><Pending busy={inviteLoading} label="Making a new link">Regenerate link</Pending></button>}
+                      <button type="button" onClick={() => setAddOpen((o) => !o)} aria-expanded={addOpen} className="ds-btn ds-btn-line">Add by application number</button>
                     </div>
                     {addOpen && (
                       <div className="rl-ctrl-row" style={{ marginTop: 'var(--gap-card)' }}>
@@ -1634,7 +1641,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                       <button type="button" onClick={() => setArchived(!archived)} disabled={archiveBusy} data-listing-archive=""
                         style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}><Pending busy={archiveBusy} label={archived ? 'Restoring the listing' : 'Archiving the listing'}>{archived ? 'Restore listing' : 'Archive listing'}</Pending></button>
                     ) : null}
-                    <button data-destructive="" onClick={() => setDeleteOpen(true)} style={{ minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.danger, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}>Delete listing</button>
+                    <button data-destructive="" onClick={() => setDeleteOpen(true)} className="ds-btn ds-btn-line" style={{ color: C.danger, borderColor: C.danger }}>Delete listing</button>
                   </div>
                 </div>
               </div>

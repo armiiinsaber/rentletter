@@ -6,7 +6,7 @@
 // four tiles, components/dashboard/StatusBoard.js), the listings as cards (components/dashboard/
 // ListingCard.js) or, switched next to Active and Archived and kept on this device, the Compact
 // table (components/dashboard/ListingsTable.js), Needs you beside them from 1280px (under them
-// between 1024 and 1279, the bell's on a phone), and the Pipeline under them. Every count and next
+// between 1024 and 1279, the bell's on a phone), and the Pipeline under them while someone is in it. Every count and next
 // step on it comes from one function, components/dashboard/board.js boardOf: the tiles, the cards,
 // Needs you, the sidebar's count and the Needs attention first order. While the data loads the page
 // shows its own shape in pale placeholders (components/dashboard/BoardSkeleton.js).
@@ -27,6 +27,7 @@ import DashShell, { viewOf, viewHref, SHELF_EVENT } from './DashShell';
 import { ListingsTable, FILTERS } from './ListingsTable';
 import NeedsYou from './NeedsYou';
 import PipelineSoon from './PipelineSoon';
+import PullRefresh from './PullRefresh';
 import StatusBoard from './StatusBoard';
 import ListingCard, { ListingCardStyles } from './ListingCard';
 import BoardSkeleton from './BoardSkeleton';
@@ -259,6 +260,27 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   // line and the pill take the placeholders' place (components/nav/RouteLoader.js). A page back
   // from the browser's cache, its reads cut off when it was hidden, is retried the same way.
   const loadWatch = useLoadWatch(!ready && !listingsError, () => setLoadRound((n) => n + 1));
+  // PULL TO REFRESH (components/dashboard/PullRefresh.js, the installed app): the listings and the
+  // signals (the applicants, the bell, the Pipeline) read again in place, with no page load. The
+  // signals from their route, as this page reads them; the listings from this page's own data as a
+  // tap inside the app reads it (pages/dashboard.js through Next's data route: the session, the
+  // ownership and the entitlement checked on the server). The listings are set only when they
+  // changed, so an unchanged read moves nothing. The sandbox reads its own again, in a new round.
+  const refreshView = async () => {
+    if (adapter.kind !== 'real') { setLoadRound((n) => n + 1); return; }
+    forgetWarm(SIGNALS_URL);
+    const signalsRead = adapter.fetch(SIGNALS_URL).then(async (r) => {
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && j && j.signals) setSignals({ ...j.signals, loaded: true });
+    }).catch(() => {});
+    const build = typeof window !== 'undefined' && window.__NEXT_DATA__ ? window.__NEXT_DATA__.buildId : null;
+    const listingsRead = !build ? null : adapter.fetch(`/_next/data/${encodeURIComponent(build)}/dashboard.json`, { headers: { 'x-nextjs-data': '1' } }).then(async (r) => {
+      const j = r.ok ? await r.json().catch(() => null) : null;
+      const next = j && j.pageProps ? j.pageProps.initialListings : null;
+      if (Array.isArray(next) && JSON.stringify(next) !== JSON.stringify(listings || [])) { setListingsError(null); setListings(next); }
+    }).catch(() => {});
+    await Promise.all([signalsRead, listingsRead]);
+  };
   // This screen as it stands, so a return to it within the session shows at once
   // (components/nav/routes.js rememberScreenView). The app only: the sandbox draws its own views.
   useEffect(() => {
@@ -558,7 +580,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
     else if (it.go.kind === 'view') goView(viewHref(adapter.paths.home, it.go.view));
     else go(it.go.href);
   };
-  // The Pipeline section's Open Pipeline: the view in place, from its top.
+  // The Pipeline section's Open: the view in place, from its top.
   const pipelineHref = viewHref(adapter.paths.home, 'pipeline');
   const openPipeline = () => { goView(pipelineHref); try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) { window.scrollTo(0, 0); } };
   // The bell and the command menu: the signals, the listings on Active, and every listing.
@@ -599,6 +621,8 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
           own; it only stretches to the viewport so a short page still reads as one surface. */}
       <div className="dash-bg" style={{ overflowX: 'clip' }}>
         <DashShell profile={profile} signals={headerSignals} onAssistantAction={onNoticeAction} nav={locked ? null : 'listings'} current={view} locked={locked} onNewListing={openNew} newPrimary={!empty} listingsCount={ready && !locked ? board.tiles.active : null}>
+        {/* Pull to refresh, on Listings and Pipeline, in the installed app (components/dashboard/PullRefresh.js). */}
+        <PullRefresh onRefresh={refreshView} enabled={ready && !locked && (view === 'listings' || view === 'pipeline')} />
 
         {locked && (
           <div className="hv-lock ds-mid" style={{ maxWidth: 1100, margin: '0 auto', padding: '0 clamp(16px, 4vw, 32px)', '--ds-col': '1036px' }}>
@@ -690,19 +714,12 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
               </section>
             )}
 
-            {/* THE PIPELINE under the cards (components/dashboard/PipelineSoon.js): the people soonest
-                first and the way to the full view, or with nobody in it, one quiet line. On a phone
-                with people in it, the list as it was. */}
-            {hasListings ? (
-              <div className="hv-section hv-pipe">
-                {people.length ? (
-                  <>
-                    <div className="hv-only-desk"><PipelineSoon people={people} href={pipelineHref} onOpen={openPipeline} /></div>
-                    {/* One Pipeline list on the page at a time: this one on the Listings view, the view's own on Pipeline. */}
-                    {view === 'listings' ? <div className="hv-only-phone"><PeopleList people={people} /></div> : null}
-                  </>
-                ) : <PipelineSoon people={people} href={pipelineHref} onOpen={openPipeline} />}
-              </div>
+            {/* THE PIPELINE under the cards (components/dashboard/PipelineSoon.js), at every width, only
+                while someone is in it: a card with its title, the count and Open, then the people
+                soonest first. With nobody in it nothing: the dashboard ends after the listings, and
+                the Pipeline tab is the way there. */}
+            {hasListings && people.length ? (
+              <div className="hv-section hv-pipe"><PipelineSoon people={people} href={pipelineHref} onOpen={openPipeline} /></div>
             ) : null}
 
             {/* BRAND CARD, only while branding is incomplete and there is a listing. Whole card opens the profile. */}

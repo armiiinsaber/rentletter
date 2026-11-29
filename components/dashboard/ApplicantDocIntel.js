@@ -72,7 +72,7 @@ function HeldDocuments({ docs, realtorName, onView, onDeleteAll }) {
         ))}
       </div>
       {!confirm ? (
-        <button data-destructive="" type="button" onClick={() => { setConfirm(true); setErr(''); }} style={{ ...btn44, padding: 0, marginTop: 'var(--s-1)', background: 'transparent', border: 'none', color: C.ink, textDecoration: 'underline' }}>Delete all documents</button>
+        <button data-destructive="" type="button" onClick={() => { setConfirm(true); setErr(''); }} className="ds-btn ds-btn-line" style={{ marginTop: 'var(--s-2)' }}>Delete all documents</button>
       ) : (
         <div className="rl-ctrl-row" style={{ marginTop: 'var(--gap-card)' }}>
           <span style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 1.4, flex: '1 1 160px' }}>Delete {live.length === 1 ? 'this document' : `these ${live.length} documents`} now? The analysis stays.</span>
@@ -277,7 +277,7 @@ export default function ApplicantDocIntel({ listingId, linkId, applicationId, ap
           {/* What was read, a line each ("income and employer on pay stubs" is wider than a pill on a phone). */}
           <div style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)', marginTop: 'var(--s-1)' }}><StackedLines parts={docLine.split(' · ').slice(1)} /></div>
         </div>
-        {canSendAgain && <button type="button" onClick={sendAgain} disabled={sending} style={{ minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.ink, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', opacity: sending ? 0.6 : 1 }}><Pending busy={sending} label="Sending the request again">Send again</Pending></button>}
+        {canSendAgain && <button type="button" onClick={sendAgain} disabled={sending} className="ds-btn ds-btn-line"><Pending busy={sending} label="Sending the request again">Send again</Pending></button>}
       </div>
       {sentNote ? <div style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)' }}>{sentNote}</div> : null}
       {edited.edited && (

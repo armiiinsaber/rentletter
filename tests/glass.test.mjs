@@ -4,7 +4,8 @@
 //   · Only on what floats: the tenant's top bar, the phone's strength bar and chips, the bulk bar,
 //     the shared sticky header, the area behind a sheet and a sheet's own header, the notification
 //     panel's header, the toasts; in the realtor shell the sidebar, the phone's tab bar, the frames
-//     of the search and the bell, Needs you and the status board's tiles. Never
+//     of the search and the bell, Needs you and the status board's tiles, and the pull to refresh
+//     circle under the top bar in the installed app (components/dashboard/PullRefresh.js). Never
 //     on a card, a button, a field or a table.
 //   · Its strength is one number, --glass-fill, defined once and read by every paper surface; the
 //     ink tone (the toasts) reads its own, --glass-fill-ink.
@@ -96,8 +97,9 @@ test('defined once, in components/ui.js, and only on what floats', () => {
     assert.doesNotMatch(u.line, /<(button|input|select|textarea|table|tr|td)\b|rl-card|ds-btn|mp-btn/, `${u.at}: never on a card, a button, a field or a table`);
     // The realtor shell's own (feat/dashboard-2026): the floating sidebar, the phone's tab bar, the
     // frames of the search and the bell, Needs you, the status board's tiles and the compact row
-    // that stands for them on a phone with nothing waiting (fix/phone-standalone).
-    assert.match(u.line, /rl-tbar|tp-top|hv-bulk|rl-header|rl-sh-scrim|rl-sh-grab|al-head|mp-toast|lv-toast|position: 'fixed'|setToast|ds-side|"mn rl-glass"|rl-hdr-glass|"ny rl-glass"|sb-tile|sb-calm/, `${u.at}: a floating surface`);
+    // that stands for them on a phone with nothing waiting (fix/phone-standalone); the pull to
+    // refresh circle, fixed under the top bar (native-feel).
+    assert.match(u.line, /rl-tbar|tp-top|hv-bulk|rl-header|rl-sh-scrim|rl-sh-grab|al-head|mp-toast|lv-toast|position: 'fixed'|setToast|ds-side|"mn rl-glass"|rl-hdr-glass|"ny rl-glass"|sb-tile|sb-calm|"pr-ring rl-glass"/, `${u.at}: a floating surface`);
   }
 });
 

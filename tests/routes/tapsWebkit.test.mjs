@@ -107,7 +107,7 @@ const SCREENS = [
   { name: 'dashboard', go: (page) => open(page, '/demo/dashboard') },
   { name: 'listing', go: (page) => open(page, LISTING) },
   { name: 'applicant open', go: async (page) => { await open(page, LISTING); const r = page.locator('[role=button][aria-controls]').filter({ hasText: 'David Kowalski' }).first(); await r.scrollIntoViewIfNeeded(); await r.click(); await page.waitForTimeout(700); assert.equal(await r.getAttribute('aria-expanded'), 'true'); } },
-  { name: 'pipeline open', go: async (page) => { await open(page, '/demo/dashboard'); await openPerson(page); } },
+  { name: 'pipeline open', go: async (page) => { await open(page, '/demo/dashboard?view=pipeline'); await openPerson(page); } },
   { name: 'new listing sheet', go: async (page) => { await open(page, '/demo/dashboard'); await tapRole(page, /New listing|Add your first listing/); await page.locator('.rl-sh-panel').waitFor(); } },
   { name: 'profile', go: (page) => open(page, '/demo/dashboard?profile=1') },
   { name: 'tenant form', go: (page) => open(page, '/apply/demo0000000000000001') },
@@ -246,8 +246,8 @@ async function resolver(browser, tag) {
   assert.equal(await page.locator('[role=alertdialog]').count(), 0, `${tag}: no confirm sheet`);
   await block(page, false);
 
-  // A near miss beside Remove in its confirm sheet: nothing, and the sheet stays.
-  await open(page, '/demo/dashboard'); await arm(page);
+  // A near miss beside Remove in its confirm sheet: nothing, and the sheet stays (the Pipeline view).
+  await open(page, '/demo/dashboard?view=pipeline'); await arm(page);
   await openPerson(page);
   await page.locator('#people').getByRole('button', { name: 'Remove' }).first().click();
   const dialog = page.locator('[role=alertdialog]'); await dialog.waitFor(); await page.waitForTimeout(500);
@@ -287,7 +287,7 @@ async function pipelineHeader(browser, tag) {
 
   // One person: the header, the count beside it and the card's padding all open and close them.
   assert.equal(await (await fetch(`${FAKE}/__fake/pipeline?people=1`)).text(), '1');
-  await open(page, '/dashboard');
+  await open(page, '/dashboard?view=pipeline');
   assert.equal(await rows.count(), 1, `${tag}: one person`);
   const person = rows.first();
   assert.equal(await person.getAttribute('aria-expanded'), 'false');
@@ -305,7 +305,7 @@ async function pipelineHeader(browser, tag) {
 
   // Two people: the header opens and closes the list; each row and the padding beside it, its person.
   assert.equal(await (await fetch(`${FAKE}/__fake/pipeline?people=2`)).text(), '2');
-  await open(page, '/dashboard');
+  await open(page, '/dashboard?view=pipeline');
   assert.equal(await rows.count(), 2, `${tag}: two people`);
   assert.equal(await head.getAttribute('aria-expanded'), 'true', `${tag}: the list shows`);
   await tapAt(head);

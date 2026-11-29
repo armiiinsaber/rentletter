@@ -273,7 +273,9 @@ const SRS_CSS = css.global`
   .srs-list-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 var(--s-3); }
   .srs-list-t { margin: 0; font-size: var(--t-body-2); font-weight: 700; color: ${C.ink}; line-height: 1.3; }
   .srs-count { margin-left: var(--s-2); color: ${C.inkSoft}; font-variant-numeric: tabular-nums; }
-  .srs-preview { display: inline-flex; align-items: center; min-height: 44px; color: ${C.ink}; font-size: var(--t-body-2); font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+  /* Preview: the dashboard's outlined button (components/dashboard/DashShell.js .ds-btn-line). */
+  .srs-preview { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 var(--gap-card); border-radius: var(--btn-radius); background: ${C.card}; border: 1px solid ${C.ruleDark}; color: ${C.ink}; font-size: var(--t-body-2); font-weight: 700; line-height: 1.2; text-decoration: none; white-space: nowrap; }
+  @media (hover: hover) { .srs-preview:hover { border-color: ${C.ink}; } }
   .srs-list { list-style: none; margin: 0; padding: 0; display: grid; }
   .srs-app { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: var(--s-2); align-items: baseline; padding: var(--s-2) 0; border-top: 1px solid ${C.rule}; }
   .srs-app:first-child { border-top: none; padding-top: 0; }

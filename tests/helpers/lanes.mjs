@@ -12,11 +12,12 @@
 // b 522s, each lane besides paying its one build (about 20s). The dark walk (feat/dark-mode) and
 // the phone's floating surfaces (fix/phone-standalone) joined lane a; the phone's shell
 // (fix/phone-shell) joined lane b, the shorter one by then. The listing photos walk
-// (listing-details-photos, about 50s an engine) joined lane a, the shorter one by 60s or more.
+// (listing-details-photos, about 50s an engine) joined lane a, the shorter one by 60s or more. The
+// installed app's touch walk (native-feel) joined lane a, the shorter one by 20s or more.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
-    'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'photosWebkit',
+    'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'photosWebkit', 'touchWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',

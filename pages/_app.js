@@ -1,6 +1,8 @@
 // pages/_app.js
 // App wrapper: a single, correct viewport meta for every page so mobile renders at device width
-// (no pinch to zoom, no horizontal scroll), and the frame that makes realtor navigation feel
+// with no horizontal scroll. It sets no maximum scale and never user-scalable=no: a two finger
+// pinch still zooms, as iOS keeps it for accessibility; only the double tap zoom is off
+// (components/ui.js, touch-action). And the frame that makes realtor navigation feel
 // native (components/nav/RouteFrame.js: the destination at once, the push, the press feedback).
 // Every block of text on every page wraps balanced (CLAUDE.md, Layout): its lines about the same
 // length, never a last line of one word. text-wrap is inherited, so the root sets it for all; a

@@ -126,10 +126,12 @@ export default function PeopleList({ people, onChanged, className = '', style })
                   onClick={(e) => { const own = e.target.closest(OWN_ACTION); if (own && own !== e.currentTarget) return; toggle(p.id); }}
                   onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(p.id); } }}
                   style={{ minHeight: 44, padding: 'var(--s-2) 0', cursor: 'pointer', WebkitTapHighlightColor: 'transparent' }}>
-                  <div style={{ fontSize: 'var(--t-body)', color: pending(p) ? C.inkMute : C.ink, fontWeight: 600, lineHeight: 'var(--lh-body)', overflowWrap: 'anywhere' }}>{p.display}</div>
-                  {line2(p, open) ? <div style={{ marginTop: 'var(--s-2)' }}>{line2(p, open)}</div> : null}
+                  {/* The name (an email while they have not answered) and the facts under it, the
+                      listing's address among them, stay selectable on the tappable row (.rl-copy). */}
+                  <div className="rl-copy" style={{ fontSize: 'var(--t-body)', color: pending(p) ? C.inkMute : C.ink, fontWeight: 600, lineHeight: 'var(--lh-body)', overflowWrap: 'anywhere' }}>{p.display}</div>
+                  {line2(p, open) ? <div className="rl-copy" style={{ marginTop: 'var(--s-2)' }}>{line2(p, open)}</div> : null}
                   {open && (
-                    <div style={{ paddingTop: 'var(--s-2)', paddingBottom: 'var(--s-1)' }}>
+                    <div className="rl-copy" style={{ paddingTop: 'var(--s-2)', paddingBottom: 'var(--s-1)' }}>
                       {(p.fits || []).length === 0 && <div style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, lineHeight: 'var(--lh-body)', minHeight: 44, display: 'flex', alignItems: 'center' }}>No active listing to invite them to.</div>}
                       {(p.fits || []).map((f) => (
                         <div key={f.listingId} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--s-2) var(--s-3)', minHeight: 44, padding: 'var(--s-1) 0' }}>
@@ -142,7 +144,7 @@ export default function PeopleList({ people, onChanged, className = '', style })
                             : <button type="button" onClick={() => invite(p, f)} disabled={busy === `${p.id}:${f.listingId}`} style={{ ...ctrl, opacity: busy === `${p.id}:${f.listingId}` ? 0.6 : 1 }}><Pending busy={busy === `${p.id}:${f.listingId}`} label="Sending the invite">Invite</Pending></button>}
                         </div>
                       ))}
-                      <button type="button" data-destructive="" onClick={() => setConfirm(p)} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, minWidth: 44, padding: 0, background: 'transparent', border: 'none', color: C.inkSoft, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}>Remove</button>
+                      <button type="button" data-destructive="" onClick={() => setConfirm(p)} style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, minWidth: 44, ...ctrl, justifyContent: 'center' }}>Remove</button>
                     </div>
                   )}
                 </div>

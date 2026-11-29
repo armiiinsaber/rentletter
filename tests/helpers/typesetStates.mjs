@@ -274,7 +274,7 @@ export const STATES = [
   { name: 'short link no longer active', kind: 'public', go: (p) => open(p, '/a/ZZZZZZZ') },
   { name: 'page not found', kind: 'public', go: (p) => open(p, '/no-such-page') },
   // ── realtor (billing off, as production runs) ──
-  { name: 'dashboard', kind: 'realtor', go: (p) => open(p, '/dashboard'), steps: async function* (p) { await openAll(p); yield 'dashboard, every fold open'; yield* eachOpen(p, '[data-person-row]', 'dashboard, Pipeline person'); } },
+  { name: 'dashboard', kind: 'realtor', go: (p) => open(p, '/dashboard'), steps: async function* (p) { await openAll(p); yield 'dashboard, every fold open'; await open(p, '/dashboard?view=pipeline'); yield* eachOpen(p, '[data-person-row]', 'dashboard, Pipeline person'); } },
   { name: 'dashboard, the to do panel', kind: 'realtor', go: async (p) => { await open(p, '/dashboard'); await tap(p, /things? to do/i); } },
   { name: 'new listing sheet', kind: 'realtor', go: async (p) => { await open(p, '/dashboard'); await tap(p, NEW_LISTING); }, steps: async function* (p) { await openAll(p, '[role=dialog]'); yield 'new listing sheet, every fold open'; } },
   { name: 'listing', kind: 'realtor', go: (p) => open(p, '/listing/L1'), steps: async function* (p) { await openAll(p); yield 'listing, every fold open'; yield* eachOpen(p, CARD, 'listing, applicant'); } },

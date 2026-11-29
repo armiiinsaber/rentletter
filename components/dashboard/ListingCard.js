@@ -128,7 +128,8 @@ export default function ListingCard({ listing, row, card, paths, selecting = fal
         </label>
       ) : null}
       <div className="lc-id">
-        <h3 className="lc-addr"><a {...linkProps(href)} className="lc-link">{label}</a></h3>
+        {/* The address stays selectable on the tappable card (components/ui.js .rl-copy). */}
+        <h3 className="lc-addr rl-copy"><a {...linkProps(href)} className="lc-link">{label}</a></h3>
         <p className="lc-facts lc-wide">{facts}</p>
         <p className="lc-facts lc-narrow">{phoneFacts}</p>
       </div>

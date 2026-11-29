@@ -118,7 +118,7 @@ export function pipelineSoonest(people) {
   const end = (p) => { const t = p && p.expiresAt ? new Date(p.expiresAt).getTime() : NaN; return Number.isFinite(t) ? t : Infinity; };
   return (people || []).filter(Boolean).map((p, i) => [p, i]).sort((a, b) => (end(a[0]) - end(b[0])) || (a[1] - b[1])).map(([p]) => p);
 }
-// The desktop Listings view shows the first five (components/dashboard/PipelineSoon.js).
+// The Listings view's Pipeline section shows the first five (components/dashboard/PipelineSoon.js).
 export const PIPELINE_SOON_LIMIT = 5;
 // The pills of a closed row in the Pipeline view (components/dashboard/PeopleList.js), in its order.
 export function pipelinePills(p) {

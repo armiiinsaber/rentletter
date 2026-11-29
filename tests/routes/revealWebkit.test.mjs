@@ -54,8 +54,9 @@ after(async () => {
 // whether a door (a Loader, or the opening screen) is on view, and where.
 const SAMPLER = () => {
   const SECTIONS = {
-    // The status board, the listing cards and the Pipeline (feat/dashboard-2026).
-    '/dashboard': ['[data-status-board]', '[data-listing-card]', '#people'],
+    // The status board, the listing cards and the Pipeline section (feat/dashboard-2026; the
+    // section in place of the list on a phone since native-feel).
+    '/dashboard': ['[data-status-board]', '[data-listing-card]', '[data-pipeline-soon]'],
     // Each screen's own: the address changes with the tap, while the screen before is still on view.
     listing: ['section.rl-card h1.t-d1', 'section.rl-card h2.t-d2', '[id^="applicant-"]'],
     '/profile': ['h1.t-d1', '#branding input'],

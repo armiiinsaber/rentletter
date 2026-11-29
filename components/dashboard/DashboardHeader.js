@@ -43,8 +43,14 @@ import { NATIVE } from '../../lib/motion';
 // transition (into a listing and back) it is a picture of its own (view-transition-name
 // rl-top-bar): it stays where it is while the page moves under it, and the next screen's bar fades
 // in over it.
+// IN THE INSTALLED APP (standalone) the row sits APP_TOP px lower under the status bar, so the
+// clock and the row do not crowd each other: the bar grows by as much, and the page still starts
+// right under it (--ds-bar-h holds the gap). html.rl-standalone is set before the first paint
+// (pages/_document.js), and the display-mode query stands in for it where it matches, so the bar
+// is drawn at its height from the start and never moves. Safari keeps the row where it was.
 // AT 1024 AND WIDER it stays in place in the shell's main area, as before.
 export const SHELL_BAR = 60;
+export const APP_TOP = 14;
 export const PHONE = '(max-width: 1023.98px)';
 
 export function initialsOf(profile) {
@@ -122,12 +128,15 @@ export default function DashboardHeader({ profile, signals = null, onAssistantAc
       <style jsx>{`
         /* ── The phone's top bar (above): fixed, on the body, over the status bar, one row. ── */
         @media (max-width: 1023.98px) {
-          :global(:root) { --ds-bar-h: calc(${SHELL_BAR}px + var(--safe-top)); }
-          :global(.rl-header.rl-glass[data-shell-bar]), :global(.rl-header.rl-glass[data-shell-bar].rl-shrink) { position: fixed; top: 0; left: 0; right: 0; z-index: 60; box-sizing: border-box; height: var(--ds-bar-h); padding-top: var(--safe-top); border-bottom: none; box-shadow: none; transition: none; }
+          :global(:root) { --ds-bar-h: calc(${SHELL_BAR}px + var(--safe-top) + var(--app-top, 0px)); }
+          :global(html.rl-standalone) { --app-top: ${APP_TOP}px; }
+          :global(.rl-header.rl-glass[data-shell-bar]), :global(.rl-header.rl-glass[data-shell-bar].rl-shrink) { position: fixed; top: 0; left: 0; right: 0; z-index: 60; box-sizing: border-box; height: var(--ds-bar-h); padding-top: calc(var(--safe-top) + var(--app-top, 0px)); border-bottom: none; box-shadow: none; transition: none; }
           :global(.rl-header.rl-glass[data-shell-bar] .rl-header-inner), :global(.rl-header.rl-glass[data-shell-bar].rl-shrink .rl-header-inner) { box-sizing: border-box; height: ${SHELL_BAR}px; padding-top: 0; padding-bottom: 0; flex-wrap: nowrap; transition: none; }
           /* Its bottom edge: one 1px hairline, no shadow, on the layer that fades in once the page has
              scrolled under the bar (components/ui.js .rl-glass-auto::after). */
           :global(.rl-header.rl-glass.rl-glass-auto[data-shell-bar]::after) { box-shadow: 0 1px 0 var(--glass-edge); }
+          /* The installed app, where the display mode says so before the class is there. */
+          @media (display-mode: standalone) { :global(:root) { --app-top: ${APP_TOP}px; } }
           /* A picture of its own in a view transition, only where it is on the body. */
           :global(.rl-header[data-shell-bar][data-float='body']) { view-transition-name: rl-top-bar; }
         }

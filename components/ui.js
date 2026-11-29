@@ -12,6 +12,16 @@ import { PRESS_CSS, NAV_CSS, HIT_CSS, DURATION, CURVE } from '../lib/motion';
 import Sheet, { SHEET_PAGE_CSS } from './Sheet';
 import { Pending } from './brand/Loader';
 
+// THE PRESS as the installed app answers a finger: 0.97, about 120ms down and as long back.
+// lib/motion.js decides when it shows; this sets how far and how fast, after its PRESS_CSS. Under
+// reduced motion nothing scales (the opacity dip of lib/motion.js stands). One string, set into the
+// stylesheet whole: styled-jsx emptied an @media block with values set inside it and left its
+// rules outside, in force under reduced motion too.
+export const PRESS_NATIVE_CSS = `@media (prefers-reduced-motion: no-preference) {
+      .rl-pressing { scale: 0.97; transition: scale 120ms ${CURVE.soft}, box-shadow 120ms ${CURVE.soft}; }
+      .rl-released { transition: scale 120ms ${CURVE.soft}, box-shadow 120ms ${CURVE.soft}; }
+    }`;
+
 // ─── GLOBAL STYLE + MOTION LANGUAGE ──────────────────────────
 // One stylesheet. All motion guarded by prefers-reduced-motion so the page
 // reads fully static (and works with JS off) for opt-out users.
@@ -75,9 +85,17 @@ export const GlobalStyle = () => (
        IN DARK the paper tone is the dark paper, the same blur, a faint light hairline for the edge
        and next to no light along the top. The same rule holds, over black and over white: dark ink
        needs 64 percent and dark inkSoft 75, so the strength is 70 percent and the inkSoft floor 78
-       (ink 5.31 and inkSoft 4.89 over white). The ink tone stays ink-black, its text instText. ── */
+       (ink 5.31 and inkSoft 4.89 over white). The ink tone stays ink-black, its text instText.
+       THE TAB BAR is the one clear glass (fix/native-feel): the phone's floating tab bar
+       (components/dashboard/MainNav.js), a fill of its own, --glass-fill-tab, 34 percent in light
+       and 40 in dark, over a stronger blur, --glass-blur-tab, so the cards show through it as they
+       pass. At that fill the rule above does not hold over pure black or pure white, so its words
+       and icons do not lean on the fill: each carries a halo of the paper right around it
+       (MainNav.js), which holds them clear over a white card, dark text and the red of a button
+       passing under, in both themes. Nothing else is set this clear. ── */
     :root {
       --glass-fill: 0.62; --glass-fill-ink: 0.72; --glass-fill-soft: 0.66;
+      --glass-fill-tab: 0.34; --glass-blur-tab: saturate(180%) blur(30px);
       --glass-solid: ${C.paper};
       --glass-blur: saturate(140%) blur(24px);
       --glass-edge: rgba(var(--c-ink-rgb), 0.08); --glass-hi: rgba(var(--c-plate-rgb), 0.55);
@@ -85,7 +103,7 @@ export const GlobalStyle = () => (
       --glass-dim: var(--c-shadow-rgb); --glass-dim-fill: 0.38; --glass-dim-solid: rgba(var(--c-shadow-rgb), 0.45);
     }
     ${inDark(`:root {
-      --glass-fill: 0.7; --glass-fill-ink: 0.72; --glass-fill-soft: 0.78;
+      --glass-fill: 0.7; --glass-fill-ink: 0.72; --glass-fill-soft: 0.78; --glass-fill-tab: 0.4;
       --glass-edge: rgba(var(--c-ink-rgb), 0.1); --glass-hi: rgba(var(--c-plate-rgb), 0.05);
       --glass-lift: 0 1px 0 rgba(var(--c-shadow-rgb), 0.3), 0 8px 24px rgba(var(--c-shadow-rgb), 0.4);
       --glass-dim: var(--c-shadow-rgb); --glass-dim-fill: 0.55; --glass-dim-solid: rgba(var(--c-shadow-rgb), 0.62);
@@ -100,11 +118,12 @@ export const GlobalStyle = () => (
     .rl-glass.rl-glass-dim { --glass-tone: var(--glass-dim); --glass-alpha: var(--glass-dim-fill); --glass-solid: var(--glass-dim-solid); --glass-blur: saturate(120%) blur(6px); --glass-edge: transparent; --glass-hi: transparent; }
     /* The surfaces that show inkSoft text: the strength, never under the inkSoft floor. */
     .tp-top.rl-glass, .rl-tbar.rl-glass:has(.rl-tbar-label), .rl-header.rl-glass, .al-head.rl-glass { --glass-alpha: max(var(--glass-fill), var(--glass-fill-soft)); }
-    /* The realtor shell's floating surfaces (components/dashboard): the sidebar, the phone's tab bar,
-       the search and the bell, Needs you, the status board's tiles and, on a phone with nothing
-       waiting, the compact row that stands for them. Each shows inkSoft text, so each holds the
-       floor too. */
-    .ds-side.rl-glass, .mn.rl-glass, .rl-hdr-glass.rl-glass, .ny.rl-glass, .sb-tile.rl-glass, .sb-calm.rl-glass { --glass-alpha: max(var(--glass-fill), var(--glass-fill-soft)); }
+    /* The realtor shell's floating surfaces (components/dashboard): the sidebar, the search and the
+       bell, Needs you, the status board's tiles and, on a phone with nothing waiting, the compact
+       row that stands for them. Each shows inkSoft text, so each holds the floor too. The phone's
+       tab bar is the clear glass (above): its own fill and blur. */
+    .ds-side.rl-glass, .rl-hdr-glass.rl-glass, .ny.rl-glass, .sb-tile.rl-glass, .sb-calm.rl-glass { --glass-alpha: max(var(--glass-fill), var(--glass-fill-soft)); }
+    .mn.rl-glass { --glass-alpha: var(--glass-fill-tab); --glass-blur: var(--glass-blur-tab); }
     /* Solid at the very top of the page and glass once the page scrolls under it (usePageScrolled
        below): a solid layer over the glass that fades out, and the blur only from then on. The
        bar's shadow is a layer of its own that fades in at the same time. */
@@ -176,8 +195,22 @@ export const GlobalStyle = () => (
     @media (min-width: 1024px) {
       html { overscroll-behavior-y: none; }
     }
+    /* ── THE NATIVE TOUCH (the installed app, and Safari on a phone) ──
+       No double tap zoom anywhere: manipulation keeps the pan and the two finger pinch (the
+       viewport sets no maximum scale, pages/_app.js) and drops only the double tap. No grey flash
+       under a finger. What a finger presses (a button, a tab, an icon, a tappable card, an image)
+       never selects its words or opens the long press menu; what people copy keeps both: anything
+       in a field, and inside a card an address, an email, a phone number or a note (.rl-copy, and
+       .rl-addr for an email set whole). Every field is 16px or more (below), so a focus never zooms. */
+    html { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    body, a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], [data-tap], [data-tap-card], [data-press] { touch-action: manipulation; }
+    button, [role="button"], [role="tab"], [data-tap-card], [data-press], [data-tile], [data-main-nav], .ds-btn, .lc-act, .rl-btn, img, svg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    img { -webkit-user-drag: none; }
+    input, textarea, select, [contenteditable="true"], .rl-copy, .rl-addr, address, a[href^="mailto:"], a[href^="tel:"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
     /* The press (lib/motion.js), the page behind a sheet (components/Sheet.js), the push. */
     ${PRESS_CSS}
+    /* The press as the installed app answers a finger (PRESS_NATIVE_CSS below). */
+    ${PRESS_NATIVE_CSS}
     ${HIT_CSS}
     ${SHEET_PAGE_CSS}
     ${NAV_CSS}

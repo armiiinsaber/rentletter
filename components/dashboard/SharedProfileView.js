@@ -28,7 +28,6 @@ const label = { fontSize: 'var(--t-eyebrow)', fontWeight: 700, letterSpacing: '0
 const value = { fontSize: 'var(--t-body-2)', lineHeight: 1.4, color: C.ink, fontWeight: 600, overflowWrap: 'anywhere', textWrap: 'balance' };
 const source = { fontSize: 13, lineHeight: 1.4, color: C.inkMute, textWrap: 'balance' };
 export const button = { minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' };
-const text = { ...button, minHeight: 44, padding: 0, border: 'none', textDecoration: 'underline', textAlign: 'left' };
 
 // A date typed as 2026-12-01 is that calendar day, wherever the realtor is.
 const shortDate = (v) => { const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? `${v}T00:00:00` : v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }); };
@@ -104,11 +103,13 @@ export default function SharedProfileView({ state, intro, onOpen = null, busy = 
         ); })}
       </ul>
       {documents.length > 0 && onOpen && (
-        <div data-shared-documents="" style={{ display: 'grid', gap: 2 }}>
+        <div data-shared-documents="" style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
           <div style={label}>Documents</div>
           <p style={source}>{noWidow(`You can open these until ${dateLong(state.documentsUntil)}. The tenant sees each open.`)}</p>
+          {/* Each document an outlined button of the dashboard (components/dashboard/DashShell.js
+              .ds-btn-line): onOpen comes only from the realtor's side, inside the shell. */}
           {documents.map((d) => (
-            <button key={d.id} type="button" data-shared-open={d.kind} onClick={() => onOpen(d.id)} disabled={!!busy} style={text}><Pending busy={busy === `open:${d.id}`} label="Opening">{`Open ${String(KIND_LABEL[d.kind] || 'document').toLowerCase()}`}</Pending></button>
+            <button key={d.id} type="button" data-shared-open={d.kind} onClick={() => onOpen(d.id)} disabled={!!busy} className="ds-btn ds-btn-line" style={{ marginTop: 'var(--s-2)' }}><Pending busy={busy === `open:${d.id}`} label="Opening">{`Open ${String(KIND_LABEL[d.kind] || 'document').toLowerCase()}`}</Pending></button>
           ))}
         </div>
       )}

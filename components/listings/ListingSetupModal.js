@@ -760,7 +760,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
           {stepped ? <span className="lf-stepof">Step {step + 1} of {STEPS.length}</span> : null}
         </div>
         {stepped ? <div className="lf-step-title" aria-live="polite">{STEPS[step].title}</div> : null}
-        {restored ? <p className="lf-restored" data-draft-restored="">Your draft is back. <button type="button" className="lf-link" onClick={startOver}>Start over</button></p> : null}
+        {restored ? <p className="lf-restored" data-draft-restored=""><span>Your draft is back.</span><button type="button" className="lf-link" onClick={startOver}>Start over</button></p> : null}
       </div>
       <div className="lf-cols">
         <div className="lf-col">
@@ -831,8 +831,9 @@ const LF_CSS = css.global`
   .lf-title { font-family: var(--f-display); font-size: var(--t-d2); font-weight: 600; letter-spacing: -0.015em; line-height: var(--lh-display); color: ${C.ink}; margin: 0; }
   .lf-stepof { font-size: var(--t-body-2); color: ${C.inkMute}; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .lf-step-title { font-size: var(--t-body); font-weight: 700; color: ${C.ink}; margin-top: var(--s-1); }
-  .lf-restored { font-size: var(--t-body-2); color: ${C.inkSoft}; margin: var(--s-2) 0 0; }
-  .lf-link { background: none; border: none; padding: 0; min-height: 44px; font: inherit; font-weight: 700; color: ${C.ink}; text-decoration: underline; cursor: pointer; }
+  .lf-restored { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); font-size: var(--t-body-2); color: ${C.inkSoft}; margin: var(--s-2) 0 0; }
+  /* Start over: the dashboard's outlined button (components/dashboard/DashShell.js .ds-btn-line). */
+  .lf-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 var(--gap-card); border-radius: var(--btn-radius); background: ${C.card}; border: 1px solid ${C.ruleDark}; font: inherit; font-weight: 700; line-height: 1.2; color: ${C.ink}; white-space: nowrap; cursor: pointer; }
   .lf-cols { flex: 1 1 auto; min-height: 0; display: flex; }
   .lf-col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
   .lf-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; padding: var(--s-4) clamp(20px, 4vw, 28px) var(--s-5); }

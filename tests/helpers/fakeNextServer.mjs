@@ -20,7 +20,8 @@
 // months of public.kpi_daily rows; history=0 takes the kpi_daily table away again (the office
 // before db/013 has run). The office is opened with ADMIN_PASSWORD from the environment.
 // GET /__fake/kpi?partner=1 (after seed=1) names the Lead Realtor Partner and the realtors who
-// signed up from the partner's invite link (db/017-realtor-invites.sql).
+// signed up from the partner's invite link (db/017-realtor-invites.sql). GET /__fake/kpi?long=1
+// adds three realtors with names at the long end (the office's realtors table, measured).
 // It builds into, or serves from, .next-fake-<port> (NEXT_DIST_DIR, next.config.js); prod needs
 // `NEXT_DIST_DIR=.next-fake-<port> FAKE_STACK_BUILD=1 next build` first. Prints "ready" when up.
 import { registerHooks, createRequire } from 'node:module';
@@ -136,7 +137,7 @@ const handle = app.getRequestHandler();
 await app.prepare();
 // For a walk: how many people the Pipeline holds. GET /__fake/pipeline?people=2 adds a second
 // consent beside the fixture's one: Applicant B2B2, asked on L2, who has applied to L1 (Applied on
-// that row). people=1 puts it back.
+// that row). people=0 empties it (the dashboard with nobody in the Pipeline). people=1 puts it back.
 const oneConsent = [...(t.pipeline_consents || [])];
 const secondConsent = { id: 'PC2', profile_id: USER.id, listing_id: 'L2', application_id: 'A2', email: 'aB2B2@example.com', status: 'consented', consented_at: new Date(Date.now() - 4 * 86400000).toISOString(), expires_at: new Date(Date.now() + 56 * 86400000).toISOString(), invites: [] };
 // The CRM's tables as the database holds them (GET /__fake/office below): db/crm.sql and, when
@@ -615,6 +616,18 @@ http.createServer(async (req, res) => {
     // (KPI_PARTNER_START); start=0 takes the start date away: the counts are all time.
     if (t.__partnerSeeded) { if (q.get('start') === '0') delete process.env.KPI_PARTNER_START; else if (q.get('start') === '1' || q.get('partner') === '1') process.env.KPI_PARTNER_START = t.__partnerStart; }
     if (q.get('history') === '0') delete t.kpi_daily;
+    // long=1: three realtors more, with names at the long end of real ones (two of them two words
+    // of ten and more letters) and the brokerage as Ontario requires it, so the office's realtors
+    // table is measured with the widest values it meets (the office walk, native-feel). Invented.
+    if (q.get('long') === '1') {
+      const add = [
+        { id: 'long-realtor-1', email: 'alexandria@harbourfrontrealty.ca', full_name: 'Alexandria Konstantinopoulou', brokerage: 'Harbourfront Residential Realty Inc., Brokerage' },
+        { id: 'long-realtor-2', email: 'mf.gonzalez@harbourfrontrealty.ca', full_name: 'María Fernanda González Rodríguez', brokerage: 'Harbourfront Residential Realty Inc., Brokerage' },
+        { id: 'long-realtor-3', email: 'b.whitfield@harbourfrontrealty.ca', full_name: 'Bartholomew Nakamura Whitfield', brokerage: null },
+      ].filter((r) => !t.profiles.some((x) => x.id === r.id));
+      for (const r of add) t.profiles.push({ ...r, plan: 'founding', province: 'ON', created_at: '2026-04-21T15:00:00Z', signup_source: null, invite_code: null, invited_by: null });
+      res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ long: t.profiles.filter((x) => /^long-realtor-/.test(x.id)).length })); return;
+    }
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ seeded: !!t.__kpiSeeded, history: Array.isArray(t.kpi_daily) ? t.kpi_daily.length : null })); return;
   }
   // The founder office's CRM and Updates log (the office walk, tests/routes/officeWebkit.test.mjs,
@@ -633,7 +646,7 @@ http.createServer(async (req, res) => {
   }
   if (req.url.startsWith('/__fake/pipeline')) {
     const n = Number(new URL(req.url, 'http://localhost').searchParams.get('people'));
-    t.pipeline_consents = n === 2 ? [...oneConsent, secondConsent] : [...oneConsent];
+    t.pipeline_consents = n === 2 ? [...oneConsent, secondConsent] : n === 0 ? [] : [...oneConsent];
     res.end(String(t.pipeline_consents.length)); return;
   }
   handle(req, res);

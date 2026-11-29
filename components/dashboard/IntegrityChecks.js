@@ -18,7 +18,7 @@ import { Pending } from '../brand/Loader';
 
 export const CHECK_DOCS = 'check docs';
 const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '');
-const textBtn = { minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.ink, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left' };
+// View document: the dashboard's outlined button (components/dashboard/DashShell.js .ds-btn-line).
 const outlineBtn = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 44, padding: '0 var(--gap-card)', borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}` };
 // A month and its day stay on one line ("October 6"), the way noWidow keeps the last two words.
 const MONTH_DAY = /\b(January|February|March|April|May|June|July|August|September|October|November|December) (\d{1,2})\b/g;
@@ -67,7 +67,7 @@ export default function IntegrityChecks({ applicant, party = null, listingId, he
             <StatusPills label="Document check" items={[CHECK_DOCS]} />
             <p style={{ ...line, marginTop: 'var(--s-1)' }}>{say(f.sentence)}</p>
             {doc
-              ? <button type="button" onClick={() => view(doc)} disabled={viewing === doc.id} aria-label={`View the ${doc.kind || 'document'} this came from`} style={{ ...textBtn, opacity: viewing === doc.id ? 0.7 : 1 }}>View document</button>
+              ? <button type="button" onClick={() => view(doc)} disabled={viewing === doc.id} aria-label={`View the ${doc.kind || 'document'} this came from`} className="ds-btn ds-btn-line" style={{ marginTop: 'var(--s-2)' }}>View document</button>
               : <p style={{ ...line, color: C.inkMute, marginTop: 'var(--s-1)' }}>The document is no longer held.</p>}
           </div>
         );

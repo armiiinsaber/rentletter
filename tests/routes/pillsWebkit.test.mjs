@@ -152,7 +152,7 @@ const AUDIT = () => {
 // Where the task names a pill row, it is there.
 const NAMED = [
   // The listing cards carry no pills since feat/dashboard-2026 (a strip and a status line).
-  { screen: 'dashboard', rows: [['#people .rl-pills', 'the Pipeline card']] },
+  { screen: 'dashboard', rows: [['[data-pipeline-soon] .rl-pills', 'the Pipeline section']] },
   { screen: 'listing', rows: [['section:has(h1) .rl-pills', 'the listing header card'], ['[id^="applicant-"] .rl-pills', 'the applicant cards']] },
   { screen: 'landlord report', rows: [['main .rl-pills', 'the landlord report']] },
   { screen: 'my application', rows: [['.mp-wrap .rl-pills', 'the tenant application page']] },

@@ -13,7 +13,8 @@ import { DURATION, CURVE, prefersReducedMotion, cardTap } from '../../lib/motion
 const SWIPE = { axisLock: 8, commit: 64 };
 
 // tone: 'paper' (the panel) or 'ink' (the dashboard's ink card): the same rows, the other palette.
-const palette = (tone) => (tone === 'ink' ? { text: C.instText, mute: C.instMute, rule: C.instRule } : { text: C.ink, mute: C.inkMute, rule: C.rule });
+// edge: a control's outline, 3 to 1 or more on its ground (instMute on the instrument, ruleDark on paper).
+const palette = (tone) => (tone === 'ink' ? { text: C.instText, mute: C.instMute, rule: C.instRule, edge: C.instMute } : { text: C.ink, mute: C.inkMute, rule: C.rule, edge: C.ruleDark });
 
 export function ActionRow({ item, phase, onGo, onDismiss, first: firstRow = false, tone = 'paper', dismissable = true }) {
   const p = palette(tone);
@@ -49,8 +50,9 @@ export function ActionRow({ item, phase, onGo, onDismiss, first: firstRow = fals
         <span style={{ display: 'block', fontSize: 'var(--t-body)', fontWeight: 700, color: p.text, letterSpacing: '-0.01em', lineHeight: 'var(--lh-body)', overflowWrap: 'anywhere' }}>{lineOne}</span>
         <span style={{ display: 'block', fontSize: 'var(--t-body-2)', color: p.mute, lineHeight: 'var(--lh-body)', overflowWrap: 'anywhere', textWrap: 'balance' }}>{glued}</span>
       </div>
-      {/* The verb fills the row's height, so it shares the row's top and height (R2); it looks the same. */}
-      <button type="button" onClick={onGo} className="al-verb" style={{ alignSelf: 'stretch', minHeight: 44, padding: '0 var(--s-2)', background: 'transparent', border: 'none', color: p.text, textDecoration: 'underline', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0 }}>{item.verb}</button>
+      {/* The verb: an outlined pill, 44px, centred on the row, as the dashboard's outlined button
+          (components/dashboard/DashShell.js .ds-btn-line), in the panel's own tone. */}
+      <button type="button" onClick={onGo} className="al-verb" style={{ alignSelf: 'center', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', border: `1px solid ${p.edge}`, borderRadius: 'var(--btn-radius)', color: p.text, fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap', flexShrink: 0 }}>{item.verb}</button>
       {dismissable && <button type="button" className="al-x" onClick={onDismiss} aria-label={`Dismiss: ${item.title}`} title="Dismiss until something changes" style={{ alignSelf: 'stretch', width: 44, minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: 'none', color: p.mute, cursor: 'pointer', flexShrink: 0 }}><Icon name="x" size={16} /></button>}
     </li>
   );
