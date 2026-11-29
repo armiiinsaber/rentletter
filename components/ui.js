@@ -21,6 +21,10 @@ export const PRESS_NATIVE_CSS = `@media (prefers-reduced-motion: no-preference) 
       .rl-pressing { scale: 0.97; transition: scale 120ms ${CURVE.soft}, box-shadow 120ms ${CURVE.soft}; }
       .rl-released { transition: scale 120ms ${CURVE.soft}, box-shadow 120ms ${CURVE.soft}; }
     }`;
+// The phone's top bar, the even glass (GLASS below): its own fill and blur under 1024px, where it
+// is fixed over the status bar. One string, interpolated whole, so styled-jsx keeps the rule inside
+// its query.
+export const TOP_BAR_GLASS_CSS = '@media (max-width: 1023.98px) { .rl-header.rl-glass[data-shell-bar] { --glass-alpha: var(--glass-fill-top); --glass-blur: var(--glass-blur-top); } }';
 
 // ─── GLOBAL STYLE + MOTION LANGUAGE ──────────────────────────
 // One stylesheet. All motion guarded by prefers-reduced-motion so the page
@@ -92,10 +96,20 @@ export const GlobalStyle = () => (
        pass. At that fill the rule above does not hold over pure black or pure white, so its words
        and icons do not lean on the fill: each carries a halo of the paper right around it
        (MainNav.js), which holds them clear over a white card, dark text and the red of a button
-       passing under, in both themes. Nothing else is set this clear. ── */
+       passing under, in both themes. Nothing else is set this clear.
+       THE PHONE'S TOP BAR is the even glass (fix/native-feel): under 1024px the realtor's top bar
+       (components/dashboard/DashboardHeader.js) runs from the screen's top edge over the status
+       bar to the bottom of its row, and the two read as one tone over anything that passes under,
+       in Safari and in the installed app. A fill of its own, --glass-fill-top, 94 percent in light
+       and 85 in dark, over a wide blur, --glass-blur-top, 80px: a dark tile passing under is a
+       soft shade spread across the whole bar, never a patch under one part of it. The walk reads
+       the bar's pixels at every 20px of scroll (tests/routes/phoneShellWebkit.test.mjs). At 24px
+       and the floor the tile showed as a grey patch under the row, 25 levels darker than the
+       strip above it. ── */
     :root {
       --glass-fill: 0.62; --glass-fill-ink: 0.72; --glass-fill-soft: 0.66;
       --glass-fill-tab: 0.34; --glass-blur-tab: saturate(180%) blur(30px);
+      --glass-fill-top: 0.94; --glass-blur-top: saturate(140%) blur(80px);
       --glass-solid: ${C.paper};
       --glass-blur: saturate(140%) blur(24px);
       --glass-edge: rgba(var(--c-ink-rgb), 0.08); --glass-hi: rgba(var(--c-plate-rgb), 0.55);
@@ -103,7 +117,7 @@ export const GlobalStyle = () => (
       --glass-dim: var(--c-shadow-rgb); --glass-dim-fill: 0.38; --glass-dim-solid: rgba(var(--c-shadow-rgb), 0.45);
     }
     ${inDark(`:root {
-      --glass-fill: 0.7; --glass-fill-ink: 0.72; --glass-fill-soft: 0.78; --glass-fill-tab: 0.4;
+      --glass-fill: 0.7; --glass-fill-ink: 0.72; --glass-fill-soft: 0.78; --glass-fill-tab: 0.4; --glass-fill-top: 0.85;
       --glass-edge: rgba(var(--c-ink-rgb), 0.1); --glass-hi: rgba(var(--c-plate-rgb), 0.05);
       --glass-lift: 0 1px 0 rgba(var(--c-shadow-rgb), 0.3), 0 8px 24px rgba(var(--c-shadow-rgb), 0.4);
       --glass-dim: var(--c-shadow-rgb); --glass-dim-fill: 0.55; --glass-dim-solid: rgba(var(--c-shadow-rgb), 0.62);
@@ -124,6 +138,7 @@ export const GlobalStyle = () => (
        tab bar is the clear glass (above): its own fill and blur. */
     .ds-side.rl-glass, .rl-hdr-glass.rl-glass, .ny.rl-glass, .sb-tile.rl-glass, .sb-calm.rl-glass { --glass-alpha: max(var(--glass-fill), var(--glass-fill-soft)); }
     .mn.rl-glass { --glass-alpha: var(--glass-fill-tab); --glass-blur: var(--glass-blur-tab); }
+    ${TOP_BAR_GLASS_CSS}
     /* Solid at the very top of the page and glass once the page scrolls under it (usePageScrolled
        below): a solid layer over the glass that fades out, and the blur only from then on. The
        bar's shadow is a layer of its own that fades in at the same time. */

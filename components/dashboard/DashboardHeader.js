@@ -36,8 +36,9 @@ import { NATIVE } from '../../lib/motion';
 // 44px controls with 8px above and below), --ds-bar-h, and the page starts under it
 // (components/dashboard/DashShell.js). One element from the top of the screen to its bottom edge,
 // one background: solid at the very top of the page, one continuous glass once the page scrolls
-// under it (components/ui.js .rl-glass-auto, usePageScrolled), with the glass's own tokens in both
-// themes; no line or second tone inside it. The installed app runs under the status bar
+// under it (components/ui.js .rl-glass-auto, usePageScrolled), the even glass with its own fill
+// and blur in both themes (components/ui.js TOP_BAR_GLASS_CSS), so the status bar's strip and the
+// row read as one tone over anything that passes under; no line or second tone inside it. The installed app runs under the status bar
 // (components/AppHead.js black-translucent), so the clock sits on this bar. Its bottom edge is one
 // soft hairline (the glass's edge), shown only once the page has scrolled under it. In a view
 // transition (into a listing and back) it is a picture of its own (view-transition-name

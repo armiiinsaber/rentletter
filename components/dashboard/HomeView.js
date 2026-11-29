@@ -262,14 +262,15 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   const loadWatch = useLoadWatch(!ready && !listingsError, () => setLoadRound((n) => n + 1));
   // PULL TO REFRESH (components/dashboard/PullRefresh.js, the installed app): the listings and the
   // signals (the applicants, the bell, the Pipeline) read again in place, with no page load. The
-  // signals from their route, as this page reads them; the listings from this page's own data as a
+  // signals from their route, fresh (?fresh=1 passes over the route's 60 second cache,
+  // pages/api/assistant/signals.js); the listings from this page's own data as a
   // tap inside the app reads it (pages/dashboard.js through Next's data route: the session, the
   // ownership and the entitlement checked on the server). The listings are set only when they
   // changed, so an unchanged read moves nothing. The sandbox reads its own again, in a new round.
   const refreshView = async () => {
     if (adapter.kind !== 'real') { setLoadRound((n) => n + 1); return; }
     forgetWarm(SIGNALS_URL);
-    const signalsRead = adapter.fetch(SIGNALS_URL).then(async (r) => {
+    const signalsRead = adapter.fetch(`${SIGNALS_URL}?fresh=1`).then(async (r) => {
       const j = await r.json().catch(() => ({}));
       if (r.ok && j && j.signals) setSignals({ ...j.signals, loaded: true });
     }).catch(() => {});

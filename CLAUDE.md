@@ -53,8 +53,11 @@ well as the application form.
   - Motion driven by script, not by IntersectionObserver and CSS: the door
     mark (`components/brand/DoorMark.js`, one requestAnimationFrame clock),
     the swipes (`components/motion/swipe.js`), the homepage hero tilt
-    (`pages/index.js`) and route transitions (`components/nav/RouteFrame.js`,
-    the View Transitions API).
+    (`pages/index.js`), route transitions (`components/nav/RouteFrame.js`,
+    the View Transitions API) and pull to refresh in the installed app
+    (`components/dashboard/PullRefresh.js`: the finger's travel moves the
+    spinner's glass circle, its transform and opacity only, inside the
+    reduced motion query).
 - `npm run build` must pass before any work is considered done.
 
 ## Do-not-touch list

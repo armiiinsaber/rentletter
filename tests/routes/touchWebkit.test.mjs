@@ -24,7 +24,9 @@
 //   7. Chrome: pull to refresh in the installed app. A touch pull at the top past the mark shows the
 //      spinner in its glass circle, reads the dashboard's signals and its listings again (the
 //      signals route, the page's own data through Next's data route) with no page load, and the
-//      spinner leaves; a short pull reads nothing; in Safari (not installed) there is none.
+//      spinner leaves; a short pull reads nothing; in Safari (not installed) there is none. The
+//      read is fresh: with the Pipeline changed inside the signals route's 60 second cache, where a
+//      plain read still answers the old one, the pull brings the Pipeline as it is now.
 //      Playwright's WebKit takes no touch drag, so the pull is walked in Chrome only.
 // Playwright cannot run a page as the installed app, draw the bounce, open the real keyboard or show
 // the long press menu (-webkit-touch-callout is read where the engine has it): those are checked by
@@ -369,6 +371,16 @@ async function pullWalk(browser) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       return at;
     };
+    // Fresh, not the signals route's 60 second cache (pages/api/assistant/signals.js): a fresh read
+    // puts the Pipeline as it stands in the cache, the Pipeline then changes on the fake stack, a
+    // plain read inside the minute still answers the cached one, and the pull brings the change.
+    const shown = () => page.evaluate(() => { const c = document.querySelector('[data-pipeline-count]'); return c ? Number(c.textContent) : document.querySelectorAll('[data-person]').length; });
+    const read = (q) => page.evaluate((u) => fetch(u).then((r) => r.json()).then((j) => ({ cached: !!j.cached, people: ((j.signals && j.signals.people) || []).length })), `/api/assistant/signals${q}`);
+    const plain = () => read('');
+    const was = await shown(); const now = was === 1 ? 2 : 1;
+    assert.deepEqual(await read('?fresh=1'), { cached: false, people: was }, `${view}: a fresh read answers the Pipeline as the page shows it`);
+    assert.equal(await (await fetch(`${BASE}/__fake/pipeline?people=${now}`)).text(), String(now), `${view}: the Pipeline changed to ${now}`);
+    assert.deepEqual(await plain(), { cached: true, people: was }, `${view}: a plain read inside the minute answers the cache, the Pipeline as it was`);
     // A short pull: shown, not armed, and nothing read.
     const before = reads; const dataBefore = data;
     let at = await pull(60);
@@ -382,11 +394,13 @@ async function pullWalk(browser) {
     const phases = await page.evaluate(() => window.__phases);
     assert.deepEqual(phases.slice(phases.indexOf('armed')), ['armed', 'busy', 'leaving', 'idle'], `${view}: the spinner shows while it reads, then leaves (${phases.join(', ')})`);
     assert.deepEqual([reads, data], [before + 1, dataBefore + 1], `${view}: the signals and the listings read again, once each`);
+    assert.equal(await shown(), now, `${view}: the pull brought the Pipeline as it is now (${now}), not the cached ${was}`);
     assert.equal(await page.evaluate(() => window.__samePage === true), true, `${view}: no page load`);
     const ring = await page.evaluate(() => { const r = document.querySelector('.pr-ring'); const b = r.getBoundingClientRect(); const bar = document.querySelector('[data-shell-bar]').getBoundingClientRect(); return { glass: r.classList.contains('rl-glass'), top: b.top, bar: bar.bottom }; });
     assert.ok(ring.glass && ring.top >= ring.bar, `${view}: a glass circle under the top bar (${JSON.stringify(ring)})`);
     await cdp.detach();
   }
+  await fetch(`${BASE}/__fake/pipeline?people=1`);
   assert.deepEqual(errors, [], 'Chrome: no page error');
   noSupabaseLeft(ctx, 'Chrome pull');
   await ctx.close();

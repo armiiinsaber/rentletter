@@ -103,7 +103,10 @@ test('pull to refresh: in the installed app only, watched and never prevented, t
   const h = code('components/dashboard/HomeView.js');
   assert.match(h, /<PullRefresh onRefresh=\{refreshView\} enabled=\{ready && !locked && \(view === 'listings' \|\| view === 'pipeline'\)\} \/>/, 'Listings and Pipeline');
   const refresh = h.slice(h.indexOf('const refreshView = async'), h.indexOf('};', h.indexOf('const refreshView = async')));
-  assert.match(refresh, /adapter\.fetch\(SIGNALS_URL\)/); assert.match(refresh, /\/_next\/data\//);
+  assert.match(refresh, /adapter\.fetch\(`\$\{SIGNALS_URL\}\?fresh=1`\)/, 'the signals fresh, past the route\'s 60 second cache'); assert.match(refresh, /\/_next\/data\//);
+  const route = code('pages/api/assistant/signals.js');
+  assert.match(route, /const fresh = req\.query && req\.query\.fresh === '1';\s*const cached = fresh \? null : getCachedSignals\(ctx\.user\.id\);/, 'the route passes over its cache for a fresh read');
+  assert.match(route, /setCachedSignals\(ctx\.user\.id, signals\);/, 'and the fresh load takes the cache\'s place');
   assert.doesNotMatch(refresh, /location\.reload|router\.(push|replace)|supabase\(/, 'no page load, and nothing from the browser to the database');
 });
 
@@ -131,13 +134,30 @@ test('the tab bar is the clear glass: its own fill and blur, a halo on its words
   assert.match(light, /--glass-fill-tab: 0\.34; --glass-blur-tab: saturate\(180%\) blur\(30px\);/);
   assert.match(ui, /--glass-fill: 0\.7; --glass-fill-ink: 0\.72; --glass-fill-soft: 0\.78; --glass-fill-tab: 0\.4;/, 'its own fill in dark');
   assert.match(ui, /\.mn\.rl-glass \{ --glass-alpha: var\(--glass-fill-tab\); --glass-blur: var\(--glass-blur-tab\); \}/);
-  assert.doesNotMatch(ui, /\.ds-side\.rl-glass, \.mn\.rl-glass/, 'the sidebar and the top bar keep the strength and the floor');
+  assert.doesNotMatch(ui, /\.ds-side\.rl-glass, \.mn\.rl-glass/, 'the sidebar keeps the strength and the floor');
   const nav = code('components/dashboard/MainNav.js');
   assert.match(nav, /\.mn :global\(\.mn-label\) \{[^}]*text-shadow: 0 0 1px rgba\(var\(--c-paper-rgb\), 1\)/);
   assert.match(nav, /\.mn :global\(\.mn-icon svg\) \{ filter: drop-shadow\(0 0 1px rgba\(var\(--c-paper-rgb\), 1\)\)/);
   assert.match(nav, /\.mn :global\(\.mn-item\) \{[^}]*color: \$\{C\.ink\};/, 'every tab ink');
   assert.match(nav, /mask-composite: exclude, exclude, exclude, add;/, 'the fade open behind the bar');
   assert.match(nav, /-webkit-mask-composite: xor, xor, xor, source-over;/);
+});
+
+test('the phone\'s top bar is the even glass: its own fill and a wide blur under 1024px, the tab bar left clear', async () => {
+  const ui = code('components/ui.js');
+  const light = ui.slice(ui.lastIndexOf(':root {', ui.indexOf('--glass-fill-top:')), ui.indexOf('}', ui.indexOf('--glass-fill-top:')));
+  assert.match(light, /--glass-fill-top: 0\.94; --glass-blur-top: saturate\(140%\) blur\(80px\);/, 'light: 94 percent over an 80px blur');
+  assert.match(ui, /--glass-fill-tab: 0\.4; --glass-fill-top: 0\.85;/, 'dark: 85 percent');
+  assert.match(light, /--glass-fill-tab: 0\.34; --glass-blur-tab: saturate\(180%\) blur\(30px\);/, 'the tab bar keeps its clear glass');
+  const { TOP_BAR_GLASS_CSS } = await import('../components/ui.js');
+  assert.equal(TOP_BAR_GLASS_CSS, '@media (max-width: 1023.98px) { .rl-header.rl-glass[data-shell-bar] { --glass-alpha: var(--glass-fill-top); --glass-blur: var(--glass-blur-top); } }', 'the phone\'s bar only, at 1024 and wider the bar in place keeps the floor');
+  assert.match(ui, /\.mn\.rl-glass \{ --glass-alpha: var\(--glass-fill-tab\); --glass-blur: var\(--glass-blur-tab\); \}\s*\$\{TOP_BAR_GLASS_CSS\}/, 'interpolated whole, after the floor it overrides');
+  // Its inkSoft text holds 4.5 to 1 over black and white: the fill is at or above the floor in both
+  // themes (tests/glass.test.mjs proves the floor).
+  const lightFloor = /--glass-fill-soft: ([\d.]+);\s*--glass-fill-tab: [\d.]+; --glass-blur-tab: [^;]+;\s*--glass-fill-top: ([\d.]+);/.exec(ui);
+  const darkFloor = /--glass-fill-soft: ([\d.]+); --glass-fill-tab: [\d.]+; --glass-fill-top: ([\d.]+);/.exec(ui);
+  assert.ok(lightFloor && Number(lightFloor[2]) >= Number(lightFloor[1]), `light: the top bar's fill at or above the floor (${lightFloor && lightFloor.slice(1)})`);
+  assert.ok(darkFloor && Number(darkFloor[2]) >= Number(darkFloor[1]), `dark: the top bar's fill at or above the floor (${darkFloor && darkFloor.slice(1)})`);
 });
 
 test('the dashboard\'s Pipeline: nothing with nobody in it; with people the section and the card\'s quiet Open', async () => {

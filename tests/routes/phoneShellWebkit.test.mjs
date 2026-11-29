@@ -27,6 +27,9 @@
 //        never a target, both in their box at the end of the body; and nothing of the page ever
 //        shows in the gap under the tab bar or beside its round ends: those strips are the same
 //        picture at the top, halfway and at the end.
+//      The top bar as one surface at every 20px (fix/native-feel): on Listings, light and dark, in
+//      Safari and in the installed app, the same pixel check at the top of the page, at every 20px
+//      of scroll down to the end and at the end itself, the largest difference printed.
 //      The end of every view (fix/phone-app-feel), at 320, 390 and 430: scrolled to the end, the
 //      gap from the bottom of the last thing the view draws (text, a control, a card) to the top
 //      of the tab bar, or on a listing, which has none, to the home indicator, is 16px give or take
@@ -72,6 +75,8 @@ const SHOTS = process.env.PHONE_SHELL_SHOTS || '';
 // The top bar's row under the safe area (components/dashboard/DashboardHeader.js SHELL_BAR), the tab
 // bar's height and inset and the fade above it (components/dashboard/MainNav.js).
 const BAR_ROW = 60; const TAB_H = 68; const TAB_INSET = 16; const FADE_ABOVE = 12;
+// How much lower the row sits in the installed app (DashboardHeader.js APP_TOP).
+const APP_TOP = 14;
 // The gap at the end of every view under 1024 (MainNav.js END_GAP), and how far it may be off.
 const END_GAP = 16; const END_SLACK = 4;
 
@@ -282,14 +287,17 @@ const px = (img, x, y) => { const i = (y * img.width + x) * 4; return [img.rgba[
 const off = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
 const mean = (list) => [0, 1, 2].map((i) => Math.round(list.reduce((n, c) => n + c[i], 0) / list.length));
 // The two gutters (no control in either), from the screen's top edge to 8px under the bar.
+// Answers the largest difference found between the status bar's area and the row.
 async function oneSurface(page, s, at, scrolled) {
   const bottom = Math.round(s.bar.bottom);
   const img = readPng(await page.screenshot({ clip: { x: 0, y: 0, width: s.iw, height: bottom + 8 } }));
   const theme = await page.evaluate(THEME_COLOR);
   assert.ok(theme, `${at}: a theme-color for the scheme in force`);
+  let worst = 0;
   for (const x of [4, s.iw - 5]) {
     const col = Array.from({ length: bottom }, (_, y) => px(img, x, y));
     const status = col.slice(0, s.safeTop); const row = col.slice(s.safeTop, bottom);
+    worst = Math.max(worst, off(mean(status), mean(row)));
     const under = Array.from({ length: 6 }, (_, k) => px(img, x, bottom + 2 + k));
     if (!scrolled) {
       // At rest at the top: every pixel of the bar the browser's own colour for its bars.
@@ -306,6 +314,56 @@ async function oneSurface(page, s, at, scrolled) {
       const ground = mean(under);
       assert.ok(off(px(img, x, bottom), ground) >= 6, `${at}, x ${x}: a hairline under the bar once scrolled (${px(img, x, bottom)} on ${ground})`);
       assert.ok(under.every((c) => off(c, ground) <= 2), `${at}, x ${x}: one hairline, no shadow under it (${JSON.stringify(under)})`);
+    }
+  }
+  return worst;
+}
+
+// ── The top bar at every 20px of scroll ─────────────────────────────────────────────────────
+// Listings, light and dark, in Safari and in the installed app (navigator.standalone: the row
+// APP_TOP lower, components/dashboard/DashboardHeader.js): the one surface check above at the top
+// of the page, at every 20px of scroll down to the end, and at the end itself, with the same limit
+// of 3 between the status bar's area and the row. What passes under the bar changes at each
+// position (the status board's dark tile, the listing cards), so one position proves little. The
+// worst difference found is printed at the end of each engine's walk.
+const STANDALONE = () => { Object.defineProperty(window.navigator, 'standalone', { get: () => true, configurable: true }); };
+const TOP_BAR = () => {
+  const bar = document.querySelector('[data-shell-bar]'); const r = bar.getBoundingClientRect();
+  const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:var(--safe-top);visibility:hidden;pointer-events:none';
+  document.body.append(probe); const safeTop = probe.getBoundingClientRect().height; probe.remove();
+  return { y: window.scrollY, iw: window.innerWidth, safeTop, bar: { top: r.top, bottom: r.bottom, height: r.height }, scrolled: document.documentElement.hasAttribute('data-scrolled'), app: document.documentElement.classList.contains('rl-standalone') };
+};
+const frames = (page) => page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(res, 120)))));
+const WORST = {};
+async function topBarScan(browser, engine) {
+  for (const scheme of ['light', 'dark']) {
+    for (const app of [false, true]) {
+      const mode = app ? 'the installed app' : 'Safari';
+      walkStep(`${engine}: the top bar at every 20px of scroll on Listings, ${scheme}, ${mode}`);
+      const ctx = await phone(browser, { scheme, safe: true });
+      if (app) await ctx.addInitScript(STANDALONE);
+      const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+      const tag = `${engine} ${scheme} Listings, ${mode}`;
+      await open(page, '/dashboard', '[data-listing-card]');
+      const end = await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+      const ys = [0]; for (let y = 20; y < end; y += 20) ys.push(y); ys.push(end);
+      assert.ok(end >= 400, `${tag}: Listings scrolls far enough to walk (${end}px)`);
+      let worst = { off: -1, y: 0 };
+      for (const y of ys) {
+        await instant(page, y); await frames(page);
+        const s = await page.evaluate(TOP_BAR);
+        const at = `${tag}, scrolled ${s.y}px`;
+        assert.equal(s.app, app, `${at}: ${app ? 'the installed app' : 'not the installed app'}`);
+        assert.equal(s.safeTop, SAFE_TOP, `${at}: the top safe area stood in`);
+        assert.ok(near(s.bar.top, 0) && near(s.bar.height, SAFE_TOP + BAR_ROW + (app ? APP_TOP : 0)), `${at}: the top bar from the screen's top edge, the safe area${app ? `, ${APP_TOP}px` : ''} and its row tall (${JSON.stringify(s.bar)})`);
+        assert.equal(s.scrolled, s.y > 8, `${at}: ${s.y > 8 ? 'glass once the page scrolls under it' : 'solid at the top'}`);
+        const d = await oneSurface(page, s, at, s.y > 8);
+        if (d > worst.off) worst = { off: d, y: s.y };
+      }
+      WORST[`${engine} ${scheme} ${mode}`] = { worst: worst.off, at: worst.y, positions: ys.length };
+      assert.deepEqual(errors, [], `${tag}: no page error`);
+      noSupabaseLeft(ctx, `${tag}: the top bar at every 20px`);
+      await ctx.close();
     }
   }
 }
@@ -569,9 +627,11 @@ async function landlordWalk(browser, engine) {
 async function walk(browser, engine) {
   await scrollWalk(browser, engine);
   await shellWalk(browser, engine);
+  await topBarScan(browser, engine);
   await bounceWalk(browser, engine);
   await landlordWalk(browser, engine);
   console.log(`# the gap at the end of each view, ${engine}:\n${Object.entries(GAPS).filter(([k]) => k.startsWith(engine)).map(([k, v]) => `#   ${k}: ${JSON.stringify(v)}`).join('\n')}`);
+  console.log(`# the top bar at every 20px of scroll on Listings, the largest difference between the status bar's area and the row (limit 3), ${engine}:\n${Object.entries(WORST).filter(([k]) => k.startsWith(engine)).map(([k, v]) => `#   ${k}: ${v.worst} at ${v.at}px, ${v.positions} positions`).join('\n')}`);
 }
 
 test('the phone shell: one page scroll, the top bar, the tab bar and its fade, walked in WebKit', { timeout: 600000 }, async () => {
