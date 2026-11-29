@@ -1,9 +1,11 @@
 // pages/admin/crm.js
 // FOUNDER-ONLY personal CRM — the daily operating surface, opened from the phone's home screen.
 // Same admin session as /admin (server-checked; unauthenticated visits are sent to the /admin
-// sign-in and back). Three views: Today (the pipeline in time — the phone default), Board (the
-// pipeline by stage — the desktop default) and Firms. All data lives in founder-only tables
-// (db/crm.sql) behind /api/admin/crm. Shell + shared styles: components/admin/AdminShell.
+// sign-in and back). Four views: Today (the pipeline in time, the phone default), Board (the
+// pipeline by stage, the desktop default), List (every record by priority, with the prospect
+// fields of db/027, components/admin/ProspectList) and Firms. The pinned notes sit above every
+// view. All data lives in founder only tables (db/crm.sql, db/027) behind /api/admin/crm. Shell
+// and shared styles: components/admin/AdminShell.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { C, R, SH } from '../../components/theme';
 import { Icon } from '../../components/ui';
@@ -16,6 +18,7 @@ import Agenda from '../../components/crm/Agenda';
 import { QuickAdd, LeadDrawer, BrokerageDrawer } from '../../components/crm/Drawers';
 import { STAGE, leadStatus, moveTsToDay, addDays, today, fmtDay, CLOSED } from '../../components/crm/model';
 import Loader from '../../components/brand/Loader';
+import ProspectList, { ProspectSheet, PinnedNotes, ProspectStyles, isProspect } from '../../components/admin/ProspectList';
 
 export async function getServerSideProps({ req, res }) {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -24,7 +27,7 @@ export async function getServerSideProps({ req, res }) {
   return { props: {} };
 }
 
-const VIEWS = [{ key: 'today', label: 'Today' }, { key: 'board', label: 'Board' }, { key: 'firms', label: 'Firms' }];
+const VIEWS = [{ key: 'today', label: 'Today' }, { key: 'board', label: 'Board' }, { key: 'list', label: 'List' }, { key: 'firms', label: 'Firms' }];
 
 export default function Crm() {
   const [data, setData] = useState(null);
@@ -32,7 +35,7 @@ export default function Crm() {
   const [err, setErr] = useState('');
   const [view, setView] = useState('today');
   const [month, setMonth] = useState(false);   // Today view: agenda (default) or the month grid
-  const [open, setOpen] = useState(null); // { kind: 'lead', id, notes? } | { kind: 'new', stage, brokerage } | { kind: 'brokerage', id }
+  const [open, setOpen] = useState(null); // { kind: 'lead', id, notes? } | { kind: 'prospect', id } | { kind: 'new', stage, brokerage } | { kind: 'brokerage', id }
   const [toast, setToast] = useState('');
   const say = (m) => { setToast(m); setTimeout(() => setToast(''), 3500); };
 
@@ -81,11 +84,13 @@ export default function Crm() {
   const deleteLead = async (id) => { const r = await api({ action: 'delete_lead', id }); if (r.error) return say(r.error); setData((d) => ({ ...d, leads: d.leads.filter((l) => l.id !== id), notes: d.notes.filter((n) => n.lead_id !== id) })); setOpen(null); say('Lead deleted.'); };
   const saveBrokerage = async (body) => { const r = await api({ action: 'save_brokerage', ...body }); if (r.error) return r; setData((d) => ({ ...d, brokerages: d.brokerages.some((b) => b.id === r.brokerage.id) ? d.brokerages.map((b) => (b.id === r.brokerage.id ? r.brokerage : b)) : [...d.brokerages, r.brokerage].sort((a, b) => a.name.localeCompare(b.name)) })); return r; };
   const deleteBrokerage = async (id) => { const r = await api({ action: 'delete_brokerage', id }); if (r.error) return say(r.error); setData((d) => ({ ...d, brokerages: d.brokerages.filter((b) => b.id !== id), leads: d.leads.map((l) => (l.brokerage_id === id ? { ...l, brokerage_id: null } : l)) })); setOpen(null); say('Brokerage deleted.'); };
+  const saveProspect = async (id, body) => { const r = await api({ action: 'save_prospect', id, ...body }); if (r.error) return r; patchLead(r.lead); return r; };
   const addNote = async (body) => { const r = await api({ action: 'add_note', ...body }); if (r.error) { say(r.error); return false; } setData((d) => ({ ...d, notes: [r.note, ...d.notes] })); return true; };
   const deleteNote = async (id) => { const r = await api({ action: 'delete_note', id }); if (r.error) return say(r.error); setData((d) => ({ ...d, notes: d.notes.filter((n) => n.id !== id) })); };
 
   const openLead = data && open?.kind === 'lead' ? leads.find((l) => l.id === open.id) : null;
   const openBrk = data && open?.kind === 'brokerage' ? brokeragesById[open.id] : null;
+  const openProspect = data && open?.kind === 'prospect' ? leads.find((l) => l.id === open.id) : null;
   const active = leads.filter((l) => !CLOSED.has(l.stage)).length;
   const overdue = leads.filter((l) => leadStatus(l).overdue).length;
   const acts = { onOpen: (id) => setOpen({ kind: 'lead', id }), onNote: (id) => setOpen({ kind: 'lead', id, notes: true }), onFollowUpSent: followUpSent, onDemoDone: demoDone, onMove: moveStage };
@@ -116,6 +121,7 @@ export default function Crm() {
           </div>
         )}
 
+        {state === 'ready' && <PinnedNotes pins={data.pins} />}
         {state === 'ready' && view === 'today' && (
           <>
             <div className="crm-today-bar">
@@ -134,6 +140,9 @@ export default function Crm() {
             </div>
           )
         )}
+        {state === 'ready' && view === 'list' && (
+          <ProspectList leads={leads} fields={!!data.prospectFields} onOpen={(l) => setOpen(isProspect(l) ? { kind: 'prospect', id: l.id } : { kind: 'lead', id: l.id })} />
+        )}
         {state === 'ready' && view === 'firms' && (
           <Brokerages brokerages={data.brokerages} leads={leads} onOpen={(id) => setOpen({ kind: 'brokerage', id })} onNew={async () => { const name = window.prompt('Brokerage name'); if (name?.trim()) { const r = await saveBrokerage({ name: name.trim() }); if (r?.error) say(r.error); } }} />
         )}
@@ -141,8 +150,10 @@ export default function Crm() {
 
       {open?.kind === 'new' && data && <QuickAdd brokerages={data.brokerages} initialStage={open.stage} initialBrokerage={open.brokerage} onSave={saveLead} onClose={() => setOpen(null)} />}
       {openLead && <LeadDrawer key={openLead.id} lead={openLead} focusNotes={!!open.notes} brokerages={data.brokerages} brokeragesById={brokeragesById} notes={data.notes.filter((n) => n.lead_id === openLead.id)} onSave={saveLead} onDelete={deleteLead} onAddNote={addNote} onDeleteNote={deleteNote} onOpenBrokerage={(id) => setOpen({ kind: 'brokerage', id })} onClose={() => setOpen(null)} />}
+      {openProspect && <ProspectSheet key={openProspect.id} lead={openProspect} notes={data.notes.filter((n) => n.lead_id === openProspect.id)} onSave={saveProspect} onAddNote={addNote} onDeleteNote={deleteNote} onOpenLead={(id) => setOpen({ kind: 'lead', id })} onClose={() => setOpen(null)} />}
       {openBrk && <BrokerageDrawer key={openBrk.id} brokerage={openBrk} leads={leads.filter((l) => l.brokerage_id === openBrk.id)} notes={data.notes.filter((n) => n.brokerage_id === openBrk.id)} onSave={saveBrokerage} onDelete={deleteBrokerage} onAddNote={addNote} onDeleteNote={deleteNote} onOpenLead={(id) => setOpen({ kind: 'lead', id })} onNewLead={(b) => setOpen({ kind: 'new', stage: 'new', brokerage: b })} onClose={() => setOpen(null)} />}
       {toast && <div role="status" className="ad-toast">{toast}</div>}
+      <ProspectStyles />
 
       <style jsx global>{`
         .crm-views { max-width: 100%; }

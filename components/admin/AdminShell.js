@@ -4,8 +4,8 @@
 // draws from. Editorial Terminal in its dark register — instrument tokens from components/theme
 // (paper/ink/red are the product; inst/instRaise/instRule/instText/instMute/redBright are its
 // dark form), Fraunces/Inter, the red tick as the mark, danger red distinct from brand red.
-// 390px first: the nav is a full-width segmented row on phones, inline on desktop; Sign out
-// lives in the ⋯ menu so the header never wraps. Safe areas top and bottom (home-screen app).
+// 390px first: the nav is a row of its own that scrolls sideways under 960px, inline on a wider
+// desktop; Sign out lives in the ⋯ menu so the header never wraps. Safe areas top and bottom (home-screen app).
 import { useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import { C, LIGHT, R, SH, FONT } from '../theme';
@@ -14,6 +14,7 @@ import { GlobalStyle, Wordmark, Icon } from '../ui';
 
 export const NAV = [
   { key: 'realtors', href: '/admin', label: 'Realtors' },
+  { key: 'updates', href: '/admin/updates', label: 'Updates' },
   { key: 'crm', href: '/admin/crm', label: 'CRM' },
   { key: 'promos', href: '/admin/promos', label: 'Promos' },
   { key: 'brokerages', href: '/admin/brokerages', label: 'Brokerages' },
@@ -25,6 +26,17 @@ export async function signOut() { try { await fetch('/api/admin/logout', { metho
 export default function AdminShell({ page, title, signedIn = true, right = null, children }) {
   const [menu, setMenu] = useState(false);
   const menuRef = useRef(null);
+  const rowRef = useRef(null);
+  // The tab row scrolls sideways on a narrow screen: the open tab is brought fully into view,
+  // gutter included, once the page has loaded (no animation; nothing moves when it already shows).
+  useEffect(() => {
+    const row = rowRef.current; const a = row && row.querySelector('a[aria-current="page"]');
+    if (!a || row.scrollWidth <= row.clientWidth + 1) return;
+    const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
+    const r = row.getBoundingClientRect(); const q = a.getBoundingClientRect();
+    if (q.left < r.left + pad) row.scrollLeft -= r.left + pad - q.left;
+    else if (q.right > r.right - pad) row.scrollLeft += q.right - (r.right - pad);
+  }, [page]);
   useEffect(() => {
     if (!menu) return undefined;
     const close = (e) => { if (!menuRef.current?.contains(e.target)) setMenu(false); };
@@ -73,7 +85,7 @@ export default function AdminShell({ page, title, signedIn = true, right = null,
             </div>
           </div>
           {signedIn && (
-            <nav className="ad-nav ad-nav-row" aria-label="Admin">
+            <nav ref={rowRef} className="ad-nav ad-nav-row" aria-label="Admin">
               {NAV.map((n) => <a key={n.key} href={n.href} aria-current={page === n.key ? 'page' : undefined}>{n.label}</a>)}
             </nav>
           )}
@@ -91,17 +103,22 @@ export default function AdminShell({ page, title, signedIn = true, right = null,
         .ad-brand-tag { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: ${C.instMute}; }
         .ad-tick { display: inline-block; width: 3px; height: 12px; background: ${C.redBright}; border-radius: 1px; flex-shrink: 0; }
         .ad-top-r { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-        .ad-nav { display: flex; gap: 2px; min-width: 0; }
-        .ad-nav a { font-size: 13.5px; font-weight: 700; color: ${C.instMute}; text-decoration: none; padding: 8px 12px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: ${R.pill}px; white-space: nowrap; }
-        .ad-nav a[aria-current="page"] { color: ${C.instText}; box-shadow: inset 0 -2px 0 ${C.redBright}; border-radius: 0; }
+        /* The tabs: every label padded the same (--nav-pad each side), so the gap between any two
+           labels is the same; the red line under the open tab is drawn from padding to padding,
+           exactly the label's width. Under 960px the tabs are a row of their own that scrolls
+           sideways with no scrollbar, edge to edge, its gutter inside the scroll so no label is
+           cut short at the edge of the page. */
+        .ad-nav { --nav-pad: 12px; display: flex; gap: 0; min-width: 0; }
+        .ad-nav a { position: relative; flex: 0 0 auto; font-size: 13.5px; font-weight: 700; color: ${C.instMute}; text-decoration: none; padding: 8px var(--nav-pad); min-height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: ${R.pill}px; white-space: nowrap; }
+        .ad-nav a[aria-current="page"] { color: ${C.instText}; border-radius: 0; }
+        .ad-nav a[aria-current="page"]::before { content: ''; position: absolute; left: var(--nav-pad); right: var(--nav-pad); bottom: 0; height: 2px; background: ${C.redBright}; border-radius: 1px; pointer-events: none; }
         .ad-nav-inline { margin-left: 6px; }
         .ad-nav-row { display: none; }
-        @media (max-width: 719px) {
+        @media (max-width: 959.98px) {
           .ad-nav-inline { display: none; }
-          .ad-nav-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: 0 clamp(14px, 3vw, 28px); }
-          .ad-nav-row a { min-height: 44px; padding: 8px 4px; border-radius: 0; font-size: 13px; }
-          /* Below 345px five equal columns are narrower than the longest word: each item takes its own width. */
-          @media (max-width: 344.98px) { .ad-nav-row { grid-auto-columns: auto; justify-content: space-between; } .ad-nav-row a { padding: 8px 2px; } }
+          .ad-nav-row { --nav-pad: 10px; display: flex; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 0 calc(clamp(14px, 3vw, 28px) - var(--nav-pad)); }
+          .ad-nav-row::-webkit-scrollbar { display: none; }
+          .ad-nav-row a { min-height: 44px; border-radius: 0; font-size: 13px; }
         }
         .ad-iconbtn { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: ${C.instText}; background: transparent; border: 1px solid transparent; cursor: pointer; }
         .ad-iconbtn:hover, .ad-iconbtn[aria-expanded="true"] { border-color: ${C.instRule}; background: ${C.instRaise}; }

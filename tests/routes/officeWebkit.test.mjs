@@ -21,6 +21,19 @@
 //      on it, the wordmark drawn (its red bar, its link) and not set as text, and nothing outside
 //      the sheet in print. Saved to /tmp/office/commitment-poster.pdf,
 //      with a PNG of the printed sheet beside it.
+//   7. The commitment's two paragraphs, every line measured word by word (Range getClientRects) at
+//      320, 390, 1280, 1440 and 1920, with the system in light and in dark: the second 0.7 of the
+//      first in the secondary ink, a clear gap, both balanced, no line under 60% of its paragraph's
+//      longest and none of one word. The widths are printed and saved to
+//      /tmp/office/<engine>/commitment-lines.json.
+//   8. The tab row: Updates after Realtors, every gap the same, the red line exactly the open
+//      label's width, and under 960px a row edge to edge that scrolls with no scrollbar, each end
+//      label whole at the gutter, the open tab in view on load.
+//   9. The Updates tab (db/027 run in PGlite: GET /__fake/office): before the file one quiet line;
+//      after it the seed, a paste added on top, every block balanced, a delete that asks first.
+//  10. The CRM's List view: before db/027 every record and one quiet line; after it the pinned
+//      question, the prospects by priority with their category labels, the filters, every block
+//      balanced, and the prospect sheet, whose status change moves the card on the board.
 // Screenshots to /tmp/office/<engine>/. A WebKit walk fails, never skips, when the binary is missing.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,6 +48,7 @@ import { readLines, assertBalanced, MARK_BLOCKS, pageProblems } from '../helpers
 import { WIDER_THAN_VIEWPORT } from '../helpers/screens.mjs';
 import { TRIGGER_SENTENCE, monthName, monthOf, addMonths, daysLeft } from '../../lib/kpis.js';
 import { LOGO } from '../../lib/brand/logoPaths.js';
+import { LIGHT } from '../../components/theme.js';
 
 const PORT = 3179; const BASE = `http://localhost:${PORT}`;
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -78,10 +92,10 @@ async function signIn(ctx) {
 }
 const settle = async (page) => { await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {}); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(450); };
 // Every block of text under root, measured word by word; the rule asserted on each.
-async function balancedUnder(page, root, where) {
+async function balancedUnder(page, root, where, least = 6) {
   await page.evaluate(MARK_BLOCKS);
   const blocks = await readLines(page.locator(`${root} [data-tl-block], ${root}[data-tl-block]`), { own: true });
-  assert.ok(blocks.length >= 6, `${where}: the blocks of text are found (${blocks.length})`);
+  assert.ok(blocks.length >= least, `${where}: the blocks of text are found (${blocks.length})`);
   const problems = pageProblems({ blocks, wide: await page.evaluate(WIDER_THAN_VIEWPORT) });
   assert.deepEqual(problems, [], `${where}: every block holds one line or wraps balanced, and the page is no wider than the screen`);
   return blocks;
@@ -140,6 +154,61 @@ const POSTER_MARK = ({ baseline, h }) => {
   };
 };
 const rgb = (hex) => { const n = parseInt(hex.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
+
+// The commitment's two paragraphs, line by line: each word's Range (getClientRects) gives its line,
+// and one Range over the whole paragraph counts the same line boxes. Per paragraph: its text, size,
+// colour, face, wrap, box, and every line's words and width.
+const COMMITMENT_LINES = () => [...document.querySelectorAll('[data-trigger] > p')].map((p) => {
+  const words = []; const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let n;
+  while ((n = walker.nextNode())) {
+    const re = /\S+/g; let x;
+    while ((x = re.exec(n.data))) {
+      const r = document.createRange(); r.setStart(n, x.index); r.setEnd(n, x.index + x[0].length);
+      const q = [...r.getClientRects()].filter((c) => c.width > 0);
+      if (q.length) words.push({ w: x[0], top: Math.min(...q.map((c) => c.top)), left: Math.min(...q.map((c) => c.left)), right: Math.max(...q.map((c) => c.right)), split: new Set(q.map((c) => Math.round(c.top))).size > 1 });
+    }
+  }
+  const lines = [];
+  for (const w of words) { const l = lines.find((b) => Math.abs(b.top - w.top) < 2); if (l) { l.words.push(w.w); l.left = Math.min(l.left, w.left); l.right = Math.max(l.right, w.right); } else lines.push({ top: w.top, left: w.left, right: w.right, words: [w.w] }); }
+  lines.sort((a, b) => a.top - b.top);
+  const all = document.createRange(); all.selectNodeContents(p);
+  const boxes = new Set([...all.getClientRects()].filter((c) => c.width > 1).map((c) => Math.round(c.top))).size;
+  const cs = getComputedStyle(p); const box = p.getBoundingClientRect();
+  return { text: p.textContent.trim(), fontSize: parseFloat(cs.fontSize), color: cs.color, family: cs.fontFamily, wrap: cs.textWrap || cs.getPropertyValue('text-wrap') || cs.getPropertyValue('text-wrap-style') || '', top: box.top, bottom: box.bottom, width: box.width, boxes, split: words.filter((w) => w.split).map((w) => w.w), lines: lines.map((l) => ({ text: l.words.join(' '), words: l.words.length, width: Math.round((l.right - l.left) * 100) / 100 })) };
+});
+// The rule on one paragraph: no line under 60% of its longest, none of one word, no word split.
+function assertLines(para, where) {
+  assert.deepEqual(para.split, [], `${where}: no word split across two lines`);
+  assert.equal(para.boxes, para.lines.length, `${where}: the paragraph's own line boxes are the lines its words sit on`);
+  if (para.lines.length < 2) return;
+  const longest = Math.max(...para.lines.map((l) => l.width));
+  for (const l of para.lines) {
+    assert.ok(l.words >= 2, `${where}: "${l.text}" holds one word alone (${para.lines.map((x) => x.text).join(' / ')})`);
+    assert.ok(l.width >= 0.6 * longest, `${where}: "${l.text}" is ${l.width}px, under 60% of the longest line ${longest}px (${para.lines.map((x) => `${x.text} ${x.width}`).join(' / ')})`);
+  }
+}
+// The tab row as drawn: the row on screen (the inline row on a desktop, the row of its own under
+// 960px), each label's text box, the red line under the open tab, and the row's two ends scrolled to.
+const TAB_ROW = () => {
+  const row = [...document.querySelectorAll('.ad-nav')].find((x) => getComputedStyle(x).display !== 'none');
+  const label = (a) => { const r = document.createRange(); r.selectNodeContents(a); const q = r.getBoundingClientRect(); return { text: a.textContent, left: q.left, right: q.right }; };
+  const labels = () => [...row.querySelectorAll('a')].map(label);
+  const cur = row.querySelector('a[aria-current="page"]'); const ab = cur.getBoundingClientRect(); const bs = getComputedStyle(cur, '::before');
+  const now = labels(); const current = label(cur); const rb = row.getBoundingClientRect(); const rs = getComputedStyle(row);
+  const sheets = [...document.styleSheets].flatMap((s) => { try { return [...s.cssRules].map((r) => r.cssText); } catch (e) { return []; } }).join('\n');
+  const sl = row.scrollLeft; row.scrollLeft = 0; const start = labels(); row.scrollLeft = row.scrollWidth; const end = labels(); row.scrollLeft = sl;
+  return {
+    iw: window.innerWidth, inline: row.classList.contains('ad-nav-inline'), rowLeft: rb.left, rowRight: rb.right, scrolls: row.scrollWidth > row.clientWidth + 1,
+    scrollbar: { layout: row.offsetHeight - row.clientHeight, width: rs.scrollbarWidth || rs.getPropertyValue('scrollbar-width'), webkitHidden: /\.ad-nav-row::-webkit-scrollbar\s*\{\s*display:\s*none/.test(sheets) },
+    texts: now.map((l) => l.text), gaps: now.slice(1).map((l, i) => Math.round((l.left - now[i].right) * 100) / 100),
+    current, line: { left: ab.left + parseFloat(bs.left), right: ab.right - parseFloat(bs.right), height: parseFloat(bs.height), color: bs.backgroundColor, bottom: ab.bottom - parseFloat(bs.bottom || 0), rowBottom: ab.bottom },
+    firstAtStart: start[0].left, lastAtEnd: end[end.length - 1].right,
+  };
+};
+const TABS = ['Realtors', 'Updates', 'CRM', 'Promos', 'Brokerages', 'Mockups'];
+// The prospect list as db/027 writes it (the real file in PGlite: /__fake/office?crm=after), by priority.
+const PROSPECTS = [['Property.ca', 'B', 'to_contact'], ['Baytree Real Estate Inc.', 'B', 'to_contact'], ['Buttonwood Property Management', 'A', 'to_contact'], ['RE/MAX Plus City, GTA Landlord', 'A', 'to_contact'], ['BREL (getwhatyouwant.ca)', 'B', 'to_contact'], ['DASH Property Management', 'C', 'to_contact'], ['Lionheart Property Management', 'C', 'to_contact'], ['Right At Home Realty', 'B', 'intro_drafted'], ['Sotheby\'s International Realty Canada', 'D', 'intro_drafted'], ['Qterra', 'A', 'parked'], ['FirstService Residential', 'D', 'parked'], ['Royal York Property Management', 'A', 'watch']];
+const records = (page) => page.locator('[data-crm-list] [data-record]').evaluateAll((els) => els.map((e) => ({ name: e.querySelector('.crm-ag-name').textContent, category: e.querySelector('[data-category]')?.dataset.category || null, status: e.querySelector('[data-status]')?.dataset.status || null, priority: e.dataset.priority })));
 const px = (v) => Math.round(parseFloat(v) * 100) / 100;
 
 async function walk(type, opts, engine) {
@@ -307,6 +376,159 @@ async function walk(type, opts, engine) {
       await page.emulateMedia({ media: null });
       console.log(`the poster: ${OUT}/commitment-poster.pdf (${bytes.length} bytes, 1 page, 612 by 792 points) and ${OUT}/commitment-poster.png`);
     }
+
+    // 7. The commitment's two paragraphs, every line measured, at 320, 390 and 1280 and the desktop
+    //    widths 1440 and 1920, with the system in light and in dark (the office holds its own theme
+    //    either way). The second paragraph is 0.7 of the first, in the secondary ink, a clear gap
+    //    under it; both balanced; no line under 60% of its paragraph's longest, none of one word.
+    const measured = [];
+    for (const scheme of ['light', 'dark']) {
+      const sctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2, serviceWorkers: 'block', reducedMotion: 'reduce', colorScheme: scheme });
+      await sctx.route(/supabase\.co\//, (r) => r.abort());
+      await signIn(sctx);
+      const sp = await sctx.newPage(); sp.on('pageerror', (e) => errors.push(e.message));
+      await sp.goto('/admin', { waitUntil: 'load' }); await sp.locator('[data-tile="days"]').waitFor({ timeout: 30000 }); await settle(sp);
+      assert.equal(await sp.evaluate(() => document.documentElement.getAttribute('data-theme')), 'light', `${engine}, ${scheme}: the office keeps its own theme`);
+      for (const width of [320, 390, 1280, 1440, 1920]) {
+        await sp.setViewportSize({ width, height: width >= 1024 ? 900 : 844 }); await settle(sp);
+        const [one, two] = await sp.evaluate(COMMITMENT_LINES);
+        const where = `${engine}, ${scheme}, ${width}`;
+        assert.deepEqual([one.text, two.text], TRIGGER_SENTENCE.split(/(?<=\.) (?=[A-Z])/), `${where}: two paragraphs, the words exactly`);
+        assert.ok(Math.abs(two.fontSize / one.fontSize - 0.7) <= 0.02, `${where}: the second paragraph is 0.7 of the first (${two.fontSize} of ${one.fontSize})`);
+        assert.deepEqual([one.color, two.color], [rgb(LIGHT.instText), rgb(LIGHT.instMute)], `${where}: the first in the ink, the second in the secondary ink`);
+        assert.match(one.family, /Fraunces/, `${where}: the first in the serif`);
+        assert.ok(/balance/.test(one.wrap) && /balance/.test(two.wrap), `${where}: text-wrap: balance on both (${one.wrap}, ${two.wrap})`);
+        assert.ok(two.top - one.bottom >= 12, `${where}: a clear gap above the second paragraph (${Math.round(two.top - one.bottom)}px)`);
+        if (width >= 1280) assert.ok(one.width <= 820, `${where}: the block holds a comfortable measure on a desktop (${Math.round(one.width)}px)`);
+        assertLines(one, `${where}, the first paragraph`); assertLines(two, `${where}, the second paragraph`);
+        measured.push({ engine, scheme, width, paragraphs: [one, two].map((p) => ({ fontSize: p.fontSize, lines: p.lines.map((l) => ({ text: l.text, width: l.width })), shortest: Math.min(...p.lines.map((l) => l.width)), longest: Math.max(...p.lines.map((l) => l.width)) })) });
+        if (width <= 1280) { await sp.evaluate(() => window.scrollTo(0, 0)); await sp.screenshot({ path: `${OUT}/${engine}/office-${scheme}-${width}.png` }); }
+      }
+      await sctx.close();
+    }
+    writeFileSync(`${OUT}/${engine}/commitment-lines.json`, JSON.stringify(measured, null, 2));
+    for (const m of measured) console.log(`commitment lines, ${m.engine} ${m.scheme} ${m.width}: ${m.paragraphs.map((p, i) => `paragraph ${i + 1} at ${p.fontSize}px [${p.lines.map((l) => l.width).join(', ')}] shortest ${Math.round((p.shortest / p.longest) * 100)}% of longest`).join('; ')}`);
+
+    // 8. The tab row: Updates right after Realtors; every gap between two labels the same; the red
+    //    line exactly the open label's width; under 960px a row that scrolls sideways edge to edge,
+    //    with no scrollbar, its first label at the gutter at one end and its last at the gutter at
+    //    the other, and the open tab brought fully into view on load.
+    for (const [path, open] of [['/admin', 'Realtors'], ['/admin/updates', 'Updates'], ['/admin/crm', 'CRM'], ['/admin/brokerages', 'Brokerages']]) {
+      for (const width of [320, 390, 1280]) {
+        if (path !== '/admin' && width === 390) continue;
+        await page.setViewportSize({ width, height: width >= 1024 ? 900 : 844 });
+        await page.goto(path, { waitUntil: 'load' }); await settle(page);
+        const tr = await page.evaluate(TAB_ROW); const where = `${engine}, ${path} at ${width}`;
+        assert.deepEqual(tr.texts, TABS, `${where}: the tabs, Updates after Realtors`);
+        assert.equal(tr.current.text, open, `${where}: ${open} is the open tab`);
+        assert.ok(Math.max(...tr.gaps) - Math.min(...tr.gaps) <= 0.5, `${where}: every gap between two labels the same (${tr.gaps.join(', ')})`);
+        assert.ok(Math.abs(tr.line.left - tr.current.left) <= 0.5 && Math.abs(tr.line.right - tr.current.right) <= 0.5, `${where}: the red line exactly the label's width (${Math.round(tr.line.left)} to ${Math.round(tr.line.right)}, the label ${Math.round(tr.current.left)} to ${Math.round(tr.current.right)})`);
+        assert.deepEqual([tr.line.height, tr.line.color, Math.abs(tr.line.bottom - tr.line.rowBottom) <= 0.5], [2, rgb(LIGHT.redBright), true], `${where}: 2px of the red at the foot of the tab`);
+        if (width < 960) {
+          assert.deepEqual([tr.inline, tr.scrolls, tr.rowLeft, tr.rowRight], [false, true, 0, width], `${where}: a row of its own, edge to edge, that scrolls`);
+          assert.equal(tr.scrollbar.layout, 0, `${where}: no scrollbar takes room`);
+          assert.ok(tr.scrollbar.width === 'none' || tr.scrollbar.webkitHidden, `${where}: and none is drawn (${JSON.stringify(tr.scrollbar)})`);
+          assert.ok(Math.abs(tr.firstAtStart - 14) <= 0.5 && Math.abs(tr.lastAtEnd - (width - 14)) <= 0.5, `${where}: scrolled to either end, the end label sits at the 14px gutter, whole (${tr.firstAtStart}, ${tr.lastAtEnd})`);
+          assert.ok(tr.current.left >= 14 - 0.5 && tr.current.right <= width - 14 + 0.5, `${where}: the open tab is in view, whole, on load (${Math.round(tr.current.left)} to ${Math.round(tr.current.right)})`);
+        } else {
+          assert.deepEqual([tr.inline, tr.scrolls], [true, false], `${where}: inline in the header, every tab showing`);
+        }
+        if (path === '/admin' && width === 320) await page.locator('.ad-top').screenshot({ path: `${OUT}/${engine}/tabs-320.png` });
+      }
+    }
+
+    // 9. The Updates tab: before db/027 one quiet line and nothing else; after it the seed update,
+    //    a paste added on top (its first line the title), the date, the serif title and the plain
+    //    body, every block balanced at 320, 390 and 1280, and a delete that asks first.
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.deepEqual(await json('/__fake/office?crm=before'), { crm: 'before', leads: 3, updates: null, pins: null });
+    await page.goto('/admin/updates', { waitUntil: 'load' }); await page.locator('[data-updates-missing]').waitFor({ timeout: 30000 }); await settle(page);
+    assert.equal(plain(await page.locator('[data-updates-missing]').textContent()), 'Run db/027 in Supabase to turn on updates.');
+    assert.deepEqual([await page.locator('[data-paste]').count(), await page.locator('[data-update]').count()], [0, 0], 'before db/027: no paste box and no entry, only the line');
+    await page.screenshot({ path: `${OUT}/${engine}/updates-before-390.png` });
+    assert.deepEqual(await json('/__fake/office?crm=after'), { crm: 'after', leads: 15, updates: 1, pins: 1 });
+    await page.reload({ waitUntil: 'load' }); await page.locator('[data-update]').first().waitFor({ timeout: 30000 }); await settle(page);
+    const today = new Date().toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+    const entries = () => page.locator('[data-update]').evaluateAll((els) => els.map((e) => ({ date: e.querySelector('time').textContent, title: e.querySelector('.up-title').textContent, body: [...e.querySelectorAll('.up-body')].map((p) => p.textContent), titleFace: getComputedStyle(e.querySelector('.up-title')).fontFamily, bodyFace: e.querySelector('.up-body') ? getComputedStyle(e.querySelector('.up-body')).fontFamily : null })));
+    let list = await entries();
+    assert.deepEqual(list.map(({ date, title, body }) => ({ date, title, body })), [{ date: today, title: 'Prospect list loaded', body: ['12 property management and leasing prospects are in the CRM. Property.ca is first. Qterra is parked until we have pilot numbers. The pitch is the cost of a bad tenant and the fraud a person catches, not price per report.'] }], `the seed update, dated ${today}`);
+    assert.match(list[0].titleFace, /Fraunces/); assert.match(list[0].bodyFace, /Inter/);
+    await page.locator('[data-paste] textarea').fill('Coffee booked with the office manager\nThursday at 10. Ask who owns rental screening and what they use today.');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.locator('[data-update]').nth(1).waitFor({ timeout: 15000 });
+    list = await entries();
+    assert.deepEqual(list.map((e) => e.title), ['Coffee booked with the office manager', 'Prospect list loaded'], 'the paste on top: its first line the title');
+    assert.deepEqual(list[0].body, ['Thursday at 10. Ask who owns rental screening and what they use today.']);
+    assert.equal(await page.locator('[data-paste] textarea').inputValue(), '', 'the box is empty again');
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: width >= 1024 ? 900 : 844 }); await settle(page);
+      await balancedUnder(page, 'main', `${engine}, Updates at ${width}`, 4);
+      await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: `${OUT}/${engine}/updates-${width}.png`, fullPage: true });
+    }
+    const menuOf = (i) => page.locator('[data-update]').nth(i).getByRole('button', { name: /^More for / });
+    page.once('dialog', (d) => d.dismiss());
+    await menuOf(0).click(); await page.getByRole('menuitem', { name: /Delete/ }).click(); await page.waitForTimeout(300);
+    assert.equal(await page.locator('[data-update]').count(), 2, 'a delete answered no keeps the entry');
+    let asked = '';
+    page.once('dialog', (d) => { asked = d.message(); d.accept(); });
+    await menuOf(0).click(); await page.getByRole('menuitem', { name: /Delete/ }).click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-update]').length === 1, null, { timeout: 15000 });
+    assert.equal(asked, 'Delete “Coffee booked with the office manager”? This cannot be undone.', 'the delete asks first, naming the entry');
+    assert.deepEqual((await entries()).map((e) => e.title), ['Prospect list loaded']);
+
+    // 10. The CRM's List view: before db/027 every record, one quiet line, no filters; after it the
+    //     pinned question, the twelve prospects by priority with their category labels and then the
+    //     realtor leads, the filters, every block balanced at 320, 390 and 1280, and the prospect
+    //     sheet, whose status change moves the card on the board.
+    assert.deepEqual(await json('/__fake/office?crm=before'), { crm: 'before', leads: 3, updates: null, pins: null });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/admin/crm', { waitUntil: 'load' }); await page.getByRole('tab', { name: 'List' }).click(); await page.locator('[data-crm-list]').waitFor({ timeout: 30000 }); await settle(page);
+    assert.equal(plain(await page.locator('[data-prospects-missing]').textContent()), 'Run db/027 in Supabase to add the prospect fields.');
+    assert.equal(await page.locator('[data-filter], .crm-cat-seg, [data-pin]').count(), 0, 'before db/027: no filters and no pinned note');
+    assert.deepEqual((await records(page)).map((r) => r.name), ['Shervin', 'Ardalan', 'Pouya'], 'every record still listed, the most recently touched first');
+    await page.screenshot({ path: `${OUT}/${engine}/crm-before-390.png` });
+    await page.getByRole('tab', { name: 'Board' }).click(); await page.locator('.crm-board').waitFor({ timeout: 15000 });
+    await page.getByRole('tab', { name: 'List' }).click();
+    assert.deepEqual(await json('/__fake/office?crm=after'), { crm: 'after', leads: 15, updates: 1, pins: 1 });
+    await page.reload({ waitUntil: 'load' }); await page.locator('[data-crm-list] [data-record]').nth(14).waitFor({ timeout: 30000 }); await settle(page);
+    assert.equal(plain(await page.locator('[data-pin]').textContent()), 'First call question: What do you use to screen tenants, what does it cost per applicant, and what did your last bad tenant cost you?');
+    let got = await records(page);
+    assert.deepEqual(got.map((r) => [r.name, r.category, r.status]), [...PROSPECTS, ['Shervin', null, null], ['Ardalan', null, null], ['Pouya', null, null]], 'by priority, each with its category and status, then the realtor leads');
+    assert.deepEqual(got.slice(0, 12).map((r) => r.priority), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12']);
+    assert.deepEqual(await page.locator('[data-record] [data-category]').first().evaluate((e) => [e.textContent, e.getAttribute('title')]), ['BLeasing', 'Leasing brokerages and teams'], 'the category as a small label');
+    await page.locator('.crm-cat-seg button', { hasText: /^A$/ }).click();
+    assert.deepEqual((await records(page)).map((r) => r.name), PROSPECTS.filter((p) => p[1] === 'A').map((p) => p[0]), 'category A, by priority');
+    await page.locator('[data-filter="status"]').selectOption('parked');
+    assert.deepEqual((await records(page)).map((r) => r.name), ['Qterra'], 'category A and parked');
+    await page.locator('.crm-cat-seg button', { hasText: 'All' }).click();
+    assert.deepEqual((await records(page)).map((r) => r.name), ['Qterra', 'FirstService Residential'], 'parked, every category');
+    await page.locator('[data-filter="status"]').selectOption('intro_drafted');
+    assert.deepEqual((await records(page)).map((r) => r.name), ['Right At Home Realty', 'Sotheby\'s International Realty Canada']);
+    await page.locator('[data-filter="status"]').selectOption('all');
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: width >= 1024 ? 900 : 844 }); await settle(page);
+      await balancedUnder(page, 'main', `${engine}, the CRM list at ${width}`);
+      await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({ path: `${OUT}/${engine}/crm-list-${width}.png`, fullPage: width !== 1280 ? false : true });
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-record]').first().locator('button').click();
+    const sheet = page.getByRole('dialog', { name: 'Property.ca' }); await sheet.waitFor({ timeout: 15000 });
+    assert.deepEqual(await sheet.locator('.crm-pf').evaluateAll((els) => els.map((e) => [e.querySelector('dt').textContent, e.querySelector('dd').textContent])), [
+      ['Why they fit', 'Over 300 agents and runs condos.ca. Realtors are the product we already built.'],
+      ['Screening tool now', 'Not known yet'],
+      ['Contacts', 'Armin\'s friendOffice managerBlair AndersonBroker of Record and VP of OperationsJeff BenolielGeneral Manager'],
+      ['How we reach them', 'Warm, through the friend'],
+      ['Next step', 'Coffee with the friend; ask who owns rental screening and what they use today.'],
+    ], 'the prospect sheet: every field db/027 wrote');
+    await balancedUnder(page, '[role="dialog"]', `${engine}, the prospect sheet at 390`, 4);
+    await page.screenshot({ path: `${OUT}/${engine}/crm-prospect-390.png` });
+    await sheet.locator('[data-prospect-status]').selectOption('talking');
+    await page.waitForFunction(() => document.querySelector('[data-record] [data-status]')?.dataset.status === 'talking', null, { timeout: 15000 });
+    await page.keyboard.press('Escape');
+    const lead = (await (await page.request.get('/api/admin/crm')).json()).leads.find((l) => l.name === 'Property.ca');
+    assert.deepEqual([lead.status, lead.stage], ['talking', 'contacted'], 'Talking, and the card moved from New to Contacted on the board');
+    assert.equal(await json('/__fake/office?crm=none').then((j) => j.leads), 0);
+
     assert.deepEqual(errors, [], `${engine}: no page error`);
     await ctx.close();
   } finally { await browser.close(); }

@@ -120,6 +120,31 @@ await app.prepare();
 // that row). people=1 puts it back.
 const oneConsent = [...(t.pipeline_consents || [])];
 const secondConsent = { id: 'PC2', profile_id: USER.id, listing_id: 'L2', application_id: 'A2', email: 'aB2B2@example.com', status: 'consented', consented_at: new Date(Date.now() - 4 * 86400000).toISOString(), expires_at: new Date(Date.now() + 56 * 86400000).toISOString(), invites: [] };
+// The CRM's tables as the database holds them (GET /__fake/office below): db/crm.sql and, when
+// asked, db/027 run in PGlite, then every row read back the way PostgREST sends it (timestamps as
+// ISO strings, dates as YYYY-MM-DD, JSON as JSON). Invented realtor leads.
+async function officeTables(after) {
+  const { readFileSync } = await import('node:fs');
+  const { PGlite } = await import('@electric-sql/pglite');
+  const db = new PGlite();
+  await db.exec('CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN;');
+  const sql = (rel) => db.exec(`BEGIN;\n${readFileSync(`${ROOT}${rel}`, 'utf8')}\nCOMMIT;`);
+  await sql('db/crm.sql');
+  const day = (n) => { const d = new Date(Date.now() + n * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const brk = (await db.query("INSERT INTO public.crm_brokerages (name, name_key) VALUES ('Harbourfront Residential Realty', 'harbourfront residential realty') RETURNING id")).rows[0].id;
+  await db.query("INSERT INTO public.crm_leads (name, brokerage_id, email, source, stage, follow_up_at, updated_at) VALUES ('Shervin', $1, 'shervin@harbourfrontrealty.ca', 'referral', 'contacted', $2, now() - interval '3 days'), ('Pouya', NULL, NULL, 'referral', 'client', NULL, now() - interval '9 days'), ('Ardalan', NULL, NULL, 'referral', 'demo_done', NULL, now() - interval '6 days')", [brk, day(2)]);
+  await db.query("INSERT INTO public.crm_notes (lead_id, body) SELECT id, 'Asked about the property managers they know.' FROM public.crm_leads WHERE name = 'Pouya'");
+  if (after) await sql('db/027-office-updates-and-prospects.sql');
+  const names = ['crm_brokerages', 'crm_leads', 'crm_notes', ...(after ? ['crm_pinned_notes', 'office_updates'] : [])];
+  const out = {};
+  for (const name of names) {
+    const cols = (await db.query("SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1", [name])).rows;
+    const dates = new Set(cols.filter((c) => c.data_type === 'date').map((c) => c.column_name));
+    out[name] = (await db.query(`SELECT * FROM public.${name}`)).rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v instanceof Date ? (dates.has(k) ? v.toISOString().slice(0, 10) : v.toISOString()) : v])));
+  }
+  await db.close();
+  return out;
+}
 http.createServer(async (req, res) => {
   if (req.url.startsWith('/__fake/docreq')) {
     const q = new URL(req.url, 'http://localhost').searchParams;
@@ -535,6 +560,20 @@ http.createServer(async (req, res) => {
     if (t.__partnerSeeded) { if (q.get('start') === '0') delete process.env.KPI_PARTNER_START; else if (q.get('start') === '1' || q.get('partner') === '1') process.env.KPI_PARTNER_START = t.__partnerStart; }
     if (q.get('history') === '0') delete t.kpi_daily;
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ seeded: !!t.__kpiSeeded, history: Array.isArray(t.kpi_daily) ? t.kpi_daily.length : null })); return;
+  }
+  // The founder office's CRM and Updates log (the office walk, tests/routes/officeWebkit.test.mjs,
+  // and the wrapped text walks): GET /__fake/office?crm=before puts db/crm.sql's three tables in
+  // place with three realtor leads of the walk's own (Shervin, Pouya, Ardalan), as before db/027
+  // has run: no prospect columns, no pinned note and no office_updates table. crm=after runs the
+  // real db/crm.sql, the same three leads and the real db/027 in PGlite and serves its rows, so
+  // the walk reads exactly what the file writes. crm=none takes every table away again.
+  if (req.url.startsWith('/__fake/office')) {
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    const which = q.get('crm');
+    for (const name of ['crm_brokerages', 'crm_leads', 'crm_notes', 'crm_pinned_notes', 'office_updates']) delete t[name];
+    if (which === 'before' || which === 'after') Object.assign(t, await officeTables(which === 'after'));
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ crm: which, leads: (t.crm_leads || []).length, updates: Array.isArray(t.office_updates) ? t.office_updates.length : null, pins: Array.isArray(t.crm_pinned_notes) ? t.crm_pinned_notes.length : null })); return;
   }
   if (req.url.startsWith('/__fake/pipeline')) {
     const n = Number(new URL(req.url, 'http://localhost').searchParams.get('people'));

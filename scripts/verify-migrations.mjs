@@ -11,7 +11,8 @@
 // what the editor sends. A failure rolls the transaction back and stops the path.
 //
 //   Path A  fresh setup   baseline, 001, 002, 003, 004, 004 again, 001 again, then every combination
-//                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
+//                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
+//                         and on to 027 (before and after db/crm.sql)
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
@@ -61,6 +62,8 @@ const FILES = {
   m024: 'db/024-share-roles.sql',
   m025: 'db/025-listing-archive.sql',
   m026: 'db/026-about-me-translation.sql',
+  crm: 'db/crm.sql',
+  m027: 'db/027-office-updates-and-prospects.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
 };
@@ -1228,6 +1231,109 @@ async function run026(db, tag) {
   check(same(stripEnglish(await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id')), before), `${tag}3: this check's own profiles removed, every tenant profile is what it was`);
 }
 
+// ── db/027-office-updates-and-prospects.sql ─────────────────────────────────────────────────
+// The founder office's Updates log and the prospect list in the CRM. First where db/crm.sql has
+// not run: the log is made and seeded, the CRM part says so and makes nothing. Then db/crm.sql,
+// three realtor leads of the verifier's own (Shervin, Pouya, Ardalan, one with a note, one at a
+// brokerage) and a lead the founder typed for one of the prospects in other case and spacing, and
+// the file again: eight nullable columns, their checks, the pinned note, the twelve prospects
+// less the one already there, each field as written, and no existing row moved. Then the founder
+// uses it (a status moved, the seed update deleted and one added) and a third run changes nothing.
+const PROSPECT_COLUMNS = [['category', 'text'], ['fit', 'text'], ['screening_tool', 'text'], ['contacts', 'jsonb'], ['reach', 'text'], ['next_step', 'text'], ['status', 'text'], ['priority', 'integer']];
+const PROSPECT_CONSTRAINTS = ['crm_leads_category_known', 'crm_leads_status_known', 'crm_leads_priority_positive', 'crm_leads_contacts_list'];
+const OFFICE_CONSTRAINTS = ['office_updates_title_length', 'office_updates_body_length'];
+const SEED_UPDATE = { title: 'Prospect list loaded', body: '12 property management and leasing prospects are in the CRM. Property.ca is first. Qterra is parked until we have pilot numbers. The pitch is the cost of a bad tenant and the fraud a person catches, not price per report.' };
+const PIN = 'First call question: What do you use to screen tenants, what does it cost per applicant, and what did your last bad tenant cost you?';
+const UNTIL = 'Send the intro email once Ardalan okays using his name.';
+// [name, category, priority, status, stage, source, referred_by, phone, reach, next_step, fit, contacts]
+export const PROSPECTS = [
+  ['Property.ca', 'B', 1, 'to_contact', 'new', 'referral', 'Armin\'s friend', null, 'Warm, through the friend', 'Coffee with the friend; ask who owns rental screening and what they use today.', 'Over 300 agents and runs condos.ca. Realtors are the product we already built.', [{ name: 'Armin\'s friend', role: 'Office manager' }, { name: 'Blair Anderson', role: 'Broker of Record and VP of Operations' }, { name: 'Jeff Benoliel', role: 'General Manager' }]],
+  ['Baytree Real Estate Inc.', 'B', 2, 'to_contact', 'new', 'referral', 'Pouya', null, 'Through Pouya', 'Confirm with Pouya this is the right Baytree and which tool they use.', 'Downtown condo rentals. Said no to Pouya because they already use a screening tool.', null],
+  ['Buttonwood Property Management', 'A', 3, 'to_contact', 'new', 'cold', null, '(416) 835 7191', 'Cold call', 'Call and ask the three discovery questions.', 'Offers a rent guarantee. Brokerage through Keller Williams Portfolio Realty.', null],
+  ['RE/MAX Plus City, GTA Landlord', 'A', 4, 'to_contact', 'new', 'cold', null, null, 'Cold', 'Find the team lead.', 'Advertises a 12 step screening process and a first year rent guarantee.', null],
+  ['BREL (getwhatyouwant.ca)', 'B', 5, 'to_contact', 'new', 'cold', null, null, 'Cold', 'Find who runs leasing.', 'Runs tenant searches for hundreds of landlords.', null],
+  ['DASH Property Management', 'C', 6, 'to_contact', 'new', 'cold', null, null, 'Cold', 'Find the leasing lead.', 'Full service residential PM in Toronto, including tenant placement.', null],
+  ['Lionheart Property Management', 'C', 7, 'to_contact', 'new', 'cold', null, null, 'Cold', 'Find the leasing lead.', 'Markets its tenant screening as a strength.', null],
+  ['Right At Home Realty', 'B', 8, 'intro_drafted', 'new', 'referral', 'Ardalan', null, 'Warm, through Ardalan', UNTIL, 'Handles relocations for Ferrovial.', [{ name: 'George Antunes', role: null }]],
+  ['Sotheby\'s International Realty Canada', 'D', 9, 'intro_drafted', 'new', 'referral', 'Ardalan', null, 'Warm, through Ardalan', UNTIL, 'New purpose built rental lease ups.', [{ name: 'Daniel Kim', role: 'SVP Sales' }]],
+  ['Qterra', 'A', 10, 'parked', 'follow_up_later', 'referral', 'Pouya', null, 'Through Pouya (no reply)', 'Revisit once we have pilot numbers.', 'Rent guarantee program, rigorous screening, reports rent to Equifax.', [{ name: 'Eddy Aman', role: 'Director of Tenant Placement and Property Management' }, { name: 'Nureen Rose', role: 'Director of Leasing' }]],
+  ['FirstService Residential', 'D', 11, 'parked', 'follow_up_later', 'other', null, null, null, 'Later.', 'Large multifamily rental operator.', null],
+  ['Royal York Property Management', 'A', 12, 'watch', 'set_aside', 'other', null, null, null, 'Watch.', 'Runs its own screening on a database of over 550,000 tenants and a reusable “Verified by Royal York” profile. Treat as a competitor first.', null],
+];
+const PROSPECT_FIELDS = ['name', 'category', 'priority', 'status', 'stage', 'source', 'referred_by', 'phone', 'reach', 'next_step', 'fit', 'contacts'];
+const CRM_TABLES = ['crm_brokerages', 'crm_leads', 'crm_notes', 'crm_pinned_notes', 'office_updates'];
+const leadsCatalog = (db) => rows(db, "SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'crm_leads' ORDER BY ordinal_position");
+const crmConstraints = (db) => rows(db, "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid IN ('public.crm_leads'::regclass, 'public.office_updates'::regclass, 'public.crm_pinned_notes'::regclass) ORDER BY conname");
+const officeRows = async (db) => Object.fromEntries(await Promise.all(CRM_TABLES.map(async (t) => [t, (await hasTable(db, t)) ? await rows(db, `SELECT * FROM public.${t} ORDER BY id`) : null])));
+const deniedToBrowsers = async (db, table, label) => {
+  check((await one(db, "SELECT relrowsecurity FROM pg_class WHERE oid = $1::regclass", [`public.${table}`])) === true, `${label}: row level security is on for ${table}`);
+  check((await one(db, "SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND tablename = $1", [table])) === 0, `${label}: and no policy opens it`);
+  for (const role of ['anon', 'authenticated']) for (const priv of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) check((await one(db, 'SELECT has_table_privilege($1, $2, $3)', [role, `public.${table}`, priv])) === false, `${label}: ${role} holds no ${priv} on ${table}`);
+};
+async function run027(db, tag) {
+  const SHERVIN = 'c0ffee00-0000-4000-8000-000000000027'; const POUYA = 'c0ffee00-0000-4000-8000-000000000028'; const ARDALAN = 'c0ffee00-0000-4000-8000-000000000029'; const TYPED = 'c0ffee00-0000-4000-8000-00000000002a';
+  const BRK = 'c0ffee00-0000-4000-8000-0000000000b1';
+  // 0. Before db/crm.sql: the Updates log alone.
+  check(!(await hasTable(db, 'crm_leads')) && !(await hasTable(db, 'office_updates')), `${tag}0: neither the CRM nor the Updates log is there yet`);
+  await step(db, `${tag}0 (before db/crm.sql)`, FILES.m027);
+  check(await hasTable(db, 'office_updates'), `${tag}0: office_updates is made`);
+  check(!(await hasTable(db, 'crm_leads')) && !(await hasTable(db, 'crm_pinned_notes')), `${tag}0: and the CRM part makes nothing where db/crm.sql has not run`);
+  check(same(await rows(db, 'SELECT title, body FROM public.office_updates'), [SEED_UPDATE]), `${tag}0: the log holds the one seed update, word for word`);
+  const logCols = (await rows(db, "SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'office_updates' ORDER BY ordinal_position")).map((r) => `${r.column_name} ${r.data_type} ${r.is_nullable}`);
+  check(same(logCols, ['id uuid NO', 'created_at timestamp with time zone NO', 'title text NO', 'body text YES']), `${tag}0: office_updates holds id, created_at, title and body`, logCols.join(', '));
+  for (const name of OFFICE_CONSTRAINTS) check((await constraintCount(db, name)) === 1, `${tag}0: the constraint ${name} exists once`);
+  await deniedToBrowsers(db, 'office_updates', `${tag}0`);
+  check(/office_updates_title_length/.test(await refused(db, "INSERT INTO public.office_updates (title) VALUES ('')") || ''), `${tag}0: an update with no title is refused`);
+  check(/office_updates_title_length/.test(await refused(db, 'INSERT INTO public.office_updates (title) VALUES ($1)', ['x'.repeat(201)]) || ''), `${tag}0: a title of 201 characters is refused`);
+  check(/office_updates_body_length/.test(await refused(db, "INSERT INTO public.office_updates (title, body) VALUES ('t', '')") || ''), `${tag}0: an empty body is refused: none is null`);
+  // 1. db/crm.sql, the founder's own records, then the file again.
+  await step(db, `${tag}1 crm`, FILES.crm);
+  await db.query("INSERT INTO public.crm_brokerages (id, name, name_key) VALUES ($1, 'Harbourfront Realty', 'harbourfront realty')", [BRK]);
+  await db.query("INSERT INTO public.crm_leads (id, name, brokerage_id, email, source, stage, follow_up_at) VALUES ($1, 'Shervin', $2, 'shervin@example.com', 'referral', 'contacted', '2026-12-01'), ($3, 'Pouya', NULL, NULL, 'other', 'client', NULL), ($4, 'Ardalan', NULL, NULL, 'referral', 'demo_done', NULL), ($5, '  dash   PROPERTY management ', NULL, NULL, 'cold', 'new', NULL)", [SHERVIN, BRK, POUYA, ARDALAN, TYPED]);
+  await db.query("INSERT INTO public.crm_notes (lead_id, body) VALUES ($1, 'Sent the deck.')", [POUYA]);
+  const mine = await rows(db, 'SELECT * FROM public.crm_leads ORDER BY id'); const myNotes = await rows(db, 'SELECT * FROM public.crm_notes ORDER BY id'); const myFirms = await rows(db, 'SELECT * FROM public.crm_brokerages ORDER BY id');
+  const log = await rows(db, 'SELECT * FROM public.office_updates ORDER BY id');
+  await step(db, `${tag}1`, FILES.m027);
+  for (const [c, type] of PROSPECT_COLUMNS) {
+    const col = (await rows(db, "SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'crm_leads' AND column_name = $1", [c]))[0];
+    check(col && col.data_type === type && col.is_nullable === 'YES' && col.column_default === null, `${tag}1: crm_leads.${c} is nullable ${type} with no default`, JSON.stringify(col));
+  }
+  for (const name of PROSPECT_CONSTRAINTS) check((await constraintCount(db, name)) === 1, `${tag}1: the constraint ${name} exists once`);
+  const strip = (list) => list.map((r) => { const o = { ...r }; for (const [c] of PROSPECT_COLUMNS) delete o[c]; return o; });
+  const byId = (list, ids) => list.filter((r) => ids.includes(r.id));
+  const now = await rows(db, 'SELECT * FROM public.crm_leads ORDER BY id');
+  check(same(strip(byId(now, mine.map((r) => r.id))), mine), `${tag}1: Shervin, Pouya, Ardalan and the typed lead keep every column they had`);
+  check(byId(now, mine.map((r) => r.id)).every((r) => PROSPECT_COLUMNS.every(([c]) => r[c] === null)), `${tag}1: and read null in the eight new ones`);
+  check(same(await rows(db, 'SELECT * FROM public.crm_notes WHERE lead_id = ANY($1) ORDER BY id', [mine.map((r) => r.id)]), myNotes) && same(await rows(db, 'SELECT * FROM public.crm_brokerages ORDER BY id'), myFirms), `${tag}1: their notes and the brokerage are as they were, and no brokerage is added`);
+  const got = await rows(db, `SELECT ${PROSPECT_FIELDS.join(', ')} FROM public.crm_leads WHERE category IS NOT NULL ORDER BY priority`);
+  const want = PROSPECTS.filter((p) => p[0] !== 'DASH Property Management').map((p) => Object.fromEntries(PROSPECT_FIELDS.map((f, i) => [f, p[i]])));
+  check(got.length === 11, `${tag}1: eleven prospects are added: DASH was in the CRM already, typed in other case and spacing`, `${got.length}`);
+  for (const w of want) { const g = got.find((r) => r.name === w.name); check(same(g, w), `${tag}1: ${w.name}, priority ${w.priority}, category ${w.category}, every field as written`, JSON.stringify(g)); }
+  check((await one(db, 'SELECT count(*)::int FROM public.crm_leads')) === 15, `${tag}1: 15 records in all, the four that were there and eleven added`);
+  check(same(await rows(db, "SELECT n.body FROM public.crm_notes n JOIN public.crm_leads l ON l.id = n.lead_id WHERE l.name = 'Baytree Real Estate Inc.'"), [{ body: 'Address: 120 Carlton St #314, Toronto.' }]), `${tag}1: Baytree carries its address as a note`);
+  check(same(await rows(db, 'SELECT body FROM public.crm_pinned_notes'), [{ body: PIN }]), `${tag}1: the first call question is pinned, word for word`);
+  await deniedToBrowsers(db, 'crm_pinned_notes', `${tag}1`);
+  check(same(await rows(db, 'SELECT * FROM public.office_updates ORDER BY id'), log), `${tag}1: the log is as it was: the seed is not added again`);
+  const set = (sql, params) => refused(db, `UPDATE public.crm_leads SET ${sql} WHERE id = $1`, [SHERVIN, ...(params || [])]);
+  check(/crm_leads_category_known/.test(await set("category = 'E'") || ''), `${tag}1: a category outside A to D is refused`);
+  check(/crm_leads_status_known/.test(await set("status = 'To contact'") || ''), `${tag}1: a status outside the five keys is refused`);
+  check(/crm_leads_priority_positive/.test(await set('priority = 0') || ''), `${tag}1: a priority of 0 is refused`);
+  check(/crm_leads_contacts_list/.test(await set(`contacts = '{"name": "x"}'::jsonb`) || ''), `${tag}1: contacts that are not a list are refused`);
+  // 2. The founder uses it: Property.ca moves to Talking, the seed update is deleted and one added.
+  await db.query("UPDATE public.crm_leads SET status = 'talking', stage = 'contacted', next_step = 'Book the demo.' WHERE name = 'Property.ca'");
+  await db.query('DELETE FROM public.office_updates');
+  await db.query("INSERT INTO public.office_updates (title, body) VALUES ('Coffee booked', 'Thursday at 10.')");
+  const shape = await leadsCatalog(db); const constraints = await crmConstraints(db); const held = await officeRows(db);
+  await step(db, `${tag}2 (027 again)`, FILES.m027);
+  check(same(await leadsCatalog(db), shape) && same(await crmConstraints(db), constraints), `${tag}2: a second run leaves every column of crm_leads and every constraint as they were`);
+  check(same(await officeRows(db), held), `${tag}2: and every row of the five tables: Property.ca stays Talking, the seed is not put back over the founder's own update`);
+  await deniedToBrowsers(db, 'office_updates', `${tag}2`);
+  await step(db, `${tag}3 (crm.sql again, after 027)`, FILES.crm);
+  check(same(await leadsCatalog(db), shape) && same(await officeRows(db), held), `${tag}3: db/crm.sql runs again after db/027 and changes nothing`);
+  for (const t of CRM_TABLES) await db.exec(`DROP TABLE public.${t} CASCADE`);
+  check((await Promise.all(CRM_TABLES.map((t) => hasTable(db, t)))).every((x) => !x), `${tag}3: this check's own tables removed`);
+}
+
 // ── db/005 and db/state-parity-check.sql against lib/application-state.js ──────────────
 // The parity file is one read only statement; its rows are what it lists.
 const parityRows = async (db) => rows(db, statements(read(FILES.parity))[0].text);
@@ -1338,6 +1444,7 @@ async function pathA() {
   await run024(db, 'A20');
   await run025(db, 'A21');
   await run026(db, 'A22');
+  await run027(db, 'A23');
   await db.close();
 }
 
@@ -1508,6 +1615,7 @@ async function pathB() {
   await run024(db, 'B26');
   await run025(db, 'B27');
   await run026(db, 'B28');
+  await run027(db, 'B29');
   return { db, before };
 }
 
