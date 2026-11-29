@@ -1,10 +1,14 @@
 // The installed app's native feel (native-feel), what the code holds; the walk
 // (tests/routes/touchWebkit.test.mjs) reads the same on the pages, in WebKit and in Chrome:
-//   · The plus is a red disc inside the tab bar: the button is the whole slot, nothing raised.
-//   · No double tap zoom (touch-action manipulation), a pinch still zooms (no maximum scale), no tap
-//     highlight, no selection and no long press menu on what a finger presses, selection kept on
-//     fields and on what people copy (.rl-copy); the press 0.97, about 120ms, inside the reduced
-//     motion query.
+//   · The plus is a red disc inside the tab bar: the button is the whole slot, nothing raised, the
+//     disc centred in it with no padding, so its centre is the bar's.
+//   · No double tap zoom (touch-action manipulation on every element), no tap highlight, no
+//     selection and no long press menu on what a finger presses, selection kept on fields and on
+//     what people copy (.rl-copy); the press 0.97, about 120ms, inside the reduced motion query.
+//   · Zoom split (CLAUDE.md): in Safari a pinch still zooms (no maximum scale); in the installed app
+//     the viewport locks the scale before the first paint, the iOS gesture events are prevented
+//     and a quick second tap on a plain spot is cancelled, never one on a control, a field or the
+//     photo viewer, never a drag or two fingers (the head script run against a stub document).
 //   · The keyboard: the tab bar steps out while it is up (html[data-keyboard]) and the field is kept
 //     above it; a pinch is not a keyboard.
 //   · Pull to refresh: watched, never prevented; in the installed app only; the pull read from the
@@ -28,29 +32,36 @@ const src = (p) => readFileSync(join(ROOT, p), 'utf8');
 const code = (p) => src(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\'"`])\/\/.*$/gm, '$1');
 const walk = (d) => readdirSync(join(ROOT, d)).flatMap((f) => { const p = `${d}/${f}`; return statSync(join(ROOT, p)).isDirectory() ? walk(p) : /\.js$/.test(f) ? [p] : []; });
 
-test('the plus: a red disc inside the tab bar, the whole slot its target, nothing raised', () => {
+test('the plus: a red disc inside the tab bar, the whole slot its target, nothing raised, its centre the bar\'s', () => {
   const nav = code('components/dashboard/MainNav.js');
   assert.match(nav, /<button type="button" className="mn-new" aria-label="New listing" data-tab-new="" onClick=\{\(e\) => onNew && onNew\(e\)\}>\s*<span className="mn-new-disc" aria-hidden="true"><Icon name="plus" size=\{26\}/);
-  assert.match(nav, /\.mn :global\(\.mn-new\) \{ display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; padding: 0 0 14px;/, 'a tab\'s height, the label\'s room left empty so the disc sits on the icons\' line');
-  assert.match(nav, /\.mn :global\(\.mn-item\) \{[^}]*height: 56px;[^}]*gap: 3px|\.mn :global\(\.mn-item\) \{[^}]*gap: 3px;[^}]*height: 56px;/, 'a tab: 56px, the 3px gap');
-  assert.match(nav, /\.mn :global\(\.mn-label\) \{ font-size: 11px;[^}]*line-height: 1;/, 'the 11px line the plus leaves room for (3 + 11 = 14)');
+  assert.match(nav, /\.mn :global\(\.mn-new\) \{ display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; padding: 0;/, 'a tab\'s height, the disc centred in it with no padding: the bar\'s centre, not the icons\' line');
+  assert.doesNotMatch(nav, /padding: 0 0 14px/, 'no room left for a label under the disc');
+  assert.match(nav, /\.mn :global\(\.mn-item\) \{[^}]*flex-direction: column; align-items: center; justify-content: center;[^}]*height: 56px;/, 'a tab: its icon and word one group, centred in its 56px');
+  assert.match(nav, /\.mn \{ position: fixed;.*?height: \$\{TAB_H\}px; display: grid; grid-template-columns: repeat\(5, minmax\(0, 1fr\)\); align-items: center; padding: 0 6px;/, 'five equal columns, the slots centred in the bar, the same inset at both ends');
   assert.match(nav, /\.mn :global\(\.mn-new-disc\) \{[^}]*width: 44px; height: 44px; border-radius: 50%; background: \$\{C\.redFill\}; color: \$\{C\.onRed\};/);
   assert.doesNotMatch(nav, /margin-top: -/, 'nothing raised above the bar');
 });
 
-test('the touch rules: no double tap zoom, a pinch kept, no highlight, no selection where a finger presses', () => {
+test('the touch rules: no double tap zoom, a pinch kept in Safari, no highlight, no selection where a finger presses', async () => {
   const ui = code('components/ui.js');
   assert.match(ui, /html \{ touch-action: manipulation; -webkit-tap-highlight-color: transparent; \}/);
-  assert.match(ui, /body, a, button, input, select, textarea, label, summary, \[role="button"\], \[role="link"\], \[role="tab"\], \[data-tap\], \[data-tap-card\], \[data-press\] \{ touch-action: manipulation; \}/);
+  assert.match(ui, /\n\s*\* \{ touch-action: manipulation; \}/, 'on every element, not html and body alone: body and the Next root are scroll containers');
+  assert.doesNotMatch(ui, /touch-action: auto/, 'nothing set back to auto');
   assert.match(ui, /button, \[role="button"\], \[role="tab"\], \[data-tap-card\], \[data-press\], \[data-tile\], \[data-main-nav\], \.ds-btn, \.lc-act, \.rl-btn, img, svg \{ -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; \}/);
   assert.match(ui, /input, textarea, select, \[contenteditable="true"\], \.rl-copy, \.rl-addr, address, a\[href\^="mailto:"\], a\[href\^="tel:"\] \{ -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; \}/);
   assert.match(ui, /input, textarea, select \{ font-size: var\(--t-body\); \}/, 'every field 16px (tests/fieldSize.test.mjs holds the rest)');
-  // The viewport: one, and a pinch still zooms.
+  // The viewport: one tag, its content where the page runs. In Safari a pinch still zooms; the
+  // installed app's scale is locked, and that content is written in one place only.
+  const { VIEWPORT, APP_VIEWPORT } = await import('../components/themeHead.js');
+  assert.equal(VIEWPORT, 'width=device-width, initial-scale=1, viewport-fit=cover', 'Safari: no maximum scale, a pinch zooms');
+  assert.equal(APP_VIEWPORT, 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover', 'the installed app: the scale locked');
   const app = code('pages/_app.js');
-  const vp = app.match(/name="viewport"\s+content="([^"]+)"/);
-  assert.ok(vp, 'the viewport');
-  assert.equal(vp[1], 'width=device-width, initial-scale=1, viewport-fit=cover');
-  for (const p of [...walk('pages'), ...walk('components')]) assert.doesNotMatch(code(p), /maximum-scale|user-scalable/, `${p}: a pinch always zooms`);
+  assert.equal((app.match(/name="viewport"/g) || []).length, 1, 'one viewport tag');
+  assert.match(app, /<meta name="viewport" content=\{isStandalone\(\) \? APP_VIEWPORT : VIEWPORT\} \/>/, 'the content for where the page runs');
+  assert.match(app, /import \{ isStandalone \} from '\.\.\/lib\/standalone';/);
+  for (const p of [...walk('pages'), ...walk('components')]) if (p !== 'components/themeHead.js') assert.doesNotMatch(code(p), /maximum-scale|user-scalable/, `${p}: only the installed app's viewport locks the scale`);
+  assert.equal((code('components/themeHead.js').match(/maximum-scale|user-scalable/g) || []).length, 2, 'written once, in APP_VIEWPORT');
   // What people copy on a tappable card stays selectable.
   assert.match(src('components/dashboard/ListingCard.js'), /<h3 className="lc-addr rl-copy">/);
   assert.match(src('components/dashboard/ListingView.js'), /<div id=\{`applicant-\$\{a\.linkId\}-body`\} className="rl-copy">/);
@@ -118,7 +129,7 @@ test('the first paint: the page\'s paper on html and body before any script; the
   assert.ok(FIRST_PAINT_CSS.includes(`:where(html),:where(html) :where(body){background-color:${LIGHT.paper}}`));
   assert.equal((FIRST_PAINT_CSS.match(new RegExp(`background-color:${DARK.paper}`, 'g')) || []).length, 2, 'dark by the device and by the choice');
   assert.doesNotMatch(FIRST_PAINT_CSS.replace(/:where\([^)]*\)/g, ''), /html|body/, 'every selector under :where(), so the page\'s own canvas wins');
-  assert.match(STANDALONE_HEAD, /n\.standalone===true\|\|\(window\.matchMedia&&window\.matchMedia\('\(display-mode: standalone\)'\)\.matches\)/);
+  assert.match(STANDALONE_HEAD, /if\(!\(n\.standalone===true\|\|\(window\.matchMedia&&window\.matchMedia\('\(display-mode: standalone\)'\)\.matches\)\)\)return;/);
   assert.match(STANDALONE_HEAD, /classList\.add\('rl-standalone'\)/);
   const hd = code('components/dashboard/DashboardHeader.js');
   assert.match(hd, /export const APP_TOP = 14;/);
@@ -126,6 +137,90 @@ test('the first paint: the page\'s paper on html and body before any script; the
   assert.match(hd, /:global\(html\.rl-standalone\) \{ --app-top: \$\{APP_TOP\}px; \}/);
   assert.match(hd, /@media \(display-mode: standalone\) \{ :global\(:root\) \{ --app-top: \$\{APP_TOP\}px; \} \}/);
   assert.match(hd, /padding-top: calc\(var\(--safe-top\) \+ var\(--app-top, 0px\)\);/);
+});
+
+// The head script against a stub document: what it attaches, and what the guard cancels. An element
+// is { own, cursor }: own stands for a match of OWN_TAPS (a real browser reads the selector, the
+// touch walk proves it on the page), cursor for its computed cursor.
+async function runHead({ standalone = false, display = false } = {}) {
+  const { STANDALONE_HEAD, VIEWPORT, OWN_TAPS } = await import('../components/themeHead.js');
+  const vm = await import('node:vm');
+  const listeners = []; const classes = new Set(); const clock = { now: 1000 };
+  const meta = { content: VIEWPORT, setAttribute(k, v) { if (k === 'content') this.content = v; } };
+  const document = {
+    documentElement: { classList: { add: (c) => classes.add(c) } },
+    querySelector: (sel) => (sel === 'meta[name="viewport"]' ? meta : null),
+    addEventListener: (type, fn, opts) => listeners.push({ type, fn, opts }),
+  };
+  const window = { navigator: { standalone }, matchMedia: (q) => ({ matches: display && q === '(display-mode: standalone)' }), getComputedStyle: (el) => ({ cursor: el.cursor || 'auto' }) };
+  vm.runInNewContext(STANDALONE_HEAD, { window, document, Date: { now: () => clock.now } });
+  const fire = (type, ev) => { for (const l of listeners.filter((x) => x.type === type)) l.fn(ev); return ev; };
+  const ev = (extra) => ({ cancelable: true, prevented: false, preventDefault() { this.prevented = true; }, ...extra });
+  const el = (o = {}) => ({ nodeType: 1, cursor: o.cursor, closest: (sel) => (sel === OWN_TAPS && o.own ? {} : null) });
+  const PLAIN = el();
+  // One finger down at (x, y), moved to (mx, my) if given, up there; ms after the last.
+  const tap = ({ x = 100, y = 300, mx = x, my = y, target = PLAIN, after = 100, cancelable = true } = {}) => {
+    clock.now += after;
+    fire('touchstart', ev({ touches: [{ clientX: x, clientY: y }], target }));
+    if (mx !== x || my !== y) fire('touchmove', ev({ touches: [{ clientX: mx, clientY: my }], target }));
+    return fire('touchend', ev({ touches: [], changedTouches: [{ clientX: mx, clientY: my }], target, cancelable })).prevented;
+  };
+  return { listeners, classes, meta, fire, ev, el, tap, clock };
+}
+
+test('zoom in the installed app: the viewport locked before the first paint, the gestures and a quick second tap prevented; Safari untouched', async () => {
+  const { APP_VIEWPORT, VIEWPORT, DOUBLE_TAP, OWN_TAPS } = await import('../components/themeHead.js');
+  // Safari: nothing at all.
+  const web = await runHead();
+  assert.deepEqual([web.listeners.length, [...web.classes], web.meta.content], [0, [], VIEWPORT], 'Safari: no listener, no mark, the viewport that lets a pinch zoom');
+  // The installed app, as iOS marks it and as other browsers match the display mode.
+  for (const how of [{ standalone: true }, { display: true }]) {
+    const h = await runHead(how);
+    const tag = how.standalone ? 'navigator.standalone' : 'display-mode standalone';
+    assert.deepEqual([...h.classes], ['rl-standalone'], `${tag}: marked`);
+    assert.equal(h.meta.content, APP_VIEWPORT, `${tag}: the viewport locked`);
+    const of = (type) => JSON.parse(JSON.stringify(h.listeners.filter((l) => l.type === type).map((l) => l.opts))); // out of the script's realm
+    for (const g of ['gesturestart', 'gesturechange', 'gestureend']) assert.deepEqual(of(g), [{ passive: false }], `${tag}: ${g} on the document, not passive`);
+    for (const t of ['touchstart', 'touchmove', 'touchcancel']) assert.deepEqual(of(t), [{ capture: true, passive: true }], `${tag}: ${t} watched, passive`);
+    assert.deepEqual(of('touchend'), [{ capture: true, passive: false }], `${tag}: touchend may be cancelled`);
+    for (const g of ['gesturestart', 'gesturechange', 'gestureend']) assert.equal(h.fire(g, h.ev({})).prevented, true, `${tag}: ${g} prevented`);
+  }
+  assert.deepEqual(DOUBLE_TAP, { ms: 300, px: 30, move: 10 });
+  for (const sel of ['input', 'textarea', 'select', 'button', 'a', 'label', '[role="button"]', '[role="tab"]', '[data-tap]', '[data-tap-card]', '[data-press]', '.rl-copy', '[data-photo-viewer]', '[contenteditable]:not([contenteditable="false"])', '[tabindex]:not([tabindex="-1"])']) assert.ok(OWN_TAPS.split(', ').includes(sel), `${sel} keeps its own taps`);
+  assert.ok(!OWN_TAPS.split(', ').includes('[role]'), 'a dialog or a region is not a control');
+  const h = await runHead({ standalone: true });
+  const { tap, el } = h;
+  // A double tap on a plain spot: the second touchend cancelled; a third starts again.
+  assert.equal(tap({ after: 1000 }), false, 'the first tap lands');
+  assert.equal(tap({ after: 200 }), true, 'the second within 300ms on the same spot is cancelled');
+  assert.equal(tap({ after: 100 }), false, 'a third is a first tap again');
+  assert.equal(tap({ after: 300, x: 125, y: 325 }), true, 'at 300ms and 25px it is still the same spot');
+  assert.equal(tap({ after: 1000 }), false); assert.equal(tap({ after: 301 }), false, 'slower than 300ms: two taps');
+  assert.equal(tap({ after: 1000 }), false); assert.equal(tap({ after: 100, x: 131 }), false, 'more than 30px away: two taps');
+  // Never on what takes its own taps: a fast second tap on a button, a field or the photo viewer lands.
+  for (const [what, target] of [['a control or a field', el({ own: true })], ['a row drawn with the pointer cursor', el({ cursor: 'pointer' })]]) {
+    assert.equal(tap({ after: 1000, target }), false); assert.equal(tap({ after: 100, target }), false, `a fast second tap on ${what} lands`);
+    assert.equal(tap({ after: 100 }), false, `a plain tap right after one on ${what} is a first tap`);
+    assert.equal(tap({ after: 1000 }), false); assert.equal(tap({ after: 100, target }), false, `a tap on ${what} right after a plain one lands`);
+  }
+  // A text node: its element decides.
+  assert.equal(tap({ after: 1000, target: { nodeType: 3, parentElement: el({ own: true }) } }), false); assert.equal(tap({ after: 100, target: { nodeType: 3, parentElement: el({ own: true }) } }), false, 'text inside a control is the control');
+  // Never a drag (the edge swipe, pull to refresh, the long press drag), and a tap after one is a first.
+  assert.equal(tap({ after: 1000, my: 360 }), false, 'a drag is no tap');
+  assert.equal(tap({ after: 100, y: 360 }), false, 'a tap where a drag ended is a first tap');
+  assert.equal(tap({ after: 1000 }), false); assert.equal(tap({ after: 100, mx: 108 }), true, 'a finger that moves under 10px still taps');
+  assert.equal(tap({ after: 1000 }), false); assert.equal(tap({ after: 100, mx: 112 }), false, 'past 10px it is a drag');
+  // Never two fingers (a pinch in the photo viewer).
+  assert.equal(tap({ after: 1000 }), false);
+  h.clock.now += 50;
+  h.fire('touchstart', h.ev({ touches: [{ clientX: 100, clientY: 300 }], target: el() }));
+  h.fire('touchstart', h.ev({ touches: [{ clientX: 100, clientY: 300 }, { clientX: 160, clientY: 300 }], target: el() }));
+  assert.equal(h.fire('touchend', h.ev({ touches: [{ clientX: 160, clientY: 300 }], changedTouches: [{ clientX: 100, clientY: 300 }], target: el() })).prevented, false, 'a finger lifted from two is no tap');
+  assert.equal(h.fire('touchend', h.ev({ touches: [], changedTouches: [{ clientX: 160, clientY: 300 }], target: el() })).prevented, false, 'nor the last');
+  assert.equal(tap({ after: 50 }), false, 'a tap after two fingers is a first tap');
+  // A touch the browser cancelled, or a touchend it will not let go of: nothing.
+  assert.equal(tap({ after: 1000 }), false); h.fire('touchcancel', h.ev({})); assert.equal(tap({ after: 100 }), false, 'after a cancelled touch, a first tap');
+  assert.equal(tap({ after: 1000 }), false); assert.equal(tap({ after: 100, cancelable: false }), false, 'a touchend that cannot be cancelled is left alone');
 });
 
 test('the tab bar is the clear glass: its own fill and blur, a halo on its words and icons, the fade open behind it', () => {

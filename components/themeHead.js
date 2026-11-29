@@ -63,8 +63,54 @@ export const THEME_HEAD = `(function(){var d=document.documentElement;try{if(d.h
 export const FIRST_PAINT_CSS = `:where(html),:where(html) :where(body){background-color:${LIGHT.paper}}`
   + `@media screen and (prefers-color-scheme: dark){:where(html:not([data-theme="light"])),:where(html:not([data-theme="light"])) :where(body){background-color:${DARK.paper}}}`
   + `:where(html[data-theme="dark"]),:where(html[data-theme="dark"]) :where(body){background-color:${DARK.paper}}`;
-// The installed app, marked before the first paint (html.rl-standalone): iOS sets
-// navigator.standalone, other browsers match the display mode. The phone's top bar reads it
-// (components/dashboard/DashboardHeader.js APP_TOP), so it is drawn at its height from the start;
-// components/UprightOverlay.js keeps the same mark after.
-export const STANDALONE_HEAD = `(function(){try{var n=window.navigator;if(n.standalone===true||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches))document.documentElement.classList.add('rl-standalone');}catch(e){}})();`;
+// ZOOM, split between Safari and the installed app (CLAUDE.md, Standing rules, holds the split).
+// In Safari a two finger pinch zooms the page, as iOS keeps it for accessibility: VIEWPORT sets no
+// maximum scale. Only the double tap (touch-action manipulation on every element,
+// components/ui.js) and the zoom on a field's focus (every field 16px or more) are off there. In
+// the installed app the page never zooms: APP_VIEWPORT locks its scale, which iOS honours on the
+// Home Screen, and STANDALONE_HEAD below prevents the iOS gesture events and a quick second tap.
+// pages/_app.js renders the one viewport tag with the content for where the page runs, the same
+// content this script sets before the first paint, so Next's head keeps the tag as it is.
+export const VIEWPORT = 'width=device-width, initial-scale=1, viewport-fit=cover';
+export const APP_VIEWPORT = 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+// The double tap guard in the installed app: a tap (one finger, moved no more than move px) that
+// ends within ms of the last tap's end and within px of it, on either axis, is the second tap of a
+// double tap, and its touchend is cancelled, so iOS has no double tap to zoom on. Never on what
+// takes taps of its own (OWN_TAPS, or anything drawn with the pointer cursor), so a fast second tap
+// on a button, a tab, a card or a field still lands; never a drag, a long press or two fingers.
+export const DOUBLE_TAP = Object.freeze({ ms: 300, px: 30, move: 10 });
+export const OWN_TAPS = [
+  'input', 'textarea', 'select', 'button', 'a', 'label', 'summary', '[contenteditable]:not([contenteditable="false"])',
+  ...['button', 'link', 'tab', 'checkbox', 'radio', 'switch', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'slider', 'spinbutton', 'textbox', 'combobox'].map((r) => `[role="${r}"]`),
+  '[tabindex]:not([tabindex="-1"])', '[data-tap]', '[data-tap-card]', '[data-press]', '[data-tile]', '.rl-copy', '.rl-addr',
+  // The full screen photo viewer (components/apply/ListingGallery.js): its double tap and its
+  // pinch zoom the photo, from pointer events, which nothing here cancels.
+  '[data-photo-viewer]',
+].join(', ');
+// The installed app, before the first paint: iOS sets navigator.standalone, other browsers match
+// the display mode. Anywhere else this script does nothing at all.
+//   · html.rl-standalone. The phone's top bar reads it (components/dashboard/DashboardHeader.js
+//     APP_TOP), so it is drawn at its height from the start; components/UprightOverlay.js keeps
+//     the same mark after.
+//   · The viewport tag (rendered above this script by pages/_app.js) set to APP_VIEWPORT, so the
+//     first frame is never zoomed.
+//   · gesturestart, gesturechange and gestureend prevented on the document (passive: false): the
+//     backstop for a pinch. The photo viewer's own zoom is pointer events, not these.
+//   · The double tap guard (DOUBLE_TAP, OWN_TAPS). Its listeners are on the document in the
+//     capture phase, so a handler that stops a touch on its way does not leave it behind; only the
+//     touchend may be cancelled, the others are passive.
+export const STANDALONE_HEAD = `(function(){try{var n=window.navigator;if(!(n.standalone===true||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)))return;`
+  + `var d=document;d.documentElement.classList.add('rl-standalone');`
+  + `var m=d.querySelector('meta[name="viewport"]');if(m)m.setAttribute('content',${JSON.stringify(APP_VIEWPORT)});`
+  + `var no=function(e){e.preventDefault();},hold={passive:false};d.addEventListener('gesturestart',no,hold);d.addEventListener('gesturechange',no,hold);d.addEventListener('gestureend',no,hold);`
+  + `var T=${JSON.stringify(DOUBLE_TAP)},OWN=${JSON.stringify(OWN_TAPS)},tap=null,last=null,watch={capture:true,passive:true};`
+  + `var own=function(t){var el=t&&t.nodeType===1?t:t&&t.parentElement;if(!el||!el.closest)return true;if(el.closest(OWN))return true;try{return window.getComputedStyle(el).cursor==='pointer';}catch(x){return false;}};`
+  + `var far=function(p,q,px){return Math.abs(p.clientX-q.x)>px||Math.abs(p.clientY-q.y)>px;};`
+  + `d.addEventListener('touchstart',function(e){var p=e.touches&&e.touches[0];if(!p||e.touches.length!==1){tap=null;last=null;return;}tap={x:p.clientX,y:p.clientY};},watch);`
+  + `d.addEventListener('touchmove',function(e){var p=e.touches&&e.touches[0];if(tap&&(!p||e.touches.length!==1||far(p,tap,T.move))){tap=null;last=null;}},watch);`
+  + `d.addEventListener('touchcancel',function(){tap=null;last=null;},watch);`
+  + `d.addEventListener('touchend',function(e){var was=tap,p=e.changedTouches&&e.changedTouches[0];tap=null;`
+  + `if(!was||!p||(e.touches&&e.touches.length)||far(p,was,T.move)||own(e.target)){last=null;return;}`
+  + `var now=Date.now();if(last&&now-last.t<=T.ms&&!far(p,last,T.px)){last=null;if(e.cancelable)e.preventDefault();return;}`
+  + `last={x:p.clientX,y:p.clientY,t:now};},{capture:true,passive:false});`
+  + `}catch(e){}})();`;

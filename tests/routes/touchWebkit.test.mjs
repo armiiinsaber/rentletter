@@ -1,15 +1,18 @@
 // The installed app's touch (native-feel), walked for real in WebKit (Safari's engine) and in Chrome
 // on the fake stack, at 390 by 844 with an iPhone user agent and a phone's safe areas (59px at the
 // top, 34 at the bottom, tests/helpers/typesetStates.mjs SAFE_AREAS):
-//   1. The plus: the red disc inside the tab bar, nothing of it above the bar's top edge, its centre
-//      level with the other tabs' icons, larger than them, a target at least a tab's, red with its
-//      white plus; light and dark, in Safari and in the installed app.
-//   2. The touch rules, read from the computed styles: touch-action manipulation on html, body and
-//      the controls (no double tap zoom; a pinch still zooms: the viewport sets no maximum scale and
-//      never user-scalable=no), no tap highlight, no selection on a button, a tab, a card and an
-//      icon, selection kept on a field and on the address of a card; every field 16px or more on
-//      the dashboard's search, the new listing form, the listing page and the profile. Under
-//      reduced motion the press scales nothing.
+//   1. The plus, at 320, 390 and 430 wide: the red disc's centre is the tab bar's centre on both
+//      axes (measured against the bar's box, 1px at most), as much of the bar above it as below
+//      it, each other tab's icon and word as one group on the same middle line, nothing of it above
+//      the bar's top edge, 44px, larger than the icons, a target at least a tab's, red with its
+//      white plus; light and dark, in Safari and in the installed app. RL_SHOTS=<folder> writes the
+//      bar at 390 in the installed app and every measured offset there; it changes nothing else.
+//   2. The touch rules, read from the computed styles: touch-action manipulation on html, body, the
+//      controls and a card, and no element on the page left auto (no double tap zoom; a pinch still
+//      zooms in Safari: its viewport sets no maximum scale and never user-scalable=no), no tap
+//      highlight, no selection on a button, a tab, a card and an icon, selection kept on a field
+//      and on the address of a card; every field 16px or more on the dashboard's search, the new
+//      listing form, the listing page and the profile. Under reduced motion the press scales nothing.
 //   3. The Pipeline on the dashboard, at 390 and 1440: with nobody in it no line and no section,
 //      and nothing underlined in the main area; with one person and with two the section with its
 //      title, the count and Open, the listing card's quiet Open, which goes to the Pipeline view in
@@ -28,9 +31,16 @@
 //      read is fresh: with the Pipeline changed inside the signals route's 60 second cache, where a
 //      plain read still answers the old one, the pull brings the Pipeline as it is now.
 //      Playwright's WebKit takes no touch drag, so the pull is walked in Chrome only.
-// Playwright cannot run a page as the installed app, draw the bounce, open the real keyboard or show
-// the long press menu (-webkit-touch-callout is read where the engine has it): those are checked by
-// hand on an iPhone. The pages are served from the run's one production build
+//   8. Zoom, in Safari and in the installed app: one viewport tag, Safari's with no maximum scale and
+//      the installed app's locked (maximum-scale=1, user-scalable=no) from the first paint, read
+//      before any script of the page ran; the iOS gesture events prevented on the document, with
+//      passive false, in the installed app only; no element left touch-action auto in either; a
+//      quick second tap on a plain spot cancelled in the installed app and not in Safari, never a
+//      fast second tap on a button (both clicks land) or a field, the scale 1 throughout; in Chrome,
+//      a drag and a tap where it ended are two taps, never a double tap.
+// Playwright cannot run a page as the installed app, draw the bounce, open the real keyboard, show
+// the long press menu (-webkit-touch-callout is read where the engine has it) or zoom a page on a
+// double tap or a pinch as iOS does: those are checked by hand on an iPhone. The pages are served from the run's one production build
 // (tests/helpers/fakeBuild.mjs), in this walk's own copy, on its own port, with service workers
 // blocked, and no request leaves the browser for a supabase.co host (tests/helpers/noSupabase.mjs).
 // A WebKit walk fails, never skips, when the binary is missing (tests/helpers/browsers.mjs).
@@ -43,6 +53,8 @@ import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } fr
 import { reap } from '../helpers/reap.mjs';
 import { blockSupabase, noSupabaseLeft } from '../helpers/noSupabase.mjs';
 import { SAFE_AREAS, SAFE_TOP } from '../helpers/typesetStates.mjs';
+import { VIEWPORT, APP_VIEWPORT, OWN_TAPS } from '../../components/themeHead.js';
+import { mkdirSync, writeFileSync } from 'node:fs';
 
 const PORT = 3199; const BASE = `http://localhost:${PORT}`;
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -51,6 +63,7 @@ const UA_PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWe
 // above it (APP_TOP).
 const BAR_ROW = 60; const APP_TOP = 14;
 const PAPER = { light: [250, 248, 243], dark: [27, 25, 22] };
+const SHOTS = process.env.RL_SHOTS || '';
 
 let fake = null; let turn = false;
 const listeners = (port) => { try { return execSync(`lsof -tiTCP:${port} -sTCP:LISTEN`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().split(/\s+/).filter(Boolean).map(Number); } catch (e) { return []; } };
@@ -87,12 +100,25 @@ const KEYBOARD = () => {
   Object.defineProperty(window, 'visualViewport', { get: () => fake, configurable: true });
   window.__keyboard = (px) => { cover = px; fake.dispatchEvent(new Event('resize')); };
 };
-const phone = async (browser, { width = 390, height = 844, scheme = 'light', app = false, motion = 'no-preference', js = true, keyboard = false } = {}) => {
+// Every listener for a gesture or a touch added on the document or the window, with its options,
+// from before the page's first script.
+const LISTEN = () => {
+  window.__listened = [];
+  const add = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, fn, opts) {
+    if (/^(gesture|touch)/.test(type) && (this === document || this === window)) window.__listened.push({ on: this === document ? 'document' : 'window', type, passive: opts && typeof opts === 'object' && 'passive' in opts ? opts.passive : null, capture: opts === true || !!(opts && opts.capture) });
+    return add.call(this, type, fn, opts);
+  };
+  // The viewport tag as it stood when the document was parsed, before the page's own scripts ran.
+  document.addEventListener('readystatechange', () => { if (document.readyState === 'interactive' && window.__viewportAtParse == null) window.__viewportAtParse = [...document.querySelectorAll('meta[name="viewport"]')].map((m) => m.content); });
+};
+const phone = async (browser, { width = 390, height = 844, scheme = 'light', app = false, motion = 'no-preference', js = true, keyboard = false, listen = false } = {}) => {
   const ctx = await browser.newContext({ baseURL: BASE, serviceWorkers: 'block', viewport: { width, height }, colorScheme: scheme, reducedMotion: motion, userAgent: width < 1024 ? UA_PHONE : undefined, isMobile: width < 1024, hasTouch: width < 1024, javaScriptEnabled: js });
   await blockSupabase(ctx);
   await ctx.addInitScript(SAFE_AREAS);
   if (app) await ctx.addInitScript(STANDALONE);
   if (keyboard) await ctx.addInitScript(KEYBOARD);
+  if (listen) await ctx.addInitScript(LISTEN);
   return ctx;
 };
 const settle = async (page, ms = 400) => { await page.waitForLoadState('networkidle').catch(() => {}); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(ms); };
@@ -105,38 +131,69 @@ const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const PLUS = () => {
   const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, w: r.width, h: r.height, cy: r.top + r.height / 2, cx: r.left + r.width / 2 }; };
   const nav = document.querySelector('[data-main-nav]'); const btn = nav.querySelector('[data-tab-new]'); const disc = btn.querySelector('.mn-new-disc');
-  const d = box(disc);
+  const n = box(nav); const d = box(disc);
   const icons = [...nav.querySelectorAll('[data-nav] .mn-icon')].map(box);
   const tabs = [...nav.querySelectorAll('[data-nav]')].map(box);
+  // Each other tab's icon and word, as one group: from the icon's top to the word's bottom.
+  const groups = [...nav.querySelectorAll('[data-nav]')].map((a) => {
+    const i = a.querySelector('.mn-icon').getBoundingClientRect(); const l = a.querySelector('.mn-label').getBoundingClientRect();
+    const top = Math.min(i.top, l.top); const bottom = Math.max(i.bottom, l.bottom);
+    return { key: a.getAttribute('data-nav'), top, bottom, cy: (top + bottom) / 2 };
+  });
   const plus = disc.querySelector('svg');
   // What is on top just above the bar's top edge, over the disc: never the plus.
-  const above = document.elementFromPoint(d.cx, box(nav).top - 2);
+  const above = document.elementFromPoint(d.cx, n.top - 2);
   const inside = document.elementFromPoint(d.cx, d.cy);
-  return { nav: box(nav), btn: box(btn), disc: d, icons, tabs, bg: getComputedStyle(disc).backgroundColor, color: getComputedStyle(disc).color, plusStroke: plus ? getComputedStyle(plus).stroke : null, plusW: plus ? plus.getBoundingClientRect().width : 0,
+  return { iw: window.innerWidth, nav: n, btn: box(btn), disc: d, icons, tabs, groups, dx: d.cx - n.cx, dy: d.cy - n.cy, above: d.top - n.top, below: n.bottom - d.bottom,
+    bg: getComputedStyle(disc).backgroundColor, color: getComputedStyle(disc).color, plusStroke: plus ? getComputedStyle(plus).stroke : null, plusW: plus ? plus.getBoundingClientRect().width : 0,
     aboveIsPlus: !!(above && btn.contains(above)), insideIsPlus: !!(inside && btn.contains(inside)), red: getComputedStyle(document.documentElement).getPropertyValue('--c-red-fill').trim(), onRed: getComputedStyle(document.documentElement).getPropertyValue('--c-on-red').trim() };
 };
+const PLUS_WIDTHS = [390, 320, 430];
+const frames = (page) => page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
 async function plusWalk(browser, engine) {
-  walkStep(`${engine}: the plus inside the tab bar`);
+  walkStep(`${engine}: the plus inside the tab bar, at the bar's centre`);
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+  const rows = [];
   for (const scheme of ['light', 'dark']) for (const app of [false, true]) {
-    const tag = `${engine} ${scheme}${app ? ', installed' : ', Safari'}`;
+    const mode = app ? 'installed' : 'Safari';
     const ctx = await phone(browser, { scheme, app });
     const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
     await dashboard(page);
-    const p = await page.evaluate(PLUS);
-    assert.ok(p.disc.top >= p.nav.top, `${tag}: the plus's top edge (${p.disc.top}) is not above the tab bar's top edge (${p.nav.top})`);
-    assert.ok(p.disc.bottom <= p.nav.bottom, `${tag}: the plus inside the bar (${p.disc.bottom} to ${p.nav.bottom})`);
-    assert.equal(p.aboveIsPlus, false, `${tag}: nothing of the plus above the bar`);
-    assert.equal(p.insideIsPlus, true, `${tag}: the disc is the plus's target`);
-    const level = p.icons.map((i) => i.cy);
-    for (const cy of level) assert.ok(near(p.disc.cy, cy, 1), `${tag}: the disc's centre (${p.disc.cy}) level with the tabs' icons (${level.join(', ')})`);
-    assert.ok(p.disc.w > Math.max(...p.icons.map((i) => i.w)) && p.plusW > Math.max(...p.icons.map((i) => i.w)), `${tag}: larger than the other icons (disc ${p.disc.w}, plus ${p.plusW})`);
-    assert.ok(p.btn.h >= Math.min(...p.tabs.map((t) => t.h)) - 0.5 && p.btn.w >= Math.min(...p.tabs.map((t) => t.w)) - 0.5, `${tag}: a target at least a tab's (${JSON.stringify({ btn: [p.btn.w, p.btn.h], tabs: p.tabs.map((t) => [t.w, t.h]) })})`);
-    assert.deepEqual(rgb(p.bg), hexRgb(p.red), `${tag}: a red disc (${p.bg})`);
-    assert.deepEqual(rgb(p.color), hexRgb(p.onRed), `${tag}: a white plus (${p.color})`);
-    assert.deepEqual(errors, [], `${tag}: no page error`);
-    noSupabaseLeft(ctx, tag);
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('rl-standalone')), app, `${engine} ${scheme}, ${mode}: ${app ? 'the installed app' : 'Safari'}`);
+    for (const width of PLUS_WIDTHS) {
+      const tag = `${engine} ${scheme}, ${mode}, ${width}`;
+      if ((await page.evaluate(() => window.innerWidth)) !== width) { await page.setViewportSize({ width, height: 844 }); await page.waitForTimeout(150); await frames(page); }
+      const p = await page.evaluate(PLUS);
+      assert.equal(p.iw, width, `${tag}: the screen ${width} wide`);
+      // Both axes against the bar's own box, 1px at most.
+      assert.ok(Math.abs(p.dx) <= 1, `${tag}: the plus's centre across (${p.disc.cx}) is the bar's (${p.nav.cx}), off by ${p.dx}`);
+      assert.ok(Math.abs(p.dy) <= 1, `${tag}: the plus's centre down (${p.disc.cy}) is the bar's (${p.nav.cy}), off by ${p.dy}`);
+      assert.ok(Math.abs(p.above - p.below) <= 1, `${tag}: as much bar above the plus (${p.above}) as below it (${p.below})`);
+      // The four other tabs, each its icon and word as one group, on the same middle line.
+      assert.equal(p.groups.length, 4, `${tag}: four other tabs`);
+      for (const g of p.groups) {
+        assert.ok(Math.abs(g.cy - p.nav.cy) <= 1, `${tag}: ${g.key}'s icon and word (${g.top} to ${g.bottom}) centred on the bar's middle (${p.nav.cy}), off by ${g.cy - p.nav.cy}`);
+        assert.ok(Math.abs(g.cy - p.disc.cy) <= 1, `${tag}: ${g.key} and the plus share one centre line (${g.cy}, ${p.disc.cy})`);
+      }
+      assert.ok(p.disc.top >= p.nav.top, `${tag}: the plus's top edge (${p.disc.top}) is not above the tab bar's top edge (${p.nav.top})`);
+      assert.ok(p.disc.bottom <= p.nav.bottom, `${tag}: the plus inside the bar (${p.disc.bottom} to ${p.nav.bottom})`);
+      assert.equal(p.aboveIsPlus, false, `${tag}: nothing of the plus above the bar`);
+      assert.equal(p.insideIsPlus, true, `${tag}: the disc is the plus's target`);
+      assert.ok(Math.abs(p.disc.w - 44) <= 0.5 && Math.abs(p.disc.h - 44) <= 0.5, `${tag}: the disc keeps its 44px (${p.disc.w} by ${p.disc.h})`);
+      assert.ok(p.disc.w > Math.max(...p.icons.map((i) => i.w)) && p.plusW > Math.max(...p.icons.map((i) => i.w)), `${tag}: larger than the other icons (disc ${p.disc.w}, plus ${p.plusW})`);
+      assert.ok(p.btn.h >= Math.min(...p.tabs.map((t) => t.h)) - 0.5 && p.btn.w >= Math.min(...p.tabs.map((t) => t.w)) - 0.5, `${tag}: a target at least a tab's (${JSON.stringify({ btn: [p.btn.w, p.btn.h], tabs: p.tabs.map((t) => [t.w, t.h]) })})`);
+      assert.deepEqual(rgb(p.bg), hexRgb(p.red), `${tag}: a red disc (${p.bg})`);
+      assert.deepEqual(rgb(p.color), hexRgb(p.onRed), `${tag}: a white plus (${p.color})`);
+      rows.push({ engine, scheme, mode, width, bar: [p.nav.left, p.nav.top, p.nav.w, p.nav.h], disc: [p.disc.left, p.disc.top, p.disc.w, p.disc.h], dx: p.dx, dy: p.dy, above: p.above, below: p.below, groups: Object.fromEntries(p.groups.map((g) => [g.key, g.cy - p.nav.cy])) });
+      if (SHOTS && app && width === 390) await page.screenshot({ path: `${SHOTS}/touch-plus-${engine.toLowerCase()}-${scheme}-installed-390.png`, clip: { x: 0, y: Math.max(0, p.nav.top - 40), width, height: Math.min(844, p.nav.bottom + 40) - Math.max(0, p.nav.top - 40) } });
+    }
+    assert.deepEqual(errors, [], `${engine} ${scheme}, ${mode}: no page error`);
+    noSupabaseLeft(ctx, `${engine} ${scheme}, ${mode}`);
     await ctx.close();
   }
+  const worst = (k) => Math.max(...rows.map((r) => Math.abs(r[k])));
+  console.log(`${engine}: the plus at the bar's centre, ${rows.length} measurements, the largest offsets across ${worst('dx')}px and down ${worst('dy')}px, the largest group offset ${Math.max(...rows.flatMap((r) => Object.values(r.groups).map(Math.abs)))}px`);
+  if (SHOTS) writeFileSync(`${SHOTS}/touch-plus-${engine.toLowerCase()}.json`, JSON.stringify(rows, null, 1));
 }
 
 // ── 2. The touch rules ────────────────────────────────────────────────────────────────────────
@@ -152,6 +209,10 @@ const TOUCH = () => {
     viewport: [...document.querySelectorAll('meta[name="viewport"]')].map((m) => m.content),
   };
 };
+// Every element on the page whose touch-action is auto: none, so no double tap zooms anywhere, not
+// even under body and the Next root, which are scroll containers (components/ui.js).
+const AUTO = () => [...document.querySelectorAll('*')].filter((el) => getComputedStyle(el).touchAction === 'auto').slice(0, 12)
+  .map((el) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${typeof el.className === 'string' && el.className.trim() ? `.${el.className.trim().split(/\s+/)[0]}` : ''}`);
 // Every field on view and its size.
 const FIELDS = () => [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=range]):not([type=file]), select, textarea')]
   .filter((el) => el.getClientRects().length).map((el) => ({ id: el.id || el.name || el.getAttribute('aria-label') || el.type, size: parseFloat(getComputedStyle(el).fontSize), select: getComputedStyle(el).webkitUserSelect || getComputedStyle(el).userSelect }));
@@ -161,7 +222,9 @@ async function touchWalk(browser, engine) {
   const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
   await dashboard(page);
   const t = await page.evaluate(TOUCH);
-  for (const k of ['html', 'body', 'plus', 'tab', 'card', 'button']) assert.equal(t[k].touch, 'manipulation', `${engine}: touch-action manipulation on ${k} (${t[k].touch}): no double tap zoom`);
+  for (const k of ['html', 'body', 'plus', 'tab', 'card', 'button', 'address']) assert.equal(t[k].touch, 'manipulation', `${engine}: touch-action manipulation on ${k} (${t[k].touch}): no double tap zoom`);
+  const autos = []; const audit = async (at) => { for (const el of await page.evaluate(AUTO)) autos.push(`${at}: ${el}`); };
+  await audit('the dashboard');
   assert.equal(t.viewport.length, 1, `${engine}: one viewport`);
   assert.doesNotMatch(t.viewport[0], /maximum-scale|user-scalable/, `${engine}: a pinch still zooms (${t.viewport[0]})`);
   for (const k of ['html', 'plus', 'tab', 'card']) if (t[k].tap != null) assert.match(t[k].tap, /rgba\(0, 0, 0, 0\)|transparent/, `${engine}: no tap highlight on ${k} (${t[k].tap})`);
@@ -174,17 +237,18 @@ async function touchWalk(browser, engine) {
   // Every field 16px or more: the search, the new listing form, the listing page, the profile.
   const sizes = [];
   await page.locator('[data-command-open="phone"]').click(); await page.locator('.cm-input, [role="dialog"] input').first().waitFor({ timeout: 15000 }); await page.waitForTimeout(300);
-  sizes.push(...(await page.evaluate(FIELDS)).map((f) => ({ ...f, at: 'the search' })));
+  sizes.push(...(await page.evaluate(FIELDS)).map((f) => ({ ...f, at: 'the search' }))); await audit('the search');
   await page.keyboard.press('Escape'); await page.waitForTimeout(500);
   await page.locator('[data-tab-new]').click(); await page.locator('.lf-panel').waitFor({ timeout: 15000 }); await page.waitForTimeout(500);
-  sizes.push(...(await page.evaluate(FIELDS)).map((f) => ({ ...f, at: 'the new listing form' })));
+  sizes.push(...(await page.evaluate(FIELDS)).map((f) => ({ ...f, at: 'the new listing form' }))); await audit('the new listing form');
   await page.keyboard.press('Escape'); await page.waitForTimeout(500);
   await page.goto('/listing/L1', { waitUntil: 'load' }); await page.locator('#report').waitFor({ state: 'attached', timeout: 60000 }); await settle(page);
   const details = page.getByRole('button', { name: /^Details/ }).first();
   if (await details.count()) { await details.click(); await page.waitForTimeout(400); }
-  sizes.push(...(await page.evaluate(FIELDS)).map((f) => ({ ...f, at: 'the listing page' })));
+  sizes.push(...(await page.evaluate(FIELDS)).map((f) => ({ ...f, at: 'the listing page' }))); await audit('the listing page');
   await page.goto('/profile', { waitUntil: 'load' }); await page.locator('#profile-field-full_name').waitFor({ timeout: 60000 }); await settle(page);
-  sizes.push(...(await page.evaluate(FIELDS)).map((f) => ({ ...f, at: 'the profile' })));
+  sizes.push(...(await page.evaluate(FIELDS)).map((f) => ({ ...f, at: 'the profile' }))); await audit('the profile');
+  assert.deepEqual(autos, [], `${engine}: no element left touch-action auto, on any of the pages`);
   assert.ok(sizes.length >= 8 && ['the search', 'the new listing form', 'the listing page', 'the profile'].every((at) => sizes.some((s) => s.at === at)), `${engine}: fields read on each page (${sizes.length})`);
   assert.deepEqual(sizes.filter((s) => s.size < 16), [], `${engine}: every field 16px or more, so a focus never zooms`);
   assert.deepEqual(sizes.filter((s) => s.select !== 'text'), [], `${engine}: every field keeps its selection`);
@@ -205,6 +269,103 @@ async function touchWalk(browser, engine) {
   assert.equal(pressed.pressing, true, `${engine}: the press under reduced motion`);
   assert.match(pressed.scale, /^(none|1)$/, `${engine}: under reduced motion the press scales nothing (${pressed.scale})`);
   await still.close();
+}
+
+// ── 8. Zoom ─────────────────────────────────────────────────────────────────────────────────
+const ZOOM = () => {
+  const target = document.querySelector('[data-listing-card]');
+  const fire = (type) => { const e = new Event(type, { bubbles: true, cancelable: true }); target.dispatchEvent(e); return e.defaultPrevented; };
+  return { metas: [...document.querySelectorAll('meta[name="viewport"]')].map((m) => m.content), atParse: window.__viewportAtParse ?? null, scale: window.visualViewport ? window.visualViewport.scale : 1,
+    app: document.documentElement.classList.contains('rl-standalone'), prevented: Object.fromEntries(['gesturestart', 'gesturechange', 'gestureend'].map((t) => [t, fire(t)])), listened: window.__listened || [] };
+};
+// A plain spot on the dashboard: a point in the main area whose element takes no taps of its own
+// (OWN_TAPS) and is not drawn with the pointer cursor.
+const PLAIN_SPOT = (own) => {
+  const bar = document.querySelector('[data-shell-bar]').getBoundingClientRect().bottom; const nav = document.querySelector('[data-main-nav]').getBoundingClientRect().top;
+  for (let y = Math.ceil(bar) + 12; y < nav - 12; y += 8) for (let x = 48; x < window.innerWidth - 48; x += 8) {
+    const el = document.elementFromPoint(x, y);
+    if (el && el.closest('[data-shell]') && !el.closest(own) && getComputedStyle(el).cursor !== 'pointer') return { x, y, el: `${el.tagName.toLowerCase()}${typeof el.className === 'string' && el.className.trim() ? `.${el.className.trim().split(/\s+/)[0]}` : ''}` };
+  }
+  return null;
+};
+// The touchends, after the guard has seen each one (a listener on the window, after the document's
+// capture), and the clicks that reached the Listings tab.
+const ENDS = () => {
+  window.__ends = []; window.__tabClicks = 0;
+  window.addEventListener('touchend', (e) => window.__ends.push(e.defaultPrevented));
+  window.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('[data-nav="listings"]')) window.__tabClicks += 1; }, true);
+  const f = document.createElement('input'); f.type = 'text'; f.setAttribute('aria-label', 'A field for the walk'); f.setAttribute('data-walk-field', '');
+  f.style.cssText = 'position:fixed;z-index:9999;left:24px;top:360px;width:200px;height:48px;font-size:16px'; document.body.appendChild(f);
+};
+const tapTwice = async (page, x, y) => { await page.evaluate(() => { window.__ends = []; }); await page.touchscreen.tap(x, y); await page.touchscreen.tap(x, y); await page.waitForTimeout(80); return page.evaluate(() => window.__ends.slice()); };
+async function zoomWalk(browser, engine) {
+  walkStep(`${engine}: zoom, in Safari and in the installed app`);
+  for (const app of [false, true]) {
+    const tag = `${engine} ${app ? 'installed' : 'Safari'}`;
+    const ctx = await phone(browser, { app, listen: true });
+    const page = await ctx.newPage(); const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
+    await dashboard(page);
+    const z = await page.evaluate(ZOOM);
+    assert.equal(z.app, app, `${tag}: ${app ? 'marked the installed app' : 'not the installed app'}`);
+    const want = app ? APP_VIEWPORT : VIEWPORT;
+    assert.deepEqual(z.metas, [want], `${tag}: one viewport tag, ${app ? 'its scale locked' : 'no maximum scale, a pinch zooms'} (${JSON.stringify(z.metas)})`);
+    assert.deepEqual(z.atParse, [want], `${tag}: so from the first paint, before any script of the page ran (${JSON.stringify(z.atParse)})`);
+    if (!app) assert.doesNotMatch(z.metas[0], /maximum-scale|user-scalable/, `${tag}: a pinch still zooms`);
+    assert.equal(z.scale, 1, `${tag}: at scale 1`);
+    // The iOS gesture events: prevented on the document, passive false, in the installed app only.
+    assert.deepEqual(z.prevented, { gesturestart: app, gesturechange: app, gestureend: app }, `${tag}: the gesture events ${app ? 'prevented' : 'left to the browser'}`);
+    const gestures = z.listened.filter((l) => l.type.startsWith('gesture'));
+    if (app) assert.deepEqual(gestures, ['gesturestart', 'gesturechange', 'gestureend'].map((type) => ({ on: 'document', type, passive: false, capture: false })), `${tag}: the gesture listeners on the document (${JSON.stringify(gestures)})`);
+    else assert.deepEqual(gestures, [], `${tag}: no gesture listener`);
+    const guard = z.listened.filter((l) => l.on === 'document' && l.capture && /^touch(start|move|end|cancel)$/.test(l.type)).map((l) => `${l.type} ${l.passive}`);
+    assert.deepEqual(guard, app ? ['touchstart true', 'touchmove true', 'touchcancel true', 'touchend false'] : [], `${tag}: the double tap guard ${app ? 'watching' : 'absent'} (${JSON.stringify(guard)})`);
+    assert.deepEqual(await page.evaluate(AUTO), [], `${tag}: no element left touch-action auto`);
+    // A quick second tap: cancelled on a plain spot in the installed app only; never on a tab or a
+    // field, where both taps land.
+    await page.evaluate(ENDS);
+    const spot = await page.evaluate(PLAIN_SPOT, OWN_TAPS);
+    assert.ok(spot, `${tag}: a plain spot on the dashboard`);
+    assert.deepEqual(await tapTwice(page, spot.x, spot.y), [false, app], `${tag}: a double tap on a plain spot (${spot.el} at ${spot.x}, ${spot.y}), the second touchend ${app ? 'cancelled' : 'left alone'}`);
+    await page.waitForTimeout(400);
+    const listings = await page.locator('[data-main-nav] [data-nav="listings"]').boundingBox();
+    assert.deepEqual(await tapTwice(page, listings.x + listings.width / 2, listings.y + listings.height / 2), [false, false], `${tag}: a fast double tap on the Listings tab, neither touchend cancelled`);
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => window.__tabClicks), 2, `${tag}: both taps on the tab land`);
+    await page.waitForTimeout(400);
+    assert.deepEqual(await tapTwice(page, 124, 384), [false, false], `${tag}: a fast double tap in a field, neither touchend cancelled`);
+    assert.equal(await page.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-walk-field')), true, `${tag}: the field takes the focus`);
+    await page.evaluate(() => document.activeElement.blur());
+    if (app && engine === 'Chrome') {
+      // A tap, a drag from the same spot right after it (the edge swipe, pull to refresh, the long
+      // press drag all move) and a tap there again: three touches, none a double tap. The drag
+      // scrolls the page, so it holds still before it lifts (no fling) and the page goes back to
+      // where it was before the last tap.
+      await page.waitForTimeout(400);
+      const cdp = await ctx.newCDPSession(page);
+      const y0 = await page.evaluate(() => window.scrollY);
+      await page.evaluate(() => { window.__ends = []; });
+      await page.touchscreen.tap(spot.x, spot.y);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: spot.x, y: spot.y }] });
+      for (let dy = 8; dy <= 40; dy += 8) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: spot.x, y: spot.y - dy }] });
+      await page.waitForTimeout(150); await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: spot.x, y: spot.y - 40 }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await page.evaluate((y) => window.scrollTo({ top: y, behavior: 'instant' }), y0); await frames(page);
+      assert.equal(await page.evaluate(PLAIN_SPOT, OWN_TAPS).then((p) => p && p.x === spot.x && p.y === spot.y), true, `${tag}: the page back where it was`);
+      await page.touchscreen.tap(spot.x, spot.y); await page.waitForTimeout(80);
+      assert.deepEqual(await page.evaluate(() => window.__ends.slice()), [false, false, false], `${tag}: a tap, a drag from the same spot and a tap there again, none cancelled`);
+      await cdp.detach();
+    }
+    assert.equal(await page.evaluate(() => (window.visualViewport ? window.visualViewport.scale : 1)), 1, `${tag}: still at scale 1`);
+    // Another screen in place (Next's head updated): the same one viewport tag.
+    await page.evaluate(() => { window.__samePage = true; });
+    await page.locator('[data-main-nav] [data-nav="profile"]').click();
+    await page.locator('#profile-field-full_name').waitFor({ timeout: 60000 }); await settle(page, 300);
+    assert.equal(await page.evaluate(() => window.__samePage === true), true, `${tag}: the profile in place`);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('meta[name="viewport"]')].map((m) => m.content)), [want], `${tag}: on the profile, the same one viewport tag`);
+    assert.deepEqual(errors, [], `${tag}: no page error`);
+    noSupabaseLeft(ctx, tag);
+    await ctx.close();
+  }
 }
 
 // ── 3. The Pipeline on the dashboard ────────────────────────────────────────────────────────
@@ -411,6 +572,7 @@ async function walk(browserType, launch, engine) {
   try {
     await plusWalk(browser, engine);
     await touchWalk(browser, engine);
+    await zoomWalk(browser, engine);
     await pipelineWalk(browser, engine);
     await headerWalk(browser, engine);
     await keyboardWalk(browser, engine);
@@ -419,8 +581,8 @@ async function walk(browserType, launch, engine) {
   } finally { await browser.close(); }
 }
 
-test('the installed app\'s touch in WebKit at 390: the plus, the touch rules, the Pipeline, the header, the keyboard, the first paint', { timeout: 600000 }, async () => {
+test('the installed app\'s touch in WebKit: the plus at the bar\'s centre at 320, 390 and 430, the touch rules, zoom, the Pipeline, the header, the keyboard, the first paint', { timeout: 600000 }, async () => {
   requireWebkit();
   await walk(pw.webkit, {}, 'WebKit');
 });
-test('the same in Chrome, and pull to refresh', { skip: haveChrome ? false : 'Chrome binary absent', timeout: 600000 }, () => walk(pw.chromium, { executablePath: chromeBin }, 'Chrome'));
+test('the same in Chrome, a drag beside the double tap guard, and pull to refresh', { skip: haveChrome ? false : 'Chrome binary absent', timeout: 600000 }, () => walk(pw.chromium, { executablePath: chromeBin }, 'Chrome'));

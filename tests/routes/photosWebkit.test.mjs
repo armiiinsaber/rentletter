@@ -12,7 +12,11 @@
 //   on a phone at 390: press and hold then drag reorders, and the menu still does;
 //   the apply page: the cover at the top asked for first, the rest in a row with "1 of 8", nothing
 //   moving while the photos load, the viewer over the whole screen with a swipe between photos, a
-//   double tap and a pinch to zoom, and Close giving the focus back; with no photos no gallery;
+//   double tap and a pinch to zoom, and Close giving the focus back; in the installed app
+//   (navigator.standalone), where the page itself never zooms (its viewport locked, the iOS gesture
+//   events prevented, a quick second tap cancelled: components/themeHead.js), the viewer still zooms
+//   its photo on a real double tap and on a pinch, and in Chrome on two real fingers; with no photos
+//   no gallery;
 //   a new listing: the type is asked for, the photos wait and upload once it is saved;
 //   before db/028 has run: no type, no bathrooms, no photos, and the form saves as before;
 //   and no line of the new words ends on a single word at 320, 390, 1440 and 1920.
@@ -28,6 +32,7 @@ import { reap } from '../helpers/reap.mjs';
 import { MEASURE_SOURCE } from '../helpers/measureLines.mjs';
 import { INVITE_TOKEN } from './fixture.mjs';
 import { jpegMetadata, TOO_LARGE_MESSAGE, MAX_SOURCE_BYTES } from '../../lib/listingPhotos.js';
+import { APP_VIEWPORT } from '../../components/themeHead.js';
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -79,10 +84,12 @@ async function phoneJpeg(page) {
 // The size a JPEG says it is (its first frame header).
 function jpegSize(b) { let at = 2; while (at + 9 < b.length && b[at] === 0xff) { const m = b[at + 1]; const len = (b[at + 2] << 8) | b[at + 3]; if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { height: (b[at + 5] << 8) | b[at + 6], width: (b[at + 7] << 8) | b[at + 8] }; at += 2 + len; } return null; }
 
-const context = async (browser, width, height, { phone = false, dark = false } = {}) => {
+const context = async (browser, width, height, { phone = false, dark = false, standalone = false } = {}) => {
   const ctx = await browser.newContext({ baseURL: BASE, viewport: { width, height }, serviceWorkers: 'block', ...(phone ? { userAgent: UA, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
   await ctx.route(/supabase\.co\//, (r) => r.abort());
   if (dark) await ctx.addInitScript(() => { try { window.localStorage.setItem('rl-theme', 'dark'); } catch (e) { /* none */ } });
+  // The installed app, as iOS sets it.
+  if (standalone) await ctx.addInitScript(() => { Object.defineProperty(window.navigator, 'standalone', { get: () => true, configurable: true }); });
   return ctx;
 };
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
@@ -370,6 +377,54 @@ async function phoneWalk(browser, tag) {
   assert.ok(await apply.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-gallery-cover')), `${tag}: Close gives the focus back to the photo`);
   assert.equal(await apply.evaluate(() => document.documentElement.style.overflow), '', `${tag}: and the page scrolls again`);
   await actx.close();
+
+  // The installed app: the page never zooms, the viewer still zooms its photo.
+  const sctx = await context(browser, 390, 844, { phone: true, standalone: true }); const sapp = await sctx.newPage();
+  sapp.on('pageerror', (e) => errors.push(e.message));
+  await sapp.goto(`/apply/${INVITE_TOKEN}`, { waitUntil: 'load', timeout: 120000 }); await sapp.locator('[data-listing-gallery]').waitFor({ timeout: 60000 }); await sapp.evaluate(() => document.fonts.ready); await sapp.waitForTimeout(600);
+  const appTag = `${tag} installed`;
+  assert.deepEqual(await sapp.evaluate(() => ({ app: document.documentElement.classList.contains('rl-standalone'), metas: [...document.querySelectorAll('meta[name="viewport"]')].map((m) => m.content) })), { app: true, metas: [APP_VIEWPORT] }, `${appTag}: the page's scale locked`);
+  await sapp.locator('[data-gallery-cover]').tap();
+  await sapp.locator('[data-photo-viewer]').waitFor({ timeout: 15000 }); await sapp.waitForTimeout(400);
+  const sscale = () => sapp.locator('[data-viewer-img="0"]').evaluate((el) => { const m = /scale\(([\d.]+)\)/.exec(el.style.transform || ''); return m ? Number(m[1]) : 1; });
+  const pageScale = () => sapp.evaluate(() => (window.visualViewport ? window.visualViewport.scale : 1));
+  // The iOS gesture events inside the viewer: prevented, so the page does not zoom; the photo is the viewer's.
+  const gestures = await sapp.evaluate(() => { const el = document.querySelector('[data-viewer-slide="0"]'); return ['gesturestart', 'gesturechange', 'gestureend'].map((t) => { const e = new Event(t, { bubbles: true, cancelable: true }); el.dispatchEvent(e); return e.defaultPrevented; }); });
+  assert.deepEqual(gestures, [true, true, true], `${appTag}: the gesture events prevented inside the viewer too`);
+  assert.equal(await sscale(), 1, `${appTag}: the photo at its full size`);
+  // A real double tap (touch events through the double tap guard, which leaves the viewer alone).
+  const sb = await sapp.locator('[data-viewer-slide="0"]').boundingBox(); const cx = sb.x + sb.width / 2; const cy = sb.y + sb.height / 2;
+  const doubleTap = async () => { await sapp.touchscreen.tap(cx, cy); await sapp.touchscreen.tap(cx, cy); await sapp.waitForTimeout(150); };
+  await doubleTap();
+  assert.equal(await sscale(), 2, `${appTag}: a real double tap zooms the photo in`);
+  await sapp.waitForTimeout(350); await doubleTap();
+  assert.equal(await sscale(), 1, `${appTag}: and again zooms it out`);
+  // The pinch, as the viewer reads it (pointer events, two fingers moving apart).
+  await sapp.waitForTimeout(350);
+  const pointers = (list) => sapp.evaluate((steps) => { const el = document.querySelector('[data-viewer-slide="0"]'); const r = el.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2; for (const [type, id, dx] of steps) el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x + dx, clientY: y, bubbles: true, cancelable: true })); }, list);
+  await pointers([['pointerdown', 1, -40], ['pointerdown', 2, 40], ['pointermove', 2, 120], ['pointermove', 1, -120]]); await sapp.waitForTimeout(100);
+  const spread = await sscale();
+  assert.ok(spread > 2.5 && spread <= 4, `${appTag}: a pinch zooms the photo (${spread})`);
+  await pointers([['pointermove', 2, 40], ['pointermove', 1, -40], ['pointerup', 1, -40], ['pointerup', 2, 40]]); await sapp.waitForTimeout(100);
+  assert.equal(await sscale(), 1, `${appTag}: pinching back returns to the whole photo`);
+  if (tag === 'chrome') {
+    // Two real fingers, moving apart down the screen (the slide pans across only, so the browser
+    // takes neither the pinch nor the pan): the photo zooms, the page does not.
+    await sapp.waitForTimeout(350);
+    const cdp = await sctx.newCDPSession(sapp);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy - 40, id: 1 }, { x: cx, y: cy + 40, id: 2 }] });
+    for (let d = 50; d <= 120; d += 10) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: cx, y: cy - d, id: 1 }, { x: cx, y: cy + d, id: 2 }] }); await sapp.waitForTimeout(16); }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await sapp.waitForTimeout(150);
+    const fingers = await sscale();
+    assert.ok(fingers > 2.5 && fingers <= 4, `${appTag}: two real fingers zoom the photo (${fingers})`);
+    assert.equal(await pageScale(), 1, `${appTag}: and not the page`);
+    await sapp.waitForTimeout(350); await doubleTap();
+    assert.equal(await sscale(), 1, `${appTag}: a real double tap on the zoomed photo zooms it out`);
+    await cdp.detach();
+  }
+  assert.equal(await pageScale(), 1, `${appTag}: the page at scale 1 throughout`);
+  await sapp.locator('[data-viewer-close]').tap(); await sapp.locator('[data-photo-viewer]').waitFor({ state: 'detached', timeout: 10000 });
+  await sctx.close();
 
   // No photos: no gallery, and the banner is where it always was.
   await fake('/__fake/photos?listing=L1&n=0');

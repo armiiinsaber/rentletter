@@ -105,6 +105,7 @@ well as the application form.
   line. Check changed copy at 320 and 390 and at the desktop widths 1440 and
   1920, in WebKit and in Chrome.
 - Never delete anything outside `.next-fake-*` and `.next-walk-*`.
+- Zoom is split on purpose, do not revert it: in Safari a two finger pinch still zooms the page (no maximum scale) and only the double tap (`touch-action: manipulation` on every element) and the focus zoom (fields 16px or more) are off; in the installed app alone the page never zooms (`components/themeHead.js` STANDALONE_HEAD locks the viewport before the first paint and prevents the iOS gesture events and a quick second tap), and the photo viewer zooms its own photo in both.
 
 ## OHRC compliance (legal red line)
 

@@ -1,9 +1,13 @@
 // pages/_app.js
 // App wrapper: a single, correct viewport meta for every page so mobile renders at device width
-// with no horizontal scroll. It sets no maximum scale and never user-scalable=no: a two finger
-// pinch still zooms, as iOS keeps it for accessibility; only the double tap zoom is off
-// (components/ui.js, touch-action). And the frame that makes realtor navigation feel
-// native (components/nav/RouteFrame.js: the destination at once, the push, the press feedback).
+// with no horizontal scroll. Its content depends on where the page runs (components/themeHead.js
+// VIEWPORT and APP_VIEWPORT, CLAUDE.md holds the split): in Safari no maximum scale, so a two
+// finger pinch still zooms, as iOS keeps it for accessibility, and only the double tap zoom is off
+// (components/ui.js, touch-action); in the installed app the scale is locked. The head script
+// (STANDALONE_HEAD) sets the installed app's content before the first paint; the tag rendered here
+// carries the same content on the client, so Next's head keeps that tag and never puts back one
+// that zooms. And the frame that makes realtor navigation feel native
+// (components/nav/RouteFrame.js: the destination at once, the push, the press feedback).
 // Every block of text on every page wraps balanced (CLAUDE.md, Layout): its lines about the same
 // length, never a last line of one word. text-wrap is inherited, so the root sets it for all; a
 // block of more than six lines, which Chrome leaves unbalanced, is evened by components/EvenLines.js.
@@ -16,6 +20,8 @@ import { useEvenLines } from '../components/EvenLines';
 import { rememberFirstTouch } from '../lib/signupSource';
 import { THEME_CSS, useThemeRoute } from '../components/themeMode';
 import ThemeColor from '../components/ThemeColor';
+import { VIEWPORT, APP_VIEWPORT } from '../components/themeHead';
+import { isStandalone } from '../lib/standalone';
 
 export default function App({ Component, pageProps, router }) {
   useEvenLines();
@@ -35,10 +41,7 @@ export default function App({ Component, pageProps, router }) {
         :root { --safe-top: env(safe-area-inset-top, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); }
       `}</style>
       <Head>
-        <meta
-          name="viewport"
-          content="width=device-width, initial-scale=1, viewport-fit=cover"
-        />
+        <meta name="viewport" content={isStandalone() ? APP_VIEWPORT : VIEWPORT} />
       </Head>
       {/* Tint the mobile browser chrome (status bar / toolbar) to the page's ground site-wide so
           there are no bands at the top/bottom edges on any page, in the theme in force. A page with

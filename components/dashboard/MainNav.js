@@ -1,8 +1,10 @@
 // components/dashboard/MainNav.js
 // The realtor's main navigation on a phone, under 1024px: a floating glass tab bar at the bottom of
 // the window, inset 16px from its edges, 68px tall, fully rounded, above the home indicator:
-// Listings, Pipeline, the red New listing in the middle (a red disc inside the bar, its centre level
-// with the other tabs' icons, the one main action), Circle and Profile. Every tab is ink: the current
+// Listings, Pipeline, the red New listing in the middle (a red disc inside the bar, its centre the
+// bar's centre on both axes, the one main action), Circle and Profile. Each of the other four is its
+// icon with its word under it, the two as one group on the bar's middle line, the disc's line too,
+// so the plus has as much room above it as below it inside the bar. Every tab is ink: the current
 // one heavier, its icon's stroke too (on the clear glass a grey word faded into a dark card passing
 // under it). Between these places nothing slides
 // (components/nav/RouteFrame.js, routes.js isMainSection), and Listings and Pipeline are views of the
@@ -156,11 +158,14 @@ export default function MainNav({ current: onView, onNew = null }) {
         .mn :global(.mn-dot) { position: absolute; top: -2px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: ${C.red}; box-shadow: 0 0 0 2px ${C.paper}; }
         .mn :global(.mn-sr) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
         /* The one main action: a red disc inside the bar, nothing of it above the bar's top edge.
-           The button is the whole slot, as tall and as wide as a tab, so its target is a tab's;
-           the disc sits where the tabs' icons sit, its centre on theirs, with the room a tab gives
-           its label (the 3px gap and the 11px line) left empty under it. */
+           The button is the whole slot, as tall and as wide as a tab, so its target is a tab's,
+           centred in the bar as a tab is. The disc is centred in the button with no padding, so
+           its centre is the bar's centre on both axes: 12px of the bar above it and 12px below.
+           A tab's icon and word are one group centred the same way (justify-content: center),
+           so the four groups and the disc share the bar's middle line. On a real iPhone a disc
+           on the icons' line (the label's room left empty under it) sat high, a large gap below. */
         .mn :global(.mn-new-slot) { display: flex; justify-content: center; min-width: 0; }
-        .mn :global(.mn-new) { display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; padding: 0 0 14px; border-radius: 999px; background: transparent; border: none; cursor: pointer; }
+        .mn :global(.mn-new) { display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; padding: 0; border-radius: 999px; background: transparent; border: none; cursor: pointer; }
         .mn :global(.mn-new-disc) { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; background: ${C.redFill}; color: ${C.onRed}; box-shadow: 0 4px 12px rgba(var(--c-red-fill-rgb), 0.3), 0 1px 2px rgba(var(--c-shadow-rgb), 0.12); }
         .mn :global(.mn-new:focus-visible) { outline: none; }
         .mn :global(.mn-new:focus-visible .mn-new-disc) { box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }

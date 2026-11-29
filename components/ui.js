@@ -211,14 +211,22 @@ export const GlobalStyle = () => (
       html { overscroll-behavior-y: none; }
     }
     /* ── THE NATIVE TOUCH (the installed app, and Safari on a phone) ──
-       No double tap zoom anywhere: manipulation keeps the pan and the two finger pinch (the
-       viewport sets no maximum scale, pages/_app.js) and drops only the double tap. No grey flash
-       under a finger. What a finger presses (a button, a tab, an icon, a tappable card, an image)
-       never selects its words or opens the long press menu; what people copy keeps both: anything
-       in a field, and inside a card an address, an email, a phone number or a note (.rl-copy, and
-       .rl-addr for an email set whole). Every field is 16px or more (below), so a focus never zooms. */
+       No double tap zoom anywhere: manipulation keeps the pan and the two finger pinch and drops
+       only the double tap. It is on every element (the universal selector), not on html and body
+       alone: a browser reads touch-action only from the touched element up to its nearest scroll
+       container, and body and the Next root are scroll containers (overflow-x hidden makes their
+       overflow-y auto), so a card or a line of text under them read auto and a double tap zoomed
+       on an iPhone. A rule of the page that sets its own value (a swipe card's pan-y, the photo
+       viewer's pan-x, a sheet's grab handle none) outranks this one, which has no specificity.
+       Zoom is split (components/themeHead.js, CLAUDE.md): in Safari a pinch still zooms the page;
+       in the installed app the viewport locks the scale and the iOS gestures are prevented. No grey
+       flash under a finger. What a finger presses (a button, a tab, an icon, a tappable card, an
+       image) never selects its words or opens the long press menu; what people copy keeps both:
+       anything in a field, and inside a card an address, an email, a phone number or a note
+       (.rl-copy, and .rl-addr for an email set whole). Every field is 16px or more (below), so a
+       focus never zooms. */
     html { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-    body, a, button, input, select, textarea, label, summary, [role="button"], [role="link"], [role="tab"], [data-tap], [data-tap-card], [data-press] { touch-action: manipulation; }
+    * { touch-action: manipulation; }
     button, [role="button"], [role="tab"], [data-tap-card], [data-press], [data-tile], [data-main-nav], .ds-btn, .lc-act, .rl-btn, img, svg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     img { -webkit-user-drag: none; }
     input, textarea, select, [contenteditable="true"], .rl-copy, .rl-addr, address, a[href^="mailto:"], a[href^="tel:"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
