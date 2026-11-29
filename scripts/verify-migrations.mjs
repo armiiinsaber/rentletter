@@ -12,7 +12,7 @@
 //
 //   Path A  fresh setup   baseline, 001, 002, 003, 004, 004 again, 001 again, then every combination
 //                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
-//                         and on to 027 (before and after db/crm.sql) and 028
+//                         and on to 027 (before and after db/crm.sql), 028 and 029
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
@@ -65,6 +65,7 @@ const FILES = {
   crm: 'db/crm.sql',
   m027: 'db/027-office-updates-and-prospects.sql',
   m028: 'db/028-listing-details-photos.sql',
+  m029: 'db/029-rent-to-income-default.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
 };
@@ -1502,6 +1503,63 @@ async function run028(db, tag) {
   check(same(strip(await rows(db, 'SELECT * FROM public.listings ORDER BY id')), strip(before.filter((r) => !probeNames.includes(r.name)))), `${tag}2: this check's own listings are gone and the rest are as they were`);
 }
 
+// ── db/029-rent-to-income-default.sql ────────────────────────────────────────────────────────
+// The column default of listings.pref_rent_to_income_max_pct goes from 30 to 40, and every listing
+// that holds exactly 30 becomes 40, each one on the record of db/028. Without that record table the
+// file does nothing. Then the file again, after a realtor has chosen 30 on purpose: no row, column,
+// default, constraint, index, policy or grant is different, and the chosen 30 is still 30.
+const capDefault = (db) => one(db, "SELECT pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = 'public.listings'::regclass AND a.attname = 'pref_rent_to_income_max_pct'");
+async function run029(db, tag) {
+  const PROBES = [['029 never set', undefined, 40], ['029 thirty', 30, 40], ['029 thirty five', 35, 35], ['029 forty', 40, 40], ['029 twenty five', 25, 25], ['029 fifty', 50, 50], ['029 nothing', null, null]];
+  for (const [name, cap] of PROBES) {
+    if (cap === undefined) await db.query('INSERT INTO public.listings (profile_id, name, address, monthly_rent) VALUES ($1, $2, $3, 2000)', [ID.me, name, `${name} St`]);
+    else await db.query('INSERT INTO public.listings (profile_id, name, address, monthly_rent, pref_rent_to_income_max_pct) VALUES ($1, $2, $3, 2000, $4)', [ID.me, name, `${name} St`, cap]);
+  }
+  const names = PROBES.map((p) => p[0]);
+  const before = await rows(db, 'SELECT * FROM public.listings ORDER BY id');
+  const record0 = await rows(db, 'SELECT * FROM public.listing_details_028_changes ORDER BY id');
+  const start = await state028(db);
+  check((await capDefault(db)) === '30', `${tag}0: the column default is 30 before the file`);
+  check(before.find((r) => r.name === '029 never set').pref_rent_to_income_max_pct === 30, `${tag}0: and a listing that never set the value holds 30`);
+  const thirty = before.filter((r) => r.pref_rent_to_income_max_pct === 30);
+  check(thirty.length >= 2, `${tag}0: ${thirty.length} listings hold exactly 30`);
+
+  // Without the record table of db/028 the file does nothing at all.
+  await db.query('ALTER TABLE public.listing_details_028_changes RENAME TO listing_details_028_changes_away');
+  await step(db, `${tag}0 (before 028)`, FILES.m029, read(FILES.m029).replace(/\n-- 3\. What db\/028[\s\S]*$/, '\n'));
+  check((await capDefault(db)) === '30' && same(await rows(db, 'SELECT * FROM public.listings ORDER BY id'), before), `${tag}0: before db/028 the file changes no default and no listing`);
+  await db.query('ALTER TABLE public.listing_details_028_changes_away RENAME TO listing_details_028_changes');
+  check(same(await state028(db), start), `${tag}0: and everything is as it was`);
+
+  await step(db, `${tag}1`, FILES.m029);
+  check((await capDefault(db)) === '40', `${tag}1: the column default is 40`);
+  const after = await rows(db, 'SELECT * FROM public.listings ORDER BY id');
+  const byName = Object.fromEntries(after.map((r) => [r.name, r]));
+  for (const [name, cap, want] of PROBES) check(byName[name].pref_rent_to_income_max_pct === want, `${tag}1: ${name} (${cap === undefined ? 'the old default' : cap}) holds ${want}`);
+  check((await one(db, 'SELECT count(*)::int FROM public.listings WHERE pref_rent_to_income_max_pct = 30')) === 0, `${tag}1: no listing holds 30`);
+  const stripCap = (list) => list.map(({ pref_rent_to_income_max_pct, ...r }) => r);
+  check(same(stripCap(after), stripCap(before)), `${tag}1: every other column of every listing is what it was`);
+  check(same(after.filter((r) => !thirty.some((x) => x.id === r.id)), before.filter((r) => !thirty.some((x) => x.id === r.id))), `${tag}1: a listing that did not hold 30 is not touched`);
+  const record = await rows(db, 'SELECT * FROM public.listing_details_028_changes ORDER BY id');
+  check(same(record.slice(0, record0.length), record0), `${tag}1: what db/028 recorded is still there, unchanged`);
+  const added = record.slice(record0.length).map(({ listing_id, listing_name, listing_address, field, old_value, new_value }) => ({ listing_id, listing_name, listing_address, field, old_value, new_value })).sort((a, b) => (a.listing_id < b.listing_id ? -1 : 1));
+  const expected = thirty.map((r) => ({ listing_id: r.id, listing_name: r.name, listing_address: r.address, field: 'pref_rent_to_income_max_pct', old_value: '30', new_value: '40' })).sort((a, b) => (a.listing_id < b.listing_id ? -1 : 1));
+  check(same(added, expected), `${tag}1: each of the ${thirty.length} changes is on the record with the listing, 30 and 40`);
+  const shape = await state028(db);
+  check(same({ ...shape, columns: shape.columns.filter((c) => !(c.table_name === 'listings' && c.column_name === 'pref_rent_to_income_max_pct')), listings: null, changes: null }, { ...start, columns: start.columns.filter((c) => !(c.table_name === 'listings' && c.column_name === 'pref_rent_to_income_max_pct')), listings: null, changes: null }), `${tag}1: no other column, constraint, index, policy, grant or bucket changed`);
+  const fresh = await rows(db, "INSERT INTO public.listings (profile_id, name, monthly_rent) VALUES ($1, '029 after', 2000) RETURNING pref_rent_to_income_max_pct", [ID.me]);
+  check(fresh[0].pref_rent_to_income_max_pct === 40, `${tag}1: a listing inserted without the value now holds 40`);
+
+  // Again, after a realtor chose 30 on purpose: nothing changes, and the chosen 30 stays.
+  await db.query("UPDATE public.listings SET pref_rent_to_income_max_pct = 30 WHERE name = '029 forty'");
+  const held = await state028(db);
+  await step(db, `${tag}2 (029 again)`, FILES.m029);
+  const again = await state028(db);
+  for (const k of Object.keys(held)) check(same(again[k], held[k]), `${tag}2: a second run leaves the ${k} exactly as they were`);
+  check((await capDefault(db)) === '40' && (await one(db, "SELECT pref_rent_to_income_max_pct FROM public.listings WHERE name = '029 forty'")) === 30, `${tag}2: the default is still 40 and a 30 chosen after the file is still 30`);
+  await db.query('DELETE FROM public.listings WHERE name = ANY($1)', [[...names, '029 after']]);
+}
+
 // ── the paths ───────────────────────────────────────────────────────────────────────
 async function pathA() {
   say('\nPATH A  fresh setup');
@@ -1547,6 +1605,7 @@ async function pathA() {
   await run026(db, 'A22');
   await run027(db, 'A23');
   await run028(db, 'A24');
+  await run029(db, 'A25');
   await db.close();
 }
 

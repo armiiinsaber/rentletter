@@ -112,3 +112,16 @@ test('the form: pets allowed and 40 on a new listing, the type and the note in t
   assert.deepEqual(F.listingEditPayload({ ...F.listingFormSeed(row), pets_note: '' }, F.listingStored(row)), { pets_note: null }, 'an emptied note is cleared');
   assert.deepEqual(F.listingEditPayload({ ...F.listingFormSeed(row), allows_pets: 'yes' }, F.listingStored(row)), { allows_pets: 'yes' }, 'pets allowed is sent and the write clears the note');
 });
+
+test('a new listing stores 40 when the realtor never opens Advanced settings', async () => {
+  const { fakeDb } = await import('./helpers/fakeStack.mjs');
+  // What the form sends for a new listing nobody touched the cap on: 40, from EMPTY_LISTING_FORM.
+  const sent = F.listingPayload({ ...F.EMPTY_LISTING_FORM, address: '1 A St', monthly_rent: '2000', bedrooms: '2', landlord_name: 'Pat', landlord_email: 'pat@example.com' });
+  assert.equal(sent.pref_rent_to_income_max_pct, 40, 'the form sends 40');
+  for (const [what, body] of [['the form\'s payload', sent], ['a body with no cap at all', { address: '2 B St', monthly_rent: 2000, bedrooms: '2' }], ['a body with an empty cap', { address: '3 C St', monthly_rent: 2000, bedrooms: '2', pref_rent_to_income_max_pct: '' }]]) {
+    const t = { listings: [], events: [], profiles: [] }; const admin = fakeDb(t);
+    const r = await W.createListing({ admin, userId: 'realtor-1', profile: { id: 'realtor-1', province: 'ON' } }, body);
+    assert.equal(r.status, 200, what);
+    assert.equal(t.listings[0].pref_rent_to_income_max_pct, 40, `${what}: the row is written with 40, whatever the column default is`);
+  }
+});

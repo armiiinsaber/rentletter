@@ -58,7 +58,7 @@ const EMPTY = {
   allows_pets: PETS_ALLOWED, allows_smoking: 'no', parking_included: 'no',
   landlord_name: '', landlord_email: '', landlord_phone: '',
   // AFFORDABILITY (lib/listingForm.js): the rent share cap defaults to 40 on a new listing (the
-  // database column default stays 30; a null cap reads as 40 everywhere). The minimum annual
+  // database column default is 40 once db/029 has run; a null cap reads as 40 everywhere). The minimum annual
   // income is a separate criterion, empty by default, stored only when the realtor types it.
   pref_rent_to_income_max_pct: DEFAULT_RENT_SHARE_CAP,
   pref_requires_landlord_reference: true, pref_requires_employer_verification: true,
