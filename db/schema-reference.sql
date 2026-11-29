@@ -73,15 +73,18 @@
 --   name                                text        not null  default 'New listing'
 --   address                             text
 --   monthly_rent                        integer
+--   property_type                       text                  check (see below)   (db/028-listing-details-photos.sql; lib/unitType.js)
 --   bedrooms                            text
---   allows_pets                         text                  default 'any'
+--   bathrooms                           text                                      (db/028)
+--   allows_pets                         text                  default 'any'  check (see below)
+--   pets_note                           text                  check (see below)   (db/028)
 --   allows_smoking                      text                  default 'no'
 --   parking_included                    text                  default 'no'
 --   landlord_name                       text
 --   landlord_email                      text
 --   landlord_phone                      text
 --   pref_min_annual_income              integer
---   pref_rent_to_income_max_pct         integer               default 30
+--   pref_rent_to_income_max_pct         integer               default 40  check (see below)   (the default was 30 until db/029-rent-to-income-default.sql)
 --   pref_min_years_at_job               numeric
 --   pref_employment_full_time           boolean               default true
 --   pref_employment_contract            boolean               default true
@@ -113,6 +116,46 @@
 --     lease_term_months, parking_spaces, deposit_last_month, deposit_key, deposit_security, deposit_pet   integer
 --     utilities_heat, utilities_hydro, utilities_water, furnished   boolean, null when not set
 --     locker                                 text
+--
+--   The constraints on public.listings, as pg_constraint lists them in production (2026 11 29) and
+--   as db/028 leaves them. The first three checks were made with the table, before the repository
+--   held any SQL, and the export above did not list check constraints: db/028 failed on the pets
+--   check in production while passing in scripts/verify-migrations.mjs, whose starting schema
+--   (scripts/verify-migrations.baseline.sql) now builds every one of them. When a constraint
+--   changes, update this list and that file in the same commit as the migration.
+--     listings_pkey                    PRIMARY KEY (id)
+--     listings_profile_id_fkey         FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE
+--     listings_rented_link_id_fkey     FOREIGN KEY (rented_link_id) REFERENCES listing_applicants(id) ON DELETE SET NULL   (db/listing-status.sql)
+--     listings_status_check            CHECK (status IN ('active', 'rented', 'closed'))                                     (db/listing-status.sql)
+--     listings_allows_smoking_check    CHECK (allows_smoking IN ('no', 'yes', 'outdoor'))
+--     listings_parking_included_check  CHECK (parking_included IN ('no', 'yes'))
+--     listings_allows_pets_check       before db/028: CHECK (allows_pets IN ('any', 'yes', 'no'))
+--                                      after db/028:  CHECK (allows_pets IS NULL OR allows_pets IN ('yes', 'restricted', 'any'))
+--     listings_property_type_check     CHECK (property_type IS NULL OR property_type IN ('condo_apartment', 'condo_townhouse',
+--                                      'detached_house', 'semi_detached_house', 'townhouse', 'apartment_in_house',
+--                                      'basement_apartment', 'loft', 'room'))                                              (db/028)
+--     listings_pets_note_check         CHECK (pets_note IS NULL OR char_length(pets_note) <= 140)                           (db/028)
+--     listings_rent_share_cap_check    CHECK (pref_rent_to_income_max_pct IS NULL OR pref_rent_to_income_max_pct BETWEEN 25 AND 50)   (db/028)
+--
+-- public.listing_photos (db/028-listing-details-photos.sql). RLS on, no policy, nothing granted to
+-- anon or authenticated: service role only (lib/listingPhotos.js).
+--   id            uuid        not null  default gen_random_uuid()  primary key
+--   listing_id    uuid        not null  references listings(id) on delete cascade
+--   profile_id    uuid        not null
+--   storage_path  text        not null  unique      a random path in the public bucket listing-photos (JPEG only, 5 MB)
+--   position      integer     not null              the order; the lowest is the cover
+--   width, height, bytes   integer
+--   created_at    timestamptz not null  default now()
+--   index listing_photos_listing_idx (listing_id, position)
+--
+-- public.listing_details_028_changes (db/028; db/029 writes to it too). What the two files changed
+-- on listings that existed before them. RLS on, no policy, nothing granted: service role only.
+--   id               bigint      generated always as identity  primary key
+--   listing_id       uuid        not null              no foreign key: a row outlives its listing
+--   listing_name, listing_address   text               as they were when the row was written
+--   field            text        not null              'allows_pets' or 'pref_rent_to_income_max_pct'
+--   old_value, new_value   text
+--   changed_at       timestamptz not null  default now()
 --
 -- public.listing_applicants
 --   id                    uuid        not null  default gen_random_uuid()  primary key

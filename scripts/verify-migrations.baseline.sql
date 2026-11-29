@@ -88,7 +88,16 @@ CREATE TABLE public.listings (
   invite_url                          text,
   share_token                         text,
   created_at                          timestamptz DEFAULT now(),
-  updated_at                          timestamptz DEFAULT now()
+  updated_at                          timestamptz DEFAULT now(),
+  -- The three checks production holds on these columns, as pg_constraint lists them there
+  -- (2026 11 29). No file in db/ makes them: they were made with the table, before the repository
+  -- held any SQL, and the export of 2026 09 04 that db/schema-reference.sql was written from did
+  -- not list check constraints. db/028 failed on the first of them in production while passing
+  -- here, which is why they are here now. listings_status_check and the rented_link_id foreign key
+  -- come from db/listing-status.sql, which the script runs after this file.
+  CONSTRAINT listings_allows_pets_check CHECK (allows_pets = ANY (ARRAY['any'::text, 'yes'::text, 'no'::text])),
+  CONSTRAINT listings_allows_smoking_check CHECK (allows_smoking = ANY (ARRAY['no'::text, 'yes'::text, 'outdoor'::text])),
+  CONSTRAINT listings_parking_included_check CHECK (parking_included = ANY (ARRAY['no'::text, 'yes'::text]))
 );
 
 -- public.applications, lines 126 to 137. The body columns the migrations never read are typed

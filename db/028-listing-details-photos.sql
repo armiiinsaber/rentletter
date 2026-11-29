@@ -8,6 +8,9 @@
 --   listings.allows_pets     now 'yes' (pets allowed) or 'restricted' (allowed with restrictions).
 --                            'any', the column default nobody chose, stays and reads as pets allowed.
 --                            'no' is mapped to 'restricted' with an empty note, and is refused after.
+--                            Production holds a check from before the repository, listings_allows_pets_check,
+--                            that allows only 'any', 'yes' and 'no'. It is dropped first, the rows are
+--                            mapped, and it is added back allowing 'any', 'yes', 'restricted' and null.
 --   listings.pref_rent_to_income_max_pct   25 to 50. A stored value under 25 becomes 25 and one over 50
 --                            becomes 50. Zero or less was always read as not set (40) and becomes null,
 --                            which reads the same. A value in range is not touched, on a step of 5 or not.
@@ -19,7 +22,8 @@
 --                            each can be checked by hand. The last statement of the file reads it out.
 -- Run once in the Supabase SQL editor, after db/027-office-updates-and-prospects.sql.
 -- IDEMPOTENT: columns are ADD COLUMN IF NOT EXISTS, nullable, with no default; tables and the index are
--- IF NOT EXISTS; each constraint is added only when no constraint of that name is on the table; the
+-- IF NOT EXISTS; each constraint is added only when no constraint of that name is on the table (the
+-- old pets check is dropped only while it is still the old one, so a second run leaves the new one); the
 -- bucket is ON CONFLICT DO NOTHING; and the two data changes select only rows that still hold an old
 -- value, so a second run finds none, changes no row and records nothing. Where public.listings is not
 -- there the file says so and does nothing.
@@ -44,6 +48,8 @@ ALTER TABLE public.listing_details_028_changes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.listing_details_028_changes FROM anon, authenticated;
 
 DO $$
+DECLARE
+  pets_check text;
 BEGIN
   IF to_regclass('public.listings') IS NULL THEN
     RAISE NOTICE 'db/028: public.listings is not there yet. Run the schema first, then this file again.';
@@ -59,6 +65,14 @@ BEGIN
   COMMENT ON COLUMN public.listings.pets_note IS 'The optional note when pets are allowed with restrictions. 140 characters at most.';
 
   -- 3. Pets: a listing that said no pets becomes allowed with restrictions, with an empty note.
+  --    The check that is on the table today refuses 'restricted', so it goes first; the one that
+  --    refuses 'no' is added in step 5, after no row holds 'no'. Dropped only while it is the old
+  --    one: a second run finds the new check, which names 'restricted', and leaves it.
+  SELECT pg_get_constraintdef(oid) INTO pets_check FROM pg_constraint
+  WHERE conname = 'listings_allows_pets_check' AND conrelid = 'public.listings'::regclass;
+  IF pets_check IS NOT NULL AND pets_check NOT LIKE '%restricted%' THEN
+    ALTER TABLE public.listings DROP CONSTRAINT listings_allows_pets_check;
+  END IF;
   WITH was AS (
     SELECT id, name, address, allows_pets FROM public.listings WHERE allows_pets = 'no' FOR UPDATE
   ), done AS (

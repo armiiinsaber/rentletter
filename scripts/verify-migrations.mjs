@@ -1410,7 +1410,22 @@ async function checkResync(db, label) {
 // 50 becomes the nearest allowed one, zero or less becomes null; every other listing keeps every
 // value. Then the file again: no row, column, constraint, index, policy or bucket is different.
 const NEW_028_COLUMNS = ['property_type', 'bathrooms', 'pets_note'];
-const NEW_028_CHECKS = ['listings_allows_pets_check', 'listings_pets_note_check', 'listings_property_type_check', 'listings_rent_share_cap_check'];
+const NEW_028_CHECKS = ['listings_pets_note_check', 'listings_property_type_check', 'listings_rent_share_cap_check'];
+// Every constraint on public.listings in production before db/028, as pg_constraint lists them there
+// (2026 11 29). The starting schema here must build exactly these, so a file that passes here meets
+// the constraints it will meet there. (This engine also lists each NOT NULL as a row; production's
+// does not, and they are compared as column nullability, not here.)
+const PRODUCTION_LISTINGS_CONSTRAINTS = [
+  ['listings_allows_pets_check', "CHECK ((allows_pets = ANY (ARRAY['any'::text, 'yes'::text, 'no'::text])))"],
+  ['listings_allows_smoking_check', "CHECK ((allows_smoking = ANY (ARRAY['no'::text, 'yes'::text, 'outdoor'::text])))"],
+  ['listings_parking_included_check', "CHECK ((parking_included = ANY (ARRAY['no'::text, 'yes'::text])))"],
+  ['listings_pkey', 'PRIMARY KEY (id)'],
+  ['listings_profile_id_fkey', 'FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE'],
+  ['listings_rented_link_id_fkey', 'FOREIGN KEY (rented_link_id) REFERENCES listing_applicants(id) ON DELETE SET NULL'],
+  ['listings_status_check', "CHECK ((status = ANY (ARRAY['active'::text, 'rented'::text, 'closed'::text])))"],
+];
+const PETS_CHECK_AFTER_028 = "CHECK (((allows_pets IS NULL) OR (allows_pets = ANY (ARRAY['yes'::text, 'restricted'::text, 'any'::text]))))";
+const named = (list) => list.filter((c) => !/^NOT NULL /.test(c.def));
 const publicColumns = (db) => rows(db, "SELECT table_name, column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position");
 const publicConstraints = (db) => rows(db, "SELECT c.conrelid::regclass::text AS tbl, c.conname, pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public' ORDER BY 1, 2");
 const publicIndexes = (db) => rows(db, "SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1, 2");
@@ -1437,6 +1452,9 @@ async function run028(db, tag) {
   const guard = await listingsGuard(db); const shape0 = await archiveCatalog(db); const columns0 = await publicColumns(db); const constraints0 = await publicConstraints(db);
   const buckets0 = await rows(db, 'SELECT * FROM storage.buckets ORDER BY id');
   check(!(await hasTable(db, 'listing_photos')) && !(await hasTable(db, 'listing_details_028_changes')), `${tag}0: neither table of the file is there before it`);
+  check(same(named(guard.constraints).map((c) => [c.conname, c.def]), PRODUCTION_LISTINGS_CONSTRAINTS), `${tag}0: listings holds exactly the seven constraints production holds, word for word`, JSON.stringify(named(guard.constraints)));
+  check(/listings_allows_pets_check/.test(await refused(db, "UPDATE public.listings SET allows_pets = 'restricted' WHERE name = '028 pets yes'")), `${tag}0: as in production, the old pets check refuses restricted before the file`);
+  check((await one(db, "SELECT count(*)::int FROM public.listings WHERE allows_pets = 'no'")) === 3, `${tag}0: and three listings hold no pets`);
 
   await step(db, `${tag}1`, FILES.m028);
   for (const c of NEW_028_COLUMNS) {
@@ -1446,8 +1464,11 @@ async function run028(db, tag) {
   check(same((await archiveCatalog(db)).filter((c) => !NEW_028_COLUMNS.includes(c.column_name)), shape0), `${tag}1: they are the only columns added to listings, and no other column changed`);
   check(same((await publicColumns(db)).filter((c) => !['listing_photos', 'listing_details_028_changes'].includes(c.table_name) && !(c.table_name === 'listings' && NEW_028_COLUMNS.includes(c.column_name))), columns0), `${tag}1: no column of any other table changed`);
   const g1 = await listingsGuard(db);
-  check(same(g1.constraints.map((c) => c.conname).filter((n) => !guard.constraints.some((c) => c.conname === n)), NEW_028_CHECKS) && same(g1.constraints.filter((c) => !NEW_028_CHECKS.includes(c.conname)), guard.constraints), `${tag}1: the four checks are added by name and every earlier constraint of listings is as it was`);
-  check(same((await publicConstraints(db)).filter((c) => !NEW_028_CHECKS.includes(c.conname) && !/listing_photos|listing_details_028_changes/.test(c.tbl)), constraints0), `${tag}1: no constraint of any other table changed`);
+  const PETS = 'listings_allows_pets_check';
+  check(same(g1.constraints.map((c) => c.conname).filter((n) => !guard.constraints.some((c) => c.conname === n)), NEW_028_CHECKS), `${tag}1: three checks are added by name`);
+  check(same(g1.constraints.filter((c) => !NEW_028_CHECKS.includes(c.conname) && c.conname !== PETS), guard.constraints.filter((c) => c.conname !== PETS)), `${tag}1: every earlier constraint of listings but the pets check is as it was, the smoking and parking checks included`);
+  check(g1.constraints.find((c) => c.conname === PETS).def === PETS_CHECK_AFTER_028 && (await constraintCount(db, PETS)) === 1, `${tag}1: the pets check is replaced by one that allows any, yes, restricted and null`, g1.constraints.find((c) => c.conname === PETS).def);
+  check(same((await publicConstraints(db)).filter((c) => !NEW_028_CHECKS.includes(c.conname) && c.conname !== PETS && !/listing_photos|listing_details_028_changes/.test(c.tbl)), constraints0.filter((c) => c.conname !== PETS)), `${tag}1: no constraint of any other table changed`);
   check(same({ ...g1, constraints: null }, { ...guard, constraints: null }), `${tag}1: the policies, row level security, indexes and triggers of listings are as they were`);
 
   // The data: only the old values moved, each to what the file says, and each is on the record.
@@ -1494,7 +1515,8 @@ async function run028(db, tag) {
   await step(db, `${tag}2 (028 again)`, FILES.m028);
   const again = await state028(db);
   for (const k of Object.keys(held)) check(same(again[k], held[k]), `${tag}2: a second run leaves the ${k} exactly as they were`);
-  for (const n of NEW_028_CHECKS) check((await constraintCount(db, n)) === 1, `${tag}2: ${n} exists once`);
+  for (const n of [...NEW_028_CHECKS, 'listings_allows_pets_check']) check((await constraintCount(db, n)) === 1, `${tag}2: ${n} exists once`);
+  check((await listingsGuard(db)).constraints.find((c) => c.conname === 'listings_allows_pets_check').def === PETS_CHECK_AFTER_028, `${tag}2: and the pets check is still the new one`);
 
   // Deleting a listing deletes its photo rows; then this check's own listings and rows are undone.
   await db.query('DELETE FROM public.listings WHERE id = $1', [id]);
