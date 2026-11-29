@@ -43,7 +43,7 @@ test('create inserts the row for the session\'s realtor, the invite path mints t
   assert.equal(shortCode.length, 7); assert.ok(isShortCode(shortCode)); assert.equal(shortUrl, `https://rentletter.ca/a/${shortCode}`);
   const rec = s.kv.values[`linvite:${token}`];
   assert.equal(rec.realtorName, 'Sarah Chen'); assert.equal(rec.realtorBrokerage, 'Demo Realty'); assert.equal(rec.province, 'ON');
-  assert.deepEqual(rec.unit, { address: BODY.address, monthlyRent: '2600', bedrooms: '2', allowsPets: 'any', allowsSmoking: 'no', parkingIncluded: 'no' });
+  assert.deepEqual(rec.unit, { address: BODY.address, monthlyRent: '2600', bedrooms: '2', bathrooms: '', allowsPets: null, allowsSmoking: 'no', parkingIncluded: 'no' });
   assert.equal(rec.submissionCount, 0); assert.equal(rec.shortCode, shortCode);
   assert.equal(s.kv.ttl(`linvite:${token}`), INVITE_TTL, 'the 90 day TTL'); assert.equal(INVITE_TTL, 90 * 24 * 3600);
   assert.equal(s.kv.values[`short:${shortCode}`], token); assert.equal(s.kv.ttl(`short:${shortCode}`), INVITE_TTL);

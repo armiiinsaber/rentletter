@@ -14,6 +14,7 @@
 // landlord, references, rent share). No occupants, no household, no reason for moving, no free text.
 // The previous landlord can also answer six closed questions by email (Ask by email, /ref/{token});
 // the answers show under the row and count as a confirmation, never as a number.
+import { clampCap } from '../../lib/listingForm';
 import React, { useState, useEffect } from 'react';
 import { C, R } from '../theme';
 import { Icon, StatusPills, StackedLines, LabelValue } from '../ui';
@@ -91,7 +92,7 @@ export default function ScreeningChecklist({ applicant, listing, profile, onChan
   // report's employer line is historical and never compared, lib/documentAuthority.js).
   const employerFact = !hasDocs ? 'none' : `${v.employerMatched ? 'matched' : 'not matched'}${v.employerSince ? ` · ${v.employerSince}` : ''}`;
   const alsoSeen = hasDocs && Array.isArray(v.employerAlsoSeen) ? v.employerAlsoSeen : [];
-  const maxPct = Number(listing?.pref_rent_to_income_max_pct) > 0 ? Number(listing.pref_rent_to_income_max_pct) : 40;
+  const maxPct = clampCap(listing?.pref_rent_to_income_max_pct); // 25 to 50; a null cap reads 40
   const refs = Array.isArray(app.references) ? app.references.filter((r) => r && (r.name || r.contact || r.phone || r.email)).length : 0;
   const said = (parts) => parts.map((p) => String(p || '').trim()).filter(Boolean).join(', ');
   // The previous landlord's contact: an email and a phone go on separate lines, so a number never

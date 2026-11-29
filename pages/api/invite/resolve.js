@@ -27,7 +27,7 @@ export function createHandler({ getAdmin = () => (isSupabaseConfigured() && proc
     // Sandbox first (lib/features.js isSandboxToken): the demo listing's link answers active, its closed twin answers rented, no KV, no client.
     if (isSandboxToken(token)) {
       const rented = String(token).endsWith('9');
-      return res.status(200).json(rented ? { rented: true, realtorName: 'Sarah Chen', listingName: '210 Carlaw Ave, Unit 4' } : { realtorName: 'Sarah Chen', realtorBrokerage: 'Demo Realty', listingName: '210 Carlaw Ave, Unit 4', unit: { address: '210 Carlaw Ave, Unit 4, Toronto', monthlyRent: '2600', bedrooms: '2', allowsPets: 'no', allowsSmoking: 'no', parkingIncluded: 'no' }, province: 'ON' });
+      return res.status(200).json(rented ? { rented: true, realtorName: 'Sarah Chen', listingName: '210 Carlaw Ave, Unit 4' } : { realtorName: 'Sarah Chen', realtorBrokerage: 'Demo Realty', listingName: '210 Carlaw Ave, Unit 4', unit: { address: '210 Carlaw Ave, Unit 4, Toronto', monthlyRent: '2600', bedrooms: '2', allowsPets: 'restricted', allowsSmoking: 'no', parkingIncluded: 'no' }, province: 'ON' });
     }
     if (!token || !/^[a-f0-9]{20}$/.test(String(token))) return res.status(400).json({ error: 'Invalid invite link.' });
     try {

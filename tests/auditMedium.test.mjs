@@ -69,7 +69,7 @@ test('9: the old co_applicant jsonb is a card label only; Fit and the report cel
   assert.equal(lines.blocks.find((b) => b.name === 'Joint Person').numbers[0][1], '$79,000');
   assert.equal(lines.blocks.find((b) => b.name === 'Solo Person').numbers[0][1], '$79,000');
   assert.equal(unitRulesApply({ pets: 'yes', smoking: 'yes' }), false, 'both allowed: no unit rules block');
-  assert.equal(unitRulesApply({ pets: 'no', smoking: 'no' }), true); assert.equal(ruleLine({ pets: 'no', smoking: 'outdoor' }), 'no pets · smoking outdoors only');
+  assert.equal(unitRulesApply({ pets: 'no', smoking: 'no' }), true); assert.equal(ruleLine({ pets: 'no', smoking: 'outdoor' }), 'pets with restrictions · smoking outdoors only'); assert.equal(ruleLine({ pets: 'restricted', smoking: 'yes' }), 'pets with restrictions'); assert.equal(unitRulesApply({ pets: null, smoking: 'yes' }), false, 'pets not chosen: no pets line');
   assert.equal(ruleLine({ pets: 'any', smoking: 'no' }), 'no smoking');
 });
 
@@ -151,7 +151,7 @@ test('17: a listing older than 90 days with no KV record resolves from the row a
   const handler = createHandler({ getAdmin: () => admin, record: async () => null });
   let r = res(); await handler({ method: 'GET', query: { token } }, r);
   assert.equal(r.code, 200);
-  assert.deepEqual(r.body, { realtorName: 'Sarah Chen', realtorBrokerage: 'Demo Realty', listingName: '210 Carlaw Ave, Unit 4', unit: { address: '210 Carlaw Ave, Unit 4, Toronto', monthlyRent: '2600', bedrooms: '2', allowsPets: 'no', allowsSmoking: 'no', parkingIncluded: 'no' }, province: 'ON', acceptsGuarantor: true });
+  assert.deepEqual(r.body, { realtorName: 'Sarah Chen', realtorBrokerage: 'Demo Realty', listingName: '210 Carlaw Ave, Unit 4', unit: { address: '210 Carlaw Ave, Unit 4, Toronto', monthlyRent: '2600', propertyType: null, bedrooms: '2', bathrooms: '', allowsPets: 'restricted', petsNote: null, allowsSmoking: 'no', parkingIncluded: 'no' }, province: 'ON', acceptsGuarantor: true });
   assert.equal(await inviteRent(admin, token, null), 2600, 'generate reads the rent from the row: estimated_rent is never null for a live listing');
   t.listings[0].status = 'rented';
   r = res(); await handler({ method: 'GET', query: { token } }, r);

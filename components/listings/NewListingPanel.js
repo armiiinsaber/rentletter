@@ -6,9 +6,11 @@
 // through the sidebar's New listing button, so it opens in place instead of going to the dashboard.
 // The requests are the ones the dashboard always made, in the same order and with the same bodies:
 // the province to /api/profile/update when the form asked for it, the listing to
-// /api/listings/create, then its apply link from /api/listings/invite. After the save the panel is
-// that link; Open goes to the new listing.
-import { useEffect, useState } from 'react';
+// /api/listings/create, then its apply link from /api/listings/invite. The photos picked on the form
+// (components/listings/PhotoGrid.js) upload once the listing exists; one that fails keeps the form
+// on its photos with Retry on that photo, and Continue goes on without it. After the save the panel
+// is the apply link; Open goes to the new listing.
+import { useEffect, useRef, useState } from 'react';
 import ListingSetupModal, { DRAFT_KEY, clearListingDraft } from './ListingSetupModal';
 import { useAdapter } from '../../lib/dashboardAdapter';
 import { needsProvince } from '../../lib/justInTime';
@@ -23,10 +25,12 @@ export default function NewListingPanel({ open, initial = null, profile, userId,
   const adapter = useAdapter();
   const [saving, setSaving] = useState(false);
   const [created, setCreated] = useState(null); // { id, url, label }: the listing just made
+  const [after, setAfter] = useState(null); // the listing is saved and a photo did not upload
+  const photosRef = useRef(null);
   const draftKey = `${DRAFT_KEY}:${userId || 'me'}`;
   const say = (text) => { if (onError) onError(text); };
   // Each opening starts on the form, never on the last apply link.
-  useEffect(() => { if (open) setCreated(null); }, [open]);
+  useEffect(() => { if (open) { setCreated(null); setAfter(null); } }, [open]);
 
   const createListing = async (input) => {
     setSaving(true);
@@ -53,17 +57,25 @@ export default function NewListingPanel({ open, initial = null, profile, userId,
       try { const ir = await adapter.fetch('/api/listings/invite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listingId: data.id }) }); const ij = await ir.json().catch(() => ({})); url = (ir.ok && (ij.shortUrl || ij.url)) || ''; } catch (e) { /* the listing page offers the link */ }
       clearListingDraft(draftKey);
       if (onCreated) onCreated(data);
+      const made = { id: data.id, url, label: displayLabel(data, 'Your listing') };
+      // The photos that waited for the listing: each uploads now, in the order of the grid.
+      const grid = photosRef.current;
+      if (grid && grid.waiting() > 0) {
+        const sent = await grid.uploadTo(data.id);
+        if (sent.failed > 0) { setSaving(false); setAfter(made); return; }
+      }
       setSaving(false);
-      setCreated({ id: data.id, url, label: displayLabel(data, 'Your listing') });
+      setCreated(made);
     } catch (e) {
       say('Could not create the listing. Please try again.');
       setSaving(false);
     }
   };
 
-  const close = () => { setCreated(null); onClose(); };
+  const close = () => { setCreated(null); setAfter(null); onClose(); };
   return (
     <ListingSetupModal open={open} mode="create" initial={initial} askProvince={needsProvince(profile)} realtorProvince={profile?.province || null} prefill={{ listing_brokerage_name: profile?.brokerage || null, listing_brokerage_address: profile?.brokerage_address || null, listing_brokerage_phone: profile?.phone || null }} onCancel={close} onSave={createListing} saving={saving}
+      photosRef={photosRef} afterCreate={after && !created ? { id: after.id, onContinue: () => { setCreated(after); setAfter(null); } } : null}
       draftKey={draftKey} realtor={{ name: profile?.full_name || '', brokerage: profile?.brokerage || '' }}
       done={created ? { url: created.url, label: created.label, onOpen: () => { const id = created.id; close(); go(adapter.paths.listing(id)); } } : null} />
   );

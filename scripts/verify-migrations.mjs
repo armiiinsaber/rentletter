@@ -12,7 +12,7 @@
 //
 //   Path A  fresh setup   baseline, 001, 002, 003, 004, 004 again, 001 again, then every combination
 //                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
-//                         and on to 027 (before and after db/crm.sql)
+//                         and on to 027 (before and after db/crm.sql) and 028
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
@@ -64,6 +64,7 @@ const FILES = {
   m026: 'db/026-about-me-translation.sql',
   crm: 'db/crm.sql',
   m027: 'db/027-office-updates-and-prospects.sql',
+  m028: 'db/028-listing-details-photos.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
 };
@@ -1401,6 +1402,106 @@ async function checkResync(db, label) {
   return changed.length;
 }
 
+// ── db/028-listing-details-photos.sql ────────────────────────────────────────────────────────
+// Three nullable columns on listings (property type, bathrooms, the pets note), four checks added by
+// name, the listing_photos table, the public listing-photos bucket and the record of what changed.
+// Listings that said no pets become allowed with restrictions; a rent to income value outside 25 to
+// 50 becomes the nearest allowed one, zero or less becomes null; every other listing keeps every
+// value. Then the file again: no row, column, constraint, index, policy or bucket is different.
+const NEW_028_COLUMNS = ['property_type', 'bathrooms', 'pets_note'];
+const NEW_028_CHECKS = ['listings_allows_pets_check', 'listings_pets_note_check', 'listings_property_type_check', 'listings_rent_share_cap_check'];
+const publicColumns = (db) => rows(db, "SELECT table_name, column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position");
+const publicConstraints = (db) => rows(db, "SELECT c.conrelid::regclass::text AS tbl, c.conname, pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_namespace n ON n.oid = c.connamespace WHERE n.nspname = 'public' ORDER BY 1, 2");
+const publicIndexes = (db) => rows(db, "SELECT tablename, indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1, 2");
+const publicPolicies = (db) => rows(db, "SELECT tablename, policyname, cmd, qual, with_check FROM pg_policies WHERE schemaname = 'public' ORDER BY 1, 2");
+const state028 = async (db) => ({
+  columns: await publicColumns(db), constraints: await publicConstraints(db), indexes: await publicIndexes(db), policies: await publicPolicies(db),
+  grants: await rows(db, "SELECT table_name, grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND grantee IN ('anon', 'authenticated') ORDER BY 1, 2, 3"),
+  security: await rows(db, "SELECT c.relname, c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1"),
+  buckets: await rows(db, 'SELECT * FROM storage.buckets ORDER BY id'),
+  listings: await rows(db, 'SELECT * FROM public.listings ORDER BY id'),
+  photos: await rows(db, 'SELECT * FROM public.listing_photos ORDER BY id'),
+  changes: await rows(db, 'SELECT * FROM public.listing_details_028_changes ORDER BY id'),
+});
+async function run028(db, tag) {
+  // Its own listings: every pets value there is, and rent to income values on, inside and outside the range.
+  const PROBES = [
+    // name, allows_pets, cap, the pets after, the cap after
+    ['028 no pets', 'no', 40, 'restricted', 40], ['028 pets yes', 'yes', 35, 'yes', 35], ['028 pets any', 'any', 33, 'any', 33], ['028 pets null', null, null, null, null],
+    ['028 cap zero', 'yes', 0, 'yes', null], ['028 cap ten', 'yes', 10, 'yes', 25], ['028 cap 24', 'no', 24, 'restricted', 25], ['028 cap 25', 'yes', 25, 'yes', 25],
+    ['028 cap 50', 'yes', 50, 'yes', 50], ['028 cap 51', 'yes', 51, 'yes', 50], ['028 cap 90', 'no', 90, 'restricted', 50],
+  ];
+  for (const [name, pets, cap] of PROBES) await db.query('INSERT INTO public.listings (profile_id, name, address, monthly_rent, allows_pets, pref_rent_to_income_max_pct) VALUES ($1, $2, $3, 2000, $4, $5)', [ID.me, name, `${name} St`, pets, cap]);
+  const before = await rows(db, 'SELECT * FROM public.listings ORDER BY id');
+  const guard = await listingsGuard(db); const shape0 = await archiveCatalog(db); const columns0 = await publicColumns(db); const constraints0 = await publicConstraints(db);
+  const buckets0 = await rows(db, 'SELECT * FROM storage.buckets ORDER BY id');
+  check(!(await hasTable(db, 'listing_photos')) && !(await hasTable(db, 'listing_details_028_changes')), `${tag}0: neither table of the file is there before it`);
+
+  await step(db, `${tag}1`, FILES.m028);
+  for (const c of NEW_028_COLUMNS) {
+    const col = (await rows(db, "SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'listings' AND column_name = $1", [c]))[0];
+    check(col && col.data_type === 'text' && col.is_nullable === 'YES' && col.column_default === null, `${tag}1: listings.${c} is nullable text with no default`, JSON.stringify(col));
+  }
+  check(same((await archiveCatalog(db)).filter((c) => !NEW_028_COLUMNS.includes(c.column_name)), shape0), `${tag}1: they are the only columns added to listings, and no other column changed`);
+  check(same((await publicColumns(db)).filter((c) => !['listing_photos', 'listing_details_028_changes'].includes(c.table_name) && !(c.table_name === 'listings' && NEW_028_COLUMNS.includes(c.column_name))), columns0), `${tag}1: no column of any other table changed`);
+  const g1 = await listingsGuard(db);
+  check(same(g1.constraints.map((c) => c.conname).filter((n) => !guard.constraints.some((c) => c.conname === n)), NEW_028_CHECKS) && same(g1.constraints.filter((c) => !NEW_028_CHECKS.includes(c.conname)), guard.constraints), `${tag}1: the four checks are added by name and every earlier constraint of listings is as it was`);
+  check(same((await publicConstraints(db)).filter((c) => !NEW_028_CHECKS.includes(c.conname) && !/listing_photos|listing_details_028_changes/.test(c.tbl)), constraints0), `${tag}1: no constraint of any other table changed`);
+  check(same({ ...g1, constraints: null }, { ...guard, constraints: null }), `${tag}1: the policies, row level security, indexes and triggers of listings are as they were`);
+
+  // The data: only the old values moved, each to what the file says, and each is on the record.
+  const after = await rows(db, 'SELECT * FROM public.listings ORDER BY id');
+  const byName = Object.fromEntries(after.map((r) => [r.name, r]));
+  for (const [name, pets, cap, petsAfter, capAfter] of PROBES) check(byName[name].allows_pets === petsAfter && byName[name].pref_rent_to_income_max_pct === capAfter && byName[name].pets_note === null, `${tag}1: ${name} (pets ${pets}, cap ${cap}) reads pets ${petsAfter}, cap ${capAfter}, with an empty note`, JSON.stringify([byName[name].allows_pets, byName[name].pref_rent_to_income_max_pct]));
+  const strip = (list) => list.map(({ allows_pets, pref_rent_to_income_max_pct, property_type, bathrooms, pets_note, ...r }) => r);
+  check(same(strip(after), strip(before)), `${tag}1: every other column of every listing is what it was`);
+  const probeNames = PROBES.map((p) => p[0]);
+  check(same(after.filter((r) => !probeNames.includes(r.name)).map((r) => [r.id, r.allows_pets, r.pref_rent_to_income_max_pct]), before.filter((r) => !probeNames.includes(r.name)).map((r) => [r.id, r.allows_pets, r.pref_rent_to_income_max_pct])), `${tag}1: a listing with no old value keeps its pets and its cap`);
+  check((await one(db, "SELECT count(*)::int FROM public.listings WHERE allows_pets = 'no' OR pref_rent_to_income_max_pct < 25 OR pref_rent_to_income_max_pct > 50")) === 0, `${tag}1: no listing says no pets and no cap is outside 25 to 50`);
+  const changes = await rows(db, 'SELECT listing_name, listing_address, field, old_value, new_value FROM public.listing_details_028_changes ORDER BY listing_name, field');
+  const expected = [];
+  for (const [name, pets, cap, , capAfter] of PROBES) {
+    if (pets === 'no') expected.push({ listing_name: name, listing_address: `${name} St`, field: 'allows_pets', old_value: 'no', new_value: 'restricted' });
+    if (cap !== null && (cap < 25 || cap > 50)) expected.push({ listing_name: name, listing_address: `${name} St`, field: 'pref_rent_to_income_max_pct', old_value: String(cap), new_value: capAfter === null ? 'not set, reads 40' : String(capAfter) });
+  }
+  expected.sort((a, b) => (a.listing_name + a.field < b.listing_name + b.field ? -1 : 1));
+  check(same(changes, expected), `${tag}1: the record holds each change with the listing, the old value and the new one (${expected.length} rows: 3 pets, 5 caps)`, JSON.stringify(changes));
+
+  // The rules refuse what the form can no longer send, and keep what it can.
+  const id = byName['028 pets yes'].id;
+  check(/listings_property_type_check/.test(await refused(db, "UPDATE public.listings SET property_type = 'castle' WHERE id = $1", [id])), `${tag}1: a property type off the list is refused`);
+  check(/listings_allows_pets_check/.test(await refused(db, "UPDATE public.listings SET allows_pets = 'no' WHERE id = $1", [id])), `${tag}1: no pets is refused`);
+  check(/listings_pets_note_check/.test(await refused(db, 'UPDATE public.listings SET pets_note = $2 WHERE id = $1', [id, 'x'.repeat(141)])), `${tag}1: a note of 141 characters is refused`);
+  for (const pct of [24, 51, 0, 100]) check(/listings_rent_share_cap_check/.test(await refused(db, 'UPDATE public.listings SET pref_rent_to_income_max_pct = $2 WHERE id = $1', [id, pct])), `${tag}1: a rent to income of ${pct} is refused`);
+  await db.query("UPDATE public.listings SET property_type = 'room', bathrooms = 'Shared', allows_pets = 'restricted', pets_note = $2, pref_rent_to_income_max_pct = 45 WHERE id = $1", [id, 'x'.repeat(140)]);
+  for (const pct of [25, 50, null]) { await db.query('UPDATE public.listings SET pref_rent_to_income_max_pct = $2 WHERE id = $1', [id, pct]); check((await one(db, 'SELECT pref_rent_to_income_max_pct FROM public.listings WHERE id = $1', [id])) === pct, `${tag}1: a rent to income of ${pct === null ? 'nothing' : pct} is kept`); }
+  check(same((await rows(db, 'SELECT property_type, bathrooms, allows_pets, char_length(pets_note) AS n FROM public.listings WHERE id = $1', [id]))[0], { property_type: 'room', bathrooms: 'Shared', allows_pets: 'restricted', n: 140 }), `${tag}1: a type on the list, a bathroom, restricted pets and a note of 140 characters are kept`);
+
+  // The photos table, the bucket, and who can reach them.
+  for (const t of ['listing_photos', 'listing_details_028_changes']) {
+    check((await one(db, `SELECT relrowsecurity FROM pg_class WHERE oid = 'public.${t}'::regclass`)) === true && (await one(db, "SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND tablename = $1", [t])) === 0, `${tag}1: ${t} has row level security on and no policy, so only the service role reaches it`);
+    for (const role of ['anon', 'authenticated']) for (const priv of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) check((await one(db, 'SELECT has_table_privilege($1, $2, $3)', [role, `public.${t}`, priv])) === false, `${tag}1: ${role} holds no ${priv} on ${t}`);
+  }
+  const bucket = (await rows(db, "SELECT * FROM storage.buckets WHERE id = 'listing-photos'"))[0];
+  check(bucket && bucket.public === true && Number(bucket.file_size_limit) === 5242880 && same(bucket.allowed_mime_types, ['image/jpeg']), `${tag}1: the listing-photos bucket is public to read, 5 MB a file, JPEG only`, JSON.stringify(bucket));
+  check(same((await rows(db, 'SELECT * FROM storage.buckets ORDER BY id')).filter((b) => b.id !== 'listing-photos'), buckets0), `${tag}1: every other bucket is as it was`);
+  await db.query("INSERT INTO public.listing_photos (listing_id, profile_id, storage_path, position) VALUES ($1, $2, 'r4nd0m/a.jpg', 0), ($1, $2, 'r4nd0m/b.jpg', 1)", [id, ID.me]);
+  check(/listing_photos_storage_path_key/.test(await refused(db, "INSERT INTO public.listing_photos (listing_id, profile_id, storage_path, position) VALUES ($1, $2, 'r4nd0m/a.jpg', 2)", [id, ID.me])), `${tag}1: a stored path is held once`);
+
+  // Again: nothing changes, the changed listings, the photos and the record included.
+  const held = await state028(db);
+  await step(db, `${tag}2 (028 again)`, FILES.m028);
+  const again = await state028(db);
+  for (const k of Object.keys(held)) check(same(again[k], held[k]), `${tag}2: a second run leaves the ${k} exactly as they were`);
+  for (const n of NEW_028_CHECKS) check((await constraintCount(db, n)) === 1, `${tag}2: ${n} exists once`);
+
+  // Deleting a listing deletes its photo rows; then this check's own listings and rows are undone.
+  await db.query('DELETE FROM public.listings WHERE id = $1', [id]);
+  check((await one(db, 'SELECT count(*)::int FROM public.listing_photos')) === 0, `${tag}2: deleting a listing deletes its photo rows`);
+  await db.query('DELETE FROM public.listings WHERE name = ANY($1)', [probeNames]);
+  check(same(strip(await rows(db, 'SELECT * FROM public.listings ORDER BY id')), strip(before.filter((r) => !probeNames.includes(r.name)))), `${tag}2: this check's own listings are gone and the rest are as they were`);
+}
+
 // ── the paths ───────────────────────────────────────────────────────────────────────
 async function pathA() {
   say('\nPATH A  fresh setup');
@@ -1445,6 +1546,7 @@ async function pathA() {
   await run025(db, 'A21');
   await run026(db, 'A22');
   await run027(db, 'A23');
+  await run028(db, 'A24');
   await db.close();
 }
 

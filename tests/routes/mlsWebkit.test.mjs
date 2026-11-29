@@ -311,6 +311,8 @@ async function walk(type, opts, tag) {
     await fillBoard(edit, page);
     // L2 has no landlord on file; the existing required fields still gate the save.
     if (!(await edit.getByPlaceholder('Pat Owner').inputValue())) { await edit.getByPlaceholder('Pat Owner').fill('Dana Owner'); await edit.getByPlaceholder('owner@email.com').fill('dana@example.com'); }
+    // L2 has no pets rule on file either; the form asks for one before it saves (db/028).
+    if (!(await edit.locator('[data-chips="lf-pets"] [aria-checked="true"]').count())) await edit.locator('[data-chips="lf-pets"] [data-chip="yes"]').click();
     await edit.getByRole('button', { name: 'Save changes' }).click();
     const warn = page.locator('[role=alertdialog]').getByRole('button', { name: 'Save changes' });
     if (await warn.count()) await warn.click();

@@ -35,7 +35,7 @@ test('it saves exactly what it saved: every field, the same shape', () => {
 test('every field a label above it, the right type, inputmode and autocomplete, one column', () => {
   const html = renderToStaticMarkup(React.createElement(F.default, { mode: 'edit', inline: true, initial: { address: '88 Bay Street', monthly_rent: 2400, bedrooms: '2' }, onSave: () => {}, onCancel: () => {} }));
   const input = (id) => (html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`)) || [''])[0];
-  for (const [id, type, mode, auto] of [['lf-address', 'text', 'text', 'street-address'], ['lf-unit', 'text', 'text', 'address-line2'], ['lf-rent', 'text', 'numeric', 'off'], ['lf-landlord-name', 'text', 'text', 'off'], ['lf-landlord-email', 'email', 'email', 'off'], ['lf-landlord-phone', 'tel', 'tel', 'off'], ['lf-cap', 'number', 'numeric', 'off']]) {
+  for (const [id, type, mode, auto] of [['lf-address', 'text', 'text', 'street-address'], ['lf-unit', 'text', 'text', 'address-line2'], ['lf-rent', 'text', 'numeric', 'off'], ['lf-landlord-name', 'text', 'text', 'off'], ['lf-landlord-email', 'email', 'email', 'off'], ['lf-landlord-phone', 'tel', 'tel', 'off']]) {
     const el = input(id); assert.ok(el, id);
     assert.match(el, new RegExp(`type="${type}"`), `${id} type`); assert.match(el, new RegExp(`inputMode="${mode}"`), `${id} inputmode`); assert.match(el, new RegExp(`autoComplete="${auto}"`), `${id} autocomplete`);
     // The field is its label: the words first, then the control, inside it (the whole field is the target).
@@ -45,6 +45,13 @@ test('every field a label above it, the right type, inputmode and autocomplete, 
   }
   assert.match(input('lf-rent'), /value="2,400"/, 'the rent formatted');
   assert.match(html, /role="radiogroup" aria-labelledby="lf-beds-label"/, 'bedrooms are chips');
+  // Advanced settings: the last thing on the form, closed, with one line that says what is set.
+  assert.match(html, /data-advanced-toggle=""[^>]*>|aria-controls="listing-advanced"/); assert.match(html, /aria-expanded="false" aria-controls="listing-advanced"/);
+  assert.match(html, /data-advanced-summary="">.*Rent to income up to 40%/);
+  assert.doesNotMatch(html, /id="lf-cap"|data-chips="lf-cap"/, 'the rent to income control is inside it, not on the open form');
+  assert.ok(html.indexOf('listing-advanced') > html.indexOf('listing-more-details'), 'after everything else');
+  assert.doesNotMatch(html + src, /No pets/, 'no pets is not a choice and is not shown');
+  assert.match(html, /data-chip="yes"[^>]*>Pets allowed</); assert.match(html, /data-chip="restricted"[^>]*>Allowed with restrictions</);
   assert.doesNotMatch(html, /<select[^>]*id="lf-beds/, 'never a dropdown for the bedrooms');
   assert.match(html, /aria-controls="listing-board-details"/); assert.match(html, /Board details \(optional\)/);
   assert.match(src, /\.lf-cols \{ display: grid; grid-template-columns: minmax\(0, 568px\) minmax\(0, 1fr\); \}/, 'the desktop form column about 520px with its padding');

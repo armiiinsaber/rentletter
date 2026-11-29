@@ -18,7 +18,9 @@ import TenantBar from '../../components/tenant/TenantBar';
 import { C, R } from '../../components/theme';
 import { isValidEmail } from '../../lib/validation';
 import { normalizeProvince, provinceName, humanRightsCodeName } from '../../lib/provinces';
-import { formatUnit } from '../../lib/unitType';
+import { formatUnit, formatBaths } from '../../lib/unitType';
+import { petsLabel } from '../../lib/unitRules';
+import ListingGallery from '../../components/apply/ListingGallery';
 import { EMPTY_FORM, serializePets, ageFromDob } from '../../lib/tenantProfile';
 import { estimateNetIncome, TAX_YEAR } from '../../lib/taxEstimate';
 import { Field, SelectField, ToggleField } from '../../components/apply/fields';
@@ -894,6 +896,8 @@ export default function ApplyPage({ invited = null, archived = false }) {
 
           {(status === 'ready' || status === 'submitting') && (
             <>
+              {/* The listing's photos, the cover first (components/apply/ListingGallery.js). With none, nothing is drawn. */}
+              {invite && Array.isArray(invite.photos) && invite.photos.length ? <ListingGallery photos={invite.photos} label={invite.listingName || invite.unit?.address || 'the listing'} /> : null}
               {/* Applying for banner from the resolved invite: the one ink surface on the page. */}
               {invite && (
                 <div className="mp-ink">
@@ -901,10 +905,11 @@ export default function ApplyPage({ invited = null, archived = false }) {
                   <div className="mp-h2" style={{ color: C.onInk, marginTop: 'var(--gap-line)' }}>{noWidow(invite.listingName || invite.unit?.address || 'Rental unit')}</div>
                   {invite.unit && (() => {
                     const addr = invite.unit.address && invite.unit.address !== (invite.listingName || '') ? invite.unit.address : null;
-                    const bits = [invite.unit.monthlyRent ? `$${Number(invite.unit.monthlyRent).toLocaleString('en-CA')} per month` : null, formatUnit(invite.unit.bedrooms) || null];
+                    const bits = [invite.unit.monthlyRent ? `$${Number(invite.unit.monthlyRent).toLocaleString('en-CA')} per month` : null, formatUnit(invite.unit.bedrooms) || null, formatBaths(invite.unit.bathrooms) || null, petsLabel(invite.unit.allowsPets) || null];
                     return <>
                       {addr ? <div className="mp-p" style={{ color: inkText, marginTop: 'var(--gap-line)' }}>{noWidow(addr)}</div> : null}
                       <StatusPills tone="ink" label="The unit" items={bits} style={{ marginTop: 'var(--s-3)' }} />
+                      {invite.unit.petsNote ? <div className="mp-p" data-pets-note="" style={{ color: inkText, marginTop: 'var(--gap-line)', overflowWrap: 'anywhere', textWrap: 'balance' }}>Pets: {invite.unit.petsNote}</div> : null}
                     </>;
                   })()}
                   {(invite.realtorName || invite.realtorBrokerage) && (

@@ -97,6 +97,25 @@ await stack.db.storage.from('applicant-documents').upload('realtor-2/J9/d9.pdf',
 const { mintRequest, kvSetJson } = await import('../../lib/docRequest.js');
 const { newOwnerToken } = await import('../../lib/applicationIds.js');
 globalThis.__rlFakeStackFor = stack;
+// TEST ONLY. The listing photos (db/028-listing-details-photos.sql): the fake bucket hands out a
+// link this server answers itself (GET /__fake/photo/<path>, below), so a browser in a walk can
+// draw what was stored. Nothing here exists in the real application.
+{
+  const realFrom = stack.db.storage.from;
+  stack.db.storage.from = (bucket) => { const b = realFrom(bucket); return bucket === 'listing-photos' ? { ...b, upload: (...args) => (globalThis.__rlFakePhotoFail ? Promise.resolve({ data: null, error: { message: 'the fake bucket refused the upload' } }) : b.upload(...args)), getPublicUrl: (path) => ({ data: { publicUrl: `/__fake/photo/${path}` } }) } : b; };
+}
+// A picture for a seeded photo: a PNG of one colour with a lighter band, w by h (a browser draws a
+// PNG whatever the path says). Seeded photos skip the upload route; a walk that proves the upload
+// sends its own file through the page.
+const { deflateSync, crc32 } = await import('node:zlib');
+const fakePicture = (w, h, [r, g, b]) => {
+  const row = Buffer.alloc(1 + w * 3); const rows = [];
+  for (let y = 0; y < h; y++) { const band = y > h * 0.62 ? 40 : 0; for (let x = 0; x < w; x++) { const k = 1 + x * 3; const tint = Math.round(30 * (x / w)); row[k] = Math.min(255, r + band + tint); row[k + 1] = Math.min(255, g + band + tint); row[k + 2] = Math.min(255, b + band + tint); } row[0] = 0; rows.push(Buffer.from(row)); }
+  const chunk = (kind, data) => { const body = Buffer.concat([Buffer.from(kind, 'ascii'), data]); const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const sum = Buffer.alloc(4); sum.writeUInt32BE(crc32(body) >>> 0); return Buffer.concat([len, body, sum]); };
+  const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
+};
+const FAKE_COLOURS = [[92, 110, 128], [150, 122, 96], [84, 120, 104], [128, 100, 120], [170, 150, 110], [70, 92, 120], [120, 130, 96], [142, 104, 92], [96, 96, 110], [160, 128, 128], [88, 124, 132], [134, 118, 84], [110, 96, 132], [150, 140, 120], [80, 104, 96]];
 // The founder office lists the auth users beside the profiles (lib/adminData.js listAuthUsers).
 stack.db.auth.admin = { listUsers: async () => ({ data: { users: t.profiles.map((p) => ({ id: p.id, email: p.email || null, created_at: p.created_at || null, last_sign_in_at: null, banned_until: null })) }, error: null }) };
 // The widest short code on the long listing's invite, the way pages/api/listings/invite.js writes
@@ -428,6 +447,34 @@ http.createServer(async (req, res) => {
   // listings=1 puts them back; name=0 blanks their name (onboarding) and name=1 puts it back;
   // archive=1|0, testlisting=1|0, many=<n>|0, longemail=1|0 and unsent=<id>|0 as said below. Answers the
   // profile's plan fields.
+  // TEST ONLY: a stored listing photo, as the fake bucket's public link points to it.
+  if (req.url.startsWith('/__fake/photo/')) {
+    const path = decodeURIComponent(req.url.slice('/__fake/photo/'.length).split('?')[0]);
+    const o = (stack.db.objects['listing-photos'] || {})[path];
+    if (!o) { res.statusCode = 404; res.end('no such photo'); return; }
+    res.setHeader('Content-Type', o.bytes[0] === 0x89 ? 'image/png' : 'image/jpeg'); res.setHeader('Cache-Control', 'no-store'); res.end(o.bytes); return;
+  }
+  // TEST ONLY: GET /__fake/photos                 every stored photo: its row and its bytes (base64)
+  //            GET /__fake/photos?listing=L1&n=8  n seeded photos on a listing, in order (n=0 clears)
+  //            GET /__fake/photos?fail=1|0        the next uploads are refused by the bucket, or not
+  if (req.url.startsWith('/__fake/photos')) {
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    if (!t.listing_photos) t.listing_photos = [];
+    const bucket = stack.db.objects['listing-photos'] = stack.db.objects['listing-photos'] || {};
+    if (q.get('fail')) globalThis.__rlFakePhotoFail = q.get('fail') === '1';
+    const listing = q.get('listing');
+    if (listing && q.get('n') != null) {
+      for (const r of t.listing_photos.filter((x) => x.listing_id === listing)) delete bucket[r.storage_path];
+      t.listing_photos = t.listing_photos.filter((x) => x.listing_id !== listing);
+      for (let i = 0; i < Number(q.get('n')); i++) {
+        const tall = i % 4 === 3; const w = tall ? 800 : 1200; const h = tall ? 1100 : 800; const path = `seed-${listing}-${i}-${Math.random().toString(16).slice(2)}.jpg`;
+        bucket[path] = { bytes: fakePicture(w, h, FAKE_COLOURS[i % FAKE_COLOURS.length]), contentType: 'image/jpeg' };
+        t.listing_photos.push({ id: `P-${listing}-${i}`, listing_id: listing, profile_id: (t.listings.find((l) => l.id === listing) || {}).profile_id || USER.id, storage_path: path, position: i, width: w, height: h, bytes: bucket[path].bytes.length, created_at: new Date(Date.now() + i).toISOString() });
+      }
+    }
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ photos: [...t.listing_photos].sort((a, b) => a.position - b.position).map((r) => ({ ...r, base64: bucket[r.storage_path] ? bucket[r.storage_path].bytes.toString('base64') : null })), objects: Object.keys(bucket).length })); return;
+  }
   if (req.url.startsWith('/__fake/state')) {
     const q = new URL(req.url, 'http://localhost').searchParams; const p = t.profiles[0]; const days = Number(q.get('days') || 3);
     const plan = q.get('plan');
@@ -446,6 +493,15 @@ http.createServer(async (req, res) => {
     // on Active); archive=0 takes the column away again (the app before the file).
     if (q.get('archive') === '1') for (const l of t.listings) { if (!('archived_at' in l)) l.archived_at = null; }
     if (q.get('archive') === '0') for (const l of t.listings) delete l.archived_at;
+    // details=1: db/028-listing-details-photos.sql has run, so every listing row carries the property
+    // type, the bathrooms and the pets note (null) and listing_photos exists; details=0 takes them
+    // away again (the app before the file). pets=<value>|null sets allows_pets on a listing (listing=).
+    if (q.get('details') === '1') { for (const l of t.listings) for (const c of ['property_type', 'bathrooms', 'pets_note']) if (!(c in l)) l[c] = null; if (!t.listing_photos) t.listing_photos = []; }
+    if (q.get('details') === '0') { for (const l of t.listings) for (const c of ['property_type', 'bathrooms', 'pets_note']) delete l[c]; delete t.listing_photos; }
+    if (q.get('pets') && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) l.allows_pets = q.get('pets') === 'null' ? null : q.get('pets'); }
+    // unit=reset: the listing as the fixture made it (no type, 2 bedrooms, no bathrooms or note, a cap of 40).
+    if (q.get('unit') === 'reset' && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) Object.assign(l, { bedrooms: '2', pref_rent_to_income_max_pct: 40 }, 'property_type' in l ? { property_type: null, bathrooms: null, pets_note: null } : {}); }
+    if (q.get('cap') && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) l.pref_rent_to_income_max_pct = Number(q.get('cap')); }
     // testlisting=1: a listing of the realtor's holding only +test applications, which can be deleted
     // (lib/listingArchiveRule.js); testlisting=0 takes it and its applications away.
     if (q.get('testlisting') === '1' && !t.listings.some((l) => l.id === 'L3')) {

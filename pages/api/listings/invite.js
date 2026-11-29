@@ -4,6 +4,7 @@
 // /apply flow already consumes (pages/api/invite/resolve.js and tag.js), those
 // routes are left untouched. Also persists invite_token/invite_url back onto the
 // Supabase listing row (RLS, realtor owns it).
+import { petsChoice } from '../../../lib/unitRules';
 import crypto from 'crypto';
 import { recordEvent } from '../../../lib/events';
 import { getSupabaseAdminClient } from '../../../lib/supabase/admin';
@@ -69,7 +70,8 @@ export default async function handler(req, res) {
       address: displayAddress(listing) || null,
       monthlyRent: listing.monthly_rent != null ? String(listing.monthly_rent) : '',
       bedrooms: listing.bedrooms || '',
-      allowsPets: listing.allows_pets || 'any',
+      bathrooms: listing.bathrooms || '',
+      allowsPets: petsChoice(listing.allows_pets) || null,
       allowsSmoking: listing.allows_smoking || 'no',
       parkingIncluded: listing.parking_included || 'no',
     },

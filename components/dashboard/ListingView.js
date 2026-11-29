@@ -30,7 +30,8 @@ import { needsBrandingHint, BRANDING_HINT, BRANDING_HINT_LINK } from '../../lib/
 import { AnimatedScore, useFlip, ReportDeparture, MotionStyles } from '../motion';
 import SwipeCard from '../motion/swipe';
 import { CURVE, DURATION, prefersReducedMotion, cardTap } from '../../lib/motion';
-import { formatUnit } from '../../lib/unitType';
+import { formatUnit, formatBaths, propertyTypeLabel } from '../../lib/unitType';
+import { petsChoice, petsLabel } from '../../lib/unitRules';
 import { editedAfterVerification } from '../../lib/profileEdits';
 import CompareTenants, { toNum, smokerLabel, employmentTypeFromTitle } from '../../components/dashboard/CompareTenants';
 import { SET_ASIDE_REASONS, reasonLabel } from '../../lib/setAsideReasons';
@@ -1265,6 +1266,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
               !listingOpen(l) ? [listingStanding(l).withdrawn ? 'Closed' : 'Rented', listingStanding(l).closedAt ? new Date(listingStanding(l).closedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : null].filter(Boolean).join(' ') : null,
               l.monthly_rent ? `$${Number(l.monthly_rent).toLocaleString('en-CA')} per month` : 'Rent not set',
               formatUnit(l.bedrooms) || null,
+              formatBaths(l.bathrooms) || null,
             ]} />
             {criteria.length ? (
               <StatusPills label="Criteria" items={criteria} style={{ marginTop: 'var(--s-2)' }} />
@@ -1524,8 +1526,11 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                   <div style={{ fontSize: 'var(--t-eyebrow)', color: C.inkMute, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 'var(--s-3)' }}>Unit & preferences</div>
                   <Row label="Address" value={displayAddress(l) || 'not set'} />
                   <Row label="Monthly rent" value={l.monthly_rent ? `$${Number(l.monthly_rent).toLocaleString()}` : 'not set'} />
+                  {l.property_type ? <Row label="Property type" value={propertyTypeLabel(l.property_type)} /> : null}
                   <Row label="Bedrooms" value={formatUnit(l.bedrooms) || 'not set'} />
-                  <Row label="Pets allowed" value={l.allows_pets === 'yes' ? 'Yes' : l.allows_pets === 'no' ? 'No' : 'not set'} />
+                  {l.bathrooms ? <Row label="Bathrooms" value={formatBaths(l.bathrooms)} /> : null}
+                  {/* Pets: allowed, or allowed with restrictions and the note. No line until one is chosen. */}
+                  {petsChoice(l.allows_pets) ? <Row label="Pets" value={petsChoice(l.allows_pets) === 'restricted' && l.pets_note ? `Allowed with restrictions: ${l.pets_note}` : petsLabel(l.allows_pets).replace(/^Pets a/, 'A')} /> : null}
                   <Row label="Smoking" value={l.allows_smoking === 'yes' ? 'Allowed' : l.allows_smoking === 'outdoor' ? 'Outdoor only' : 'Not allowed'} />
                   <Row label="Parking" value={l.parking_included === 'yes' ? 'Included' : 'Not included'} />
                   <Row label="Max rent to income" value={`${capOf(l)}%`} />
