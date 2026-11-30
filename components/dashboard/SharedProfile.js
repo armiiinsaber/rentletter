@@ -59,7 +59,7 @@ export default function SharedProfile({ linkId, shareId = null, initial = null, 
           <button type="button" data-shared-view="" onClick={view} disabled={!!busy} style={button}><Pending busy={busy === 'view'} label="Opening">View shared profile</Pending></button>
         </>
       )}
-      {!state.ended && read && <SharedProfileView state={hideOffer ? { ...state, prepayMonths: null } : state} onOpen={open} busy={busy} intro={<p style={line}>{noWidow(`Shared with you on ${dateLong(state.sharedAt)}. The tenant sees this view in their log.`)}</p>} />}
+      {!state.ended && read && <SharedProfileView state={state} onOpen={open} busy={busy} hideOffer={hideOffer} intro={<p style={line}>{noWidow(`Shared with you on ${dateLong(state.sharedAt)}. The tenant sees this view in their log.`)}</p>} />}
       {error && <p role="alert" style={{ ...line, color: C.danger, fontWeight: 600 }}>{noWidow(error)}</p>}
     </section>
   );

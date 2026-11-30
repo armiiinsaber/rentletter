@@ -43,7 +43,9 @@ export const readable = (key, v) => (
 // state: the read ({ facts, checks, documents, documentsUntil, photo, about, aboutEnglish,
 // prepayMonths, screening }). intro: the line above it. onOpen(id): opens one document; busy: the
 // key of the act in flight ('open:<id>').
-export default function SharedProfileView({ state, intro, onOpen = null, busy = '' }) {
+// hideOffer: the applicant chose None on the application this is drawn beside, so the profile's
+// own offer to prepay rent is left out.
+export default function SharedProfileView({ state, intro, onOpen = null, busy = '', hideOffer = false }) {
   const documents = state.documents || [];
   return (
     <>
@@ -76,7 +78,7 @@ export default function SharedProfileView({ state, intro, onOpen = null, busy = 
           <AboutText data-shared-about-original="" text={state.about} style={line} />
         </div>
       ) : null}
-      {prepayLine(state.prepayMonths) ? (
+      {!hideOffer && prepayLine(state.prepayMonths) ? (
         <div data-shared-prepay="" style={{ display: 'grid', gap: 2 }}>
           <div style={label}>{PREPAY_LABEL}</div>
           <div style={value}>{noWidow(prepayLine(state.prepayMonths))}</div>

@@ -220,7 +220,8 @@ test('the offer to pay rent upfront on an application: optional, the tenant\'s o
   // drawn without the profile's own offer (the test stack cannot open a shared profile made in a
   // walk, so the two lines that do it are read here).
   assert.match(src('components/dashboard/ListingView.js'), /<SharedProfile linkId=\{a\.linkId\} hideOffer=\{!!a\.application && !notShared\(a\.application, 'prepay_months'\) && a\.application\.prepay_months === 0\} \/>/);
-  assert.match(src('components/dashboard/SharedProfile.js'), /<SharedProfileView state=\{hideOffer \? \{ \.\.\.state, prepayMonths: null \} : state\}/);
+  assert.match(src('components/dashboard/SharedProfile.js'), /<SharedProfileView state=\{state\} onOpen=\{open\} busy=\{busy\} hideOffer=\{hideOffer\} /);
+  assert.match(src('components/dashboard/SharedProfileView.js'), /\{!hideOffer && prepayLine\(state\.prepayMonths\) \? \(/);
   // The row: the column goes only with an offer, so a database before db/030 is never sent it.
   assert.equal(kvAppToRow(app).prepay_months, 3);
   assert.equal('prepay_months' in kvAppToRow({ ...app, offer: { prepayMonths: null } }), false); assert.equal('prepay_months' in kvAppToRow({ applicationNumber: 'RL-1' }), false);
