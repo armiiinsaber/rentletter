@@ -12,6 +12,7 @@
 // /__fake/events?type=document_rejected answers the matching events. The credit walk
 // (tests/routes/creditWebkit.test.mjs) reads these. One held credit report (D9) sits on the other
 // realtor's applicant J9 from the start, so the open route's ownership check can be walked.
+// GET /__fake/held?link=J1 holds three PDFs and a PNG for that applicant (the document zoom walk, below).
 // FAKE_PROFILE=lapsed signs in a realtor whose trial ended two days ago (the BILLING_OFF walk,
 // tests/routes/billingOffWebkit.test.mjs); unset, the fixture's founding realtor.
 // GET /__fake/kpi?seed=1 gives the founder office something to count (the office walk,
@@ -205,6 +206,25 @@ http.createServer(async (req, res) => {
       j.doc_verifications = { ...dv, active: { ...dv.active, integrity: [{ type: 'pay_arithmetic', documentId: id, sentence: 'The net pay on the September 18 stub does not equal gross less deductions ($312 apart).', at: now.toISOString() }] } };
     }
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ documentId: id })); return;
+  }
+  // The document zoom walk (tests/routes/docZoomWebkit.test.mjs): GET /__fake/held?link=J1 holds four
+  // documents for that applicant, an employment letter (a PDF), a pay stub (a PNG), a bank letter in
+  // Persian and a reference letter in Chinese (PDFs whose fonts are not in the file), as stored
+  // objects so View opens each through the open route, and answers each one's storage path. The
+  // walk answers the signed links with the bytes it made (the fake bucket signs links to
+  // signed.example, which no browser reaches).
+  if (req.url.startsWith('/__fake/held')) {
+    const link = String(new URL(req.url, 'http://localhost').searchParams.get('link') || '');
+    const j = (t.listing_applicants || []).find((x) => x.id === link);
+    if (!j) { res.statusCode = 404; res.end('{}'); return; }
+    const held = [['letter', 'employment letter', 'application/pdf', 'pdf'], ['stub', 'pay stub', 'image/png', 'png'], ['fa', 'bank letter', 'application/pdf', 'pdf'], ['zh', 'reference letter', 'application/pdf', 'pdf']].map(([key, kind, mime, ext]) => ({ key, kind, mime, id: `DH-${key}-${link}`, path: `${USER.id}/${link}/DH-${key}-${link}.${ext}` }));
+    for (const h of held) {
+      if ((t.applicant_documents || []).some((d) => d.id === h.id)) continue;
+      await stack.db.storage.from('applicant-documents').upload(h.path, Buffer.from(`held ${h.kind} for the document zoom walk`), { contentType: h.mime });
+      const now = new Date();
+      t.applicant_documents.push({ id: h.id, listing_applicant_id: link, profile_id: USER.id, storage_path: h.path, kind: h.kind, mime: h.mime, bytes: 4096, uploaded_by: 'tenant', uploaded_at: now.toISOString(), expires_at: new Date(now.getTime() + 14 * 86400000).toISOString(), deleted_at: null, deleted_by: null, opened_count: 0, last_opened_at: null, content_hash: 'walk' });
+    }
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(Object.fromEntries(held.map((h) => [h.key, { id: h.id, path: h.path, kind: h.kind }])))); return;
   }
   // The form data walk (tests/routes/mlsWebkit.test.mjs): GET /__fake/seed-parties?link=J1 puts a
   // submitted co applicant and a submitted guarantor on that applicant's application, the rows the

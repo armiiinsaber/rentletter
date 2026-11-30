@@ -18,7 +18,7 @@
 //   · The dashboard's Pipeline: no line with nobody in it; a section with its title, the count and
 //     the listing card's quiet Open.
 //   · Links to other websites open in the browser's sheet: target _blank, rel noopener; no iframe
-//     but the document viewer's.
+//     anywhere, the document viewer's neither (it draws a held document itself).
 //   · No underlined text action on the dashboard or the listing page.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -276,11 +276,15 @@ test('links to other websites open in the browser\'s sheet; no outside site in a
     const s = code(p);
     for (const m of s.matchAll(/<a\b[^>]*href=(?:"https?:|\{`https?:)[^>]*>/g)) if (!/target="_blank"/.test(m[0]) || !/rel="[^"]*noopener/.test(m[0])) bad.push(`${p}: ${m[0].slice(0, 80)}`);
     for (const m of s.matchAll(/window\.open\(([^)]*)\)/g)) if (!/^''/.test(m[1].trim()) && (!/'_blank'/.test(m[1]) || !/noopener/.test(m[1]))) bad.push(`${p}: window.open(${m[1]})`);
-    if (/<iframe\b/.test(s) && p !== 'components/dashboard/DocumentViewer.js') bad.push(`${p}: an iframe`);
+    if (/<iframe\b/.test(s)) bad.push(`${p}: an iframe`);
   }
   assert.deepEqual(bad, []);
-  // The one frame: a document the tenant uploaded, from the app's own storage, never a website.
-  assert.match(src('components/dashboard/DocumentViewer.js'), /<iframe src=\{`\$\{d\.url\}#toolbar=0&navpanes=0`\}/);
+  // Not even a held document: the viewer draws it itself (components/dashboard/DocumentViewer.js),
+  // a PDF through pdf.js with its eval off, from one fetch of the signed link that sends no cookie.
+  const viewer = code('components/dashboard/DocumentViewer.js');
+  assert.match(viewer, /import\('pdfjs-dist\/legacy\/build\/pdf\.mjs'\)/);
+  assert.match(viewer, /fetch\(doc\.url, \{ credentials: 'omit'/);
+  assert.match(viewer, /getDocument\(\{ data: new Uint8Array\(bytes\), isEvalSupported: false/);
 });
 
 test('no underlined text action on the dashboard or the listing page: each is a button', () => {
