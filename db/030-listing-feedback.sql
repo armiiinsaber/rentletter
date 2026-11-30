@@ -14,8 +14,9 @@
 --                              parking_included itself is not touched: it exists, with its check for
 --                              'no' and 'yes', from before the repository.
 --   listings.square_feet       a whole number from 100 to 20000.
---   applications.prepay_months the months of rent the applicant offered to pay upfront, 1 to 12. Null:
---                              no offer. The applicant's own offer, never a requirement, never read by Fit.
+--   applications.prepay_months the months of rent the applicant offered to pay upfront, 1 to 12. 0:
+--                              the applicant chose None, an explicit no. Null: the question was not
+--                              answered. The applicant's own offer, never a requirement, never read by Fit.
 --   tenant_profiles.facts      gains firstName and lastName beside fullName, split at the last space of
 --                              the full name (one word goes to the first name). fullName is not changed.
 --                              No column is added to tenant_profiles.
@@ -103,7 +104,7 @@ BEGIN
   END IF;
 END $$;
 
--- 3. Applications: the months of rent the applicant offered to pay upfront.
+-- 3. Applications: the months of rent the applicant offered to pay upfront (0: None, null: not answered).
 DO $$
 BEGIN
   IF to_regclass('public.applications') IS NULL THEN
@@ -111,9 +112,9 @@ BEGIN
     RETURN;
   END IF;
   ALTER TABLE public.applications ADD COLUMN IF NOT EXISTS prepay_months smallint;
-  COMMENT ON COLUMN public.applications.prepay_months IS 'Months of rent the applicant offered to pay upfront, 1 to 12. Null: no offer. Their own offer, never required, never read by Fit.';
+  COMMENT ON COLUMN public.applications.prepay_months IS 'Months of rent the applicant offered to pay upfront, 1 to 12. 0: they chose None. Null: not answered. Their own offer, never required, never read by Fit.';
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'applications_prepay_months_range' AND conrelid = 'public.applications'::regclass) THEN
-    ALTER TABLE public.applications ADD CONSTRAINT applications_prepay_months_range CHECK (prepay_months IS NULL OR prepay_months BETWEEN 1 AND 12);
+    ALTER TABLE public.applications ADD CONSTRAINT applications_prepay_months_range CHECK (prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12);
   END IF;
 END $$;
 

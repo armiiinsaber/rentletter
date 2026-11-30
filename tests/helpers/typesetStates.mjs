@@ -849,9 +849,12 @@ export const STATES = [
     // Used and saved: About me is added, its mark fills (no motion under reduced motion) and the count moves on.
     const before = (await p.locator('[data-strength-bar] [data-strength-count] .tp-num').innerText()).trim();
     await p.locator('[data-about-accept]').click(); await p.locator('[data-about-save]').click();
-    await p.locator('[data-mark="about"][data-done="yes"]').waitFor({ timeout: 15000 });
-    const after = await p.evaluate(() => ({ count: document.querySelector('[data-strength-bar] [data-strength-count] .tp-num').textContent.trim(), fresh: !!document.querySelector('[data-mark="about"] .tp-mark.tp-fresh'), animation: getComputedStyle(document.querySelector('[data-mark="about"] .tp-mark')).animationName }));
-    if (Number(after.count) !== Number(before) + 1 || !after.fresh || after.animation !== 'none') throw new Error(`after About me was saved: ${JSON.stringify({ before, ...after })}`);
+    // The finished state itself, which stays: the mark done with its tick drawn and the count moved
+    // on. (The tp-fresh class that plays the fill is there for 0.9 seconds only, so it is not read.)
+    await p.locator('[data-mark="about"][data-done="yes"] .tp-mark[data-state="done"] svg').waitFor({ state: 'attached', timeout: 15000 });
+    await p.waitForFunction((want) => Number(document.querySelector('[data-strength-bar] [data-strength-count] .tp-num').textContent.trim()) === want, Number(before) + 1, { timeout: 15000 }).catch(() => {});
+    const after = await p.evaluate(() => ({ count: document.querySelector('[data-strength-bar] [data-strength-count] .tp-num').textContent.trim(), state: document.querySelector('[data-mark="about"] .tp-mark').dataset.state, animation: getComputedStyle(document.querySelector('[data-mark="about"] .tp-mark')).animationName }));
+    if (Number(after.count) !== Number(before) + 1 || after.state !== 'done' || after.animation !== 'none') throw new Error(`after About me was saved: ${JSON.stringify({ before, ...after })}`);
   } },
   // Each upload says who can open it and when it is deleted, right beside it, from the periods
   // lib/tenantVaultRules.js holds; then a pay stub added, read, and its slot filled.

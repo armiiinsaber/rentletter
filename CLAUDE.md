@@ -54,10 +54,13 @@ well as the application form.
     mark (`components/brand/DoorMark.js`, one requestAnimationFrame clock),
     the swipes (`components/motion/swipe.js`), the homepage hero tilt
     (`pages/index.js`), route transitions (`components/nav/RouteFrame.js`,
-    the View Transitions API) and pull to refresh in the installed app
+    the View Transitions API), pull to refresh in the installed app
     (`components/dashboard/PullRefresh.js`: the finger's travel moves the
     spinner's glass circle, its transform and opacity only, inside the
-    reduced motion query).
+    reduced motion query) and the listing form's photo grid
+    (`components/listings/PhotoGrid.js`: while a photo is dragged the others
+    slide to their new places and the dragged one is lifted, transform only,
+    and nothing slides under reduced motion).
 - `npm run build` must pass before any work is considered done.
 
 ## Do-not-touch list

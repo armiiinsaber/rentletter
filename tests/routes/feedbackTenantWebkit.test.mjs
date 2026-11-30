@@ -172,14 +172,15 @@ async function applyWalk(browser, tag) {
   // The offer to pay rent upfront: optional, the tenant's own, never required.
   const offer = page.locator('select[data-field="prepayMonths"]');
   assert.equal(flat(await page.locator(`label[for="${await offer.getAttribute('id')}"]`).textContent()), 'Months of rent you can pay upfront (optional)', `${tag}: the question, marked optional`);
-  assert.deepEqual(await offer.locator('option').allTextContents(), ['None', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '12 months'], `${tag}: None, 1 to 6, and 12`);
-  assert.equal(await offer.inputValue(), '', `${tag}: None until the tenant chooses`);
+  assert.deepEqual(await offer.locator('option').allTextContents(), ['Choose', 'None', '1 month', '2 months', '3 months', '4 months', '5 months', '6 months', '12 months'], `${tag}: unanswered, None, 1 to 6, and 12`);
+  assert.equal(await offer.inputValue(), '', `${tag}: unanswered until the tenant chooses`);
+  assert.equal(await offer.locator('option', { hasText: 'None' }).getAttribute('value'), '0', `${tag}: None is an answer of its own, 0`);
   const said = flat(await offer.evaluate((el) => el.parentElement.innerText));
   assert.ok(said.includes(OFFER_NOTE), `${tag}: the words under it say it is the tenant's choice and that a landlord can't require it`);
   assert.doesNotMatch(said, /\bmust\b|\brequired\b|\bneed to\b/i, `${tag}: nothing says it is required`);
   await offer.scrollIntoViewIfNeeded(); await shot(page, `${tag}-390-apply-offer`);
   assert.deepEqual(await orphans(page), [], `${tag}: no line of the new words ends on one word at 390`);
-  // Left at None, Continue goes on: it is not a required field.
+  // Left unanswered, Continue goes on: it is not a required field.
   await next(page); await stepIs(page, 'Household and pets');
   await page.getByRole('button', { name: 'Back', exact: true }).click(); await stepIs(page, 'Your move');
   await page.locator('select[data-field="prepayMonths"]').selectOption('3');
@@ -224,6 +225,7 @@ async function applyWalk(browser, tag) {
   const text = await post(rp, '/api/listings/report-text', { listingId: 'L1' });
   assert.equal(text.status, 200, text.text.slice(0, 200));
   assert.match(JSON.parse(text.text).text || text.text, /Priya Sharma[^\n]*\n(?:[^\n]*\n)*?\s+Offered by the tenant: open to prepaying 3 months of rent/, `${tag}: the pasted text carries the offer under the applicant`);
+  assert.ok((JSON.parse(text.text).text || text.text).split('\n').includes('The unit: $2,600 per month · 2 bed + den · Available now · 750 sq ft · Parking: 1 underground spot, included'), `${tag}: and the unit, as the report says it (${(JSON.parse(text.text).text || text.text).slice(0, 400)})`);
   // The landlord's page, in a tab of its own (the listing page keeps its own address in step).
   const lp = await rctx.newPage(); lp.on('pageerror', (e) => rerrors.push(e.message));
   await lp.goto(`/r/${sent.body.snapshot.token}`, { waitUntil: 'load', timeout: 120000 });
@@ -313,7 +315,8 @@ async function profileWalk(browser, tag) {
   }
 
   // An application made with the profile carries the name as First Last, and starts the question
-  // about paying upfront from the offer on the profile (3 months); the tenant makes it 6.
+  // about paying upfront from the offer on the profile (3 months); the tenant makes it 6, then
+  // chooses None: an explicit no, stored as 0, which the profile's offer never stands in for.
   const ctx = await signIn(390, 844, { phone: true }); const page = await ctx.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await applyReady(page);
@@ -328,10 +331,16 @@ async function profileWalk(browser, tag) {
   await next(page); await stepIs(page, 'Review');
   review = flat(await page.locator('[id^="step-"]').innerText());
   assert.ok(says(review, 'Your offer Open to prepaying 6 months of rent'));
+  await page.locator('[id^="step-"]').getByRole('button', { name: 'Edit' }).nth(4).click(); await stepIs(page, 'Your move');
+  assert.equal(await page.locator('select[data-field="prepayMonths"]').inputValue(), '6');
+  await page.locator('select[data-field="prepayMonths"]').selectOption({ label: 'None' });
+  await next(page); await stepIs(page, 'Review');
+  review = flat(await page.locator('[id^="step-"]').innerText());
+  assert.doesNotMatch(review, /Your offer Open|Open to prepaying/i, `${tag}: with None chosen the review shows no offer`);
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
   await page.getByRole('heading', { level: 1, name: /You are all set, Maya/ }).waitFor({ timeout: 60000 });
   const app = (await rows('applications')).filter((a) => a.email === emailOf).pop();
-  assert.deepEqual([app.full_name, app.prepay_months], ['Maya Okafor Lee', 6], `${tag}: the application holds First Last and its own answer, 6 months`);
+  assert.deepEqual([app.full_name, app.prepay_months], ['Maya Okafor Lee', 0], `${tag}: the application holds First Last and its own answer, None, stored as 0`);
   assert.equal('firstName' in app || 'first_name' in app, false, `${tag}: an application keeps the one full name`);
   assert.equal((await stored()).prepay_months, 3, `${tag}: the offer on the profile is not changed by an application`);
   assert.equal('prepayMonths' in (await stored()).facts && (await stored()).facts.prepayMonths !== '', false, `${tag}: and the answer is never kept in the profile's facts`);
@@ -339,13 +348,20 @@ async function profileWalk(browser, tag) {
   assert.deepEqual(errors, [], `${tag}: no page error`);
   await ctx.close();
 
-  // The realtor's listing and the landlord report: First Last, and the application's 6 months
-  // before the profile's 3.
+  // The realtor's listing and the landlord report: First Last, and no offer at all: the applicant
+  // chose None, so the 3 months on the profile show nowhere.
   const rctx = await context(browser, 1280, 900); const rp = await rctx.newPage();
   await rp.goto('/listing/L1', { waitUntil: 'load', timeout: 120000 });
   const head = rp.locator(`[aria-controls="applicant-${link.id}-body"]`);
   await head.waitFor({ timeout: 60000 });
   assert.ok(flat(await head.innerText()).includes('Maya Okafor Lee'), `${tag}: the realtor's listing reads First Last`);
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+  const body = rp.locator(`#applicant-${link.id}-body`);
+  const living = rp.locator(`[aria-controls="applicant-${link.id}-living"]`);
+  await living.waitFor({ timeout: 15000 });
+  if ((await living.getAttribute('aria-expanded')) !== 'true') await living.click();
+  await rp.locator(`#applicant-${link.id}-living`).waitFor({ timeout: 15000 });
+  assert.doesNotMatch(flat(await body.innerText()), /Offered by the tenant|Open to prepaying/i, `${tag}: the realtor's applicant view shows no offer after None`);
   const sent = await rp.evaluate(async () => { const r = await fetch('/api/listings/send-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listingId: 'L1' }) }); return { status: r.status, body: await r.json().catch(() => null) }; });
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   const lp = await rctx.newPage();
@@ -354,8 +370,11 @@ async function profileWalk(browser, tag) {
   await block.waitFor({ timeout: 60000 });
   const report = flat(await block.innerText());
   assert.ok(report.includes('Maya Okafor Lee'), `${tag}: the landlord report reads First Last`);
-  assert.ok(says(report, 'Offered by the tenant Open to prepaying 6 months of rent'), `${tag}: with the application's 6 months, before the profile's 3 (${report.slice(0, 300)})`);
-  assert.equal((report.match(/Open to prepaying/g) || []).length, 1, `${tag}: one line, never two`);
+  assert.doesNotMatch(report, /Offered by the tenant|Open to prepaying/i, `${tag}: None on the application: the landlord report never shows the profile's 3 months (${report.slice(0, 300)})`);
+  const pasted = await post(rp, '/api/listings/report-text', { listingId: 'L1' });
+  assert.equal(pasted.status, 200, pasted.text.slice(0, 200));
+  const maya = (JSON.parse(pasted.text).text || pasted.text).split(/\n(?=\d+\. )/).find((b) => b.includes('Maya Okafor Lee')) || '';
+  assert.ok(maya, `${tag}: the pasted text lists the applicant`); assert.doesNotMatch(maya.split('\n\n')[0], /prepay/i, `${tag}: and says nothing about prepaying under them`);
   const pdf = await rp.evaluate(async () => { const r = await fetch('/api/listings/report-pdf?listingId=L1'); return { status: r.status, type: r.headers.get('content-type'), bytes: (await r.arrayBuffer()).byteLength }; });
   assert.ok(pdf.status === 200 && /pdf/.test(pdf.type) && pdf.bytes > 2000, `${tag}: the PDF is made from the same report (${JSON.stringify(pdf)})`);
   await rctx.close();

@@ -59,7 +59,7 @@ export function rowOf(listing, applicants, card = null) {
     id: listing.id,
     label: displayLabel(listing, 'Untitled listing'),
     rent: listing.monthly_rent ? Number(listing.monthly_rent) : null,
-    beds: formatUnit(listing.bedrooms) || '',
+    beds: formatUnit(listing.bedrooms, listing.dens) || '',
     applicants: apps.length,
     verified: counts.verified,
     // The report's standing, a status word: sent on a date, not sent while there are applicants,

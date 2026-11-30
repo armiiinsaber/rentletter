@@ -201,7 +201,7 @@ test('the apply page is sent the newer facts only by a database that has them', 
 
 test('the offer to pay rent upfront on an application: optional, the tenant\'s own, never an input to Fit', () => {
   assert.equal(T.PREPAY_QUESTION, 'Months of rent you can pay upfront'); assert.deepEqual([...T.PREPAY_CHOICES], [1, 2, 3, 4, 5, 6, 12]);
-  for (const [raw, want] of [['3', 3], [12, 12], ['', null], [null, null], [undefined, null], ['0', null], [13, null], [2.5, null], ['many', null], [false, null]]) assert.equal(T.applicationPrepay(raw), want, String(raw));
+  for (const [raw, want] of [['3', 3], [12, 12], ['', null], [null, null], [undefined, null], ['0', 0], [0, 0], [-1, null], [13, null], [2.5, null], ['many', null], [false, null]]) assert.equal(T.applicationPrepay(raw), want, String(raw));
   // The words: an offer, never a requirement, never a deposit.
   assert.doesNotMatch(T.PREPAY_QUESTION, /must|required|deposit/i); assert.match(PREPAY_NOTE, /Entirely your choice\. A landlord can’t require it/);
   assert.equal(prepayLine(3), 'Open to prepaying 3 months of rent'); assert.equal(prepayLine(1), 'Open to prepaying 1 month of rent'); assert.equal(PREPAY_LABEL, 'Offered by the tenant');
@@ -212,10 +212,19 @@ test('the offer to pay rent upfront on an application: optional, the tenant\'s o
   assert.deepEqual(app.offer, { prepayMonths: 3 }); assert.equal(T.formFromApplication(app).prepayMonths, '3');
   assert.deepEqual(T.buildApplicationFromForm({}, { ...T.EMPTY_FORM, ...base }).offer, { prepayMonths: null }); assert.equal(T.formFromApplication({}).prepayMonths, '');
   assert.deepEqual(T.publicProfile(app).offer, { prepayMonths: 3 });
+  // None is an answer of its own: 0, an explicit no, kept apart from no answer (null).
+  const none = T.buildApplicationFromForm({ applicationNumber: 'RL-2026-TEST-B2B2' }, { ...T.EMPTY_FORM, ...base, prepayMonths: '0' });
+  assert.deepEqual(none.offer, { prepayMonths: 0 }); assert.equal(T.formFromApplication(none).prepayMonths, '0'); assert.equal(kvAppToRow(none).prepay_months, 0, 'None is stored as 0');
+  assert.equal(prepayLine(0), null, 'and 0 is never a line');
+  // The realtor's applicant card: beside an application that says None, the shared profile is
+  // drawn without the profile's own offer (the test stack cannot open a shared profile made in a
+  // walk, so the two lines that do it are read here).
+  assert.match(src('components/dashboard/ListingView.js'), /<SharedProfile linkId=\{a\.linkId\} hideOffer=\{!!a\.application && !notShared\(a\.application, 'prepay_months'\) && a\.application\.prepay_months === 0\} \/>/);
+  assert.match(src('components/dashboard/SharedProfile.js'), /<SharedProfileView state=\{hideOffer \? \{ \.\.\.state, prepayMonths: null \} : state\}/);
   // The row: the column goes only with an offer, so a database before db/030 is never sent it.
   assert.equal(kvAppToRow(app).prepay_months, 3);
   assert.equal('prepay_months' in kvAppToRow({ ...app, offer: { prepayMonths: null } }), false); assert.equal('prepay_months' in kvAppToRow({ applicationNumber: 'RL-1' }), false);
-  for (const bad of [0, 13, '2.5', 'x']) assert.equal('prepay_months' in kvAppToRow({ ...app, offer: { prepayMonths: bad } }), false, String(bad));
+  for (const bad of [-1, 13, '2.5', 'x', '']) assert.equal('prepay_months' in kvAppToRow({ ...app, offer: { prepayMonths: bad } }), false, String(bad));
   assert.ok(OPTIONAL_COLUMNS.includes('prepay_months')); assert.ok(UNSHARED_COLUMNS.includes('prepay_months'), 'a referred copy never carries it');
   // The submit route stores it by the same rule, and the profile never keeps it in its facts.
   assert.match(src('pages/api/generate.js'), /offer: \{ prepayMonths: applicationPrepay\(prepayMonths\) \},/);
@@ -240,12 +249,22 @@ test('the landlord report: the application\'s offer before the profile\'s, in th
     applicant('J2', 'Both Six', { prepay_months: 6 }, { tenantWords: { about: 'My own words.', prepayMonths: 3 } }),
     applicant('J3', 'Profile Two', {}, { tenantWords: { about: null, prepayMonths: 2 } }),
     applicant('J4', 'No Offer'),
+    applicant('J6', 'None Over Profile', { prepay_months: 0 }, { tenantWords: { about: null, prepayMonths: 3 } }),
+    applicant('J7', 'None With Words', { prepay_months: 0 }, { tenantWords: { about: 'A few words.', prepayMonths: 12 } }),
+    applicant('J8', 'None Alone', { prepay_months: 0 }),
+    applicant('J9', 'Unanswered', { prepay_months: null }, { tenantWords: { about: null, prepayMonths: 3 } }),
     applicant('J5', 'Referred Copy', { prepay_months: 4, referral_meta: { id: 'R1' }, profile_revision: 0 }),
   ] });
   const by = Object.fromEntries(snap.applicants.map((a) => [a.name, a.tenant]));
   assert.deepEqual(by['Applied Three'], { about: null, offer: 'Open to prepaying 3 months of rent', offerLabel: 'Offered by the tenant' }, 'the application\'s answer, with no profile shared');
   assert.equal(by['Both Six'].offer, 'Open to prepaying 6 months of rent', 'the application\'s answer comes before the profile\'s'); assert.equal(by['Both Six'].about, 'My own words.');
   assert.equal(by['Profile Two'].offer, 'Open to prepaying 2 months of rent', 'the profile\'s offer fills in when the application has none');
+  // The three answers: 0 (None) shows nothing and the profile never fills in; null falls back to
+  // the profile's offer; 1 to 12 shows the application's own.
+  assert.equal(by['None Over Profile'], null, 'None on the application: the profile\'s offer of 3 months never shows');
+  assert.deepEqual(by['None With Words'], { about: 'A few words.', offer: null, offerLabel: null }, 'None keeps the tenant\'s words and shows no offer');
+  assert.equal(by['None Alone'], null);
+  assert.equal(by['Unanswered'].offer, 'Open to prepaying 3 months of rent', 'no answer (null) falls back to the profile\'s offer');
   assert.equal(by['No Offer'], null); assert.equal(by['Referred Copy'], null, 'a referred copy does not carry the answer given to another realtor\'s listing');
   assert.doesNotMatch(JSON.stringify(snap), /Can prepay|deposit/i, 'always the tenant\'s offer in the tenant\'s terms, never a deposit');
   // The unit: the dens, and when it is available, its square footage and its parking.
@@ -260,7 +279,16 @@ test('the landlord report: the application\'s offer before the profile\'s, in th
   assert.equal(reportLines(older).header.unitLine, '$2,600 per month · 2 bed', 'a report frozen before this reads as it did');
   const pasted = reportText(snap);
   assert.match(pasted, /Applied Three[^\n]*\n(?:[^\n]*\n)*? {3}Offered by the tenant: open to prepaying 3 months of rent/);
-  assert.equal((pasted.match(/Offered by the tenant/g) || []).length, 3);
+  assert.equal((pasted.match(/Offered by the tenant/g) || []).length, 4, 'the three with an offer and the one with no answer and a profile offer; none of the three who chose None');
+  for (const name of ['None Over Profile', 'None With Words', 'None Alone']) assert.doesNotMatch(pasted.split(`${name},`)[1].split(/\n\d+\. /)[0], /prepay/i, `${name}: nothing about prepaying in the pasted text`);
+  for (const name of ['None Over Profile', 'None With Words', 'None Alone']) assert.equal((reportLines(snap).blocks.find((b) => b.name === name).tenant || []).some((line) => /prepay/i.test(line)), false, `${name}: nor in the PDF`);
+  // The pasted text says the unit as the page and the PDF do, then the description; a report from before has neither.
+  assert.equal(pasted.split('\n')[3], 'The unit: $2,600 per month · 2 bed + den · Available now · 750 sq ft · Parking: 1 underground spot, included');
+  assert.equal(pasted.split('\n')[4], '', 'no description, no line for one');
+  const described = reportText(buildSnapshot({ listing: { ...listing, description: '  Bright corner unit, steps to the streetcar.  ' }, profile, now, applicants: [] }));
+  assert.deepEqual(described.split('\n').slice(3, 6), ['The unit: $2,600 per month · 2 bed + den · Available now · 750 sq ft · Parking: 1 underground spot, included', 'Bright corner unit, steps to the streetcar.', '']);
+  assert.doesNotMatch(reportText(older), /The unit:/, 'a report frozen before db/030 reads as it did');
+  assert.doesNotMatch(pasted, /[\u2013\u2014]| - /, 'no dash as punctuation');
   assert.ok(reportLines(snap).blocks.find((b) => b.name === 'Both Six').tenant.some((line) => line === 'Offered by the tenant: open to prepaying 6 months of rent'));
 });
 

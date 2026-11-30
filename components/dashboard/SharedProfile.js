@@ -26,7 +26,9 @@ export { readable };
 // shareId: a share a tenant gave this realtor as listing agent (components/dashboard/SharedWithMe.js);
 // the same view, read through /api/profile-shares/shared-with-me, with the screening score the
 // application holds on that unit. initial: what the list already said of that share.
-export default function SharedProfile({ linkId, shareId = null, initial = null }) {
+// hideOffer: the applicant chose None on this application (applications.prepay_months 0), so the
+// profile's offer to prepay rent is not drawn beside it.
+export default function SharedProfile({ linkId, shareId = null, initial = null, hideOffer = false }) {
   const adapter = useAdapter();
   const [state, setState] = useState(shareId ? (initial || { shared: true, ended: null }) : null);   // null | { shared, ended, message } | the read
   const [busy, setBusy] = useState('');
@@ -57,7 +59,7 @@ export default function SharedProfile({ linkId, shareId = null, initial = null }
           <button type="button" data-shared-view="" onClick={view} disabled={!!busy} style={button}><Pending busy={busy === 'view'} label="Opening">View shared profile</Pending></button>
         </>
       )}
-      {!state.ended && read && <SharedProfileView state={state} onOpen={open} busy={busy} intro={<p style={line}>{noWidow(`Shared with you on ${dateLong(state.sharedAt)}. The tenant sees this view in their log.`)}</p>} />}
+      {!state.ended && read && <SharedProfileView state={hideOffer ? { ...state, prepayMonths: null } : state} onOpen={open} busy={busy} intro={<p style={line}>{noWidow(`Shared with you on ${dateLong(state.sharedAt)}. The tenant sees this view in their log.`)}</p>} />}
       {error && <p role="alert" style={{ ...line, color: C.danger, fontWeight: 600 }}>{noWidow(error)}</p>}
     </section>
   );

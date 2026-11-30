@@ -651,8 +651,8 @@ export default function ApplyPage({ invited = null, archived = false }) {
           {/* The tenant's own offer to pay rent upfront (lib/profilePersonal.js): optional, never
               required, never a deposit, never read by Fit. Asked only once db/030 has run. */}
           {invite?.asksPrepay ? (
-            <SelectField label={`${PREPAY_QUESTION} (optional)`} field="prepayMonths" value={String(form.prepayMonths || '')} onChange={(v) => update('prepayMonths', v)} hint={PREPAY_NOTE}
-              options={[{ value: '', label: 'None' }, ...[...new Set([...PREPAY_CHOICES, ...(Number(form.prepayMonths) ? [Number(form.prepayMonths)] : [])])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n === 1 ? '1 month' : `${n} months` }))]} />
+            <SelectField label={`${PREPAY_QUESTION} (optional)`} field="prepayMonths" value={String(form.prepayMonths ?? '')} onChange={(v) => update('prepayMonths', v)} hint={PREPAY_NOTE}
+              options={[{ value: '', label: 'Choose' }, { value: '0', label: 'None' }, ...[...new Set([...PREPAY_CHOICES, ...(Number(form.prepayMonths) ? [Number(form.prepayMonths)] : [])])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n === 1 ? '1 month' : `${n} months` }))]} />
           ) : null}
         </>
       );

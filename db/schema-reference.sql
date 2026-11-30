@@ -390,9 +390,9 @@
 --     checks listed under public.listings above. Read by lib/unitType.js, lib/unitRules.js and
 --     lib/listingForm.js; none of them is read by Fit.
 --   applications.prepay_months   smallint, nullable   CHECK applications_prepay_months_range: null,
---     or 1 to 12. The months of rent the applicant offered to pay upfront on that application
+--     or 0 to 12. The months of rent the applicant offered to pay upfront on that application
 --     (lib/tenantProfile.js applicationPrepay). Their own offer: never required, never read by Fit,
---     never copied to a referred application (lib/referredCopy.js UNSHARED_COLUMNS). Null: no offer.
+--     never copied to a referred application (lib/referredCopy.js UNSHARED_COLUMNS). 0: None. Null: not answered.
 --     The named checks on public.applications are, before and after: applications_prefill_source_check,
 --     applications_prefill_profile_pair and applications_prefill_record_whole (db/014).
 --   tenant_profiles: no column is added. facts gains firstName and lastName beside fullName, split

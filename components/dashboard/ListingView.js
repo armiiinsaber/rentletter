@@ -1185,7 +1185,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
 
           {/* The profile the tenant shared by applying with it (lib/profileShares.js): the whitelist and
               the facts read from documents, each view logged for the tenant. */}
-          <SharedProfile linkId={a.linkId} />
+          <SharedProfile linkId={a.linkId} hideOffer={!!a.application && !notShared(a.application, 'prepay_months') && a.application.prepay_months === 0} />
 
           {/* ACTIONS, after the facts. The drag is the fast path; these are the deliberate one. */}
           <div className="rl-ctrl-row" style={{ marginTop: 'var(--s-4)', paddingTop: 'var(--s-3)', borderTop: `1px solid ${C.rule}` }}>

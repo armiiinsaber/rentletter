@@ -182,7 +182,7 @@ export default async function handler(req, res) {
     currentRent,
     moveInDate,
     // The applicant's own offer to pay rent upfront (lib/tenantProfile.js applicationPrepay): 1 to
-    // 12 months, anything else is no offer. Never required, never read by Fit.
+    // 12 months, 0 for None, anything else is no answer. Never required, never read by Fit.
     prepayMonths,
     numberOfOccupants, smoker,
     hasCoApplicant, coApplicantName, coApplicantEmployer,

@@ -48,6 +48,8 @@ test('a table row: address, rent, beds, applicants, verified, report and last ac
   const r = H.rowOf(L2, [app('c', 'Lucia Fernandez', { listingId: 'L2', lastSentAt: ago(2) })]);
   assert.equal(r.label, '88 Harbour St, Unit 2104');
   assert.equal(r.rent, 3100); assert.equal(r.beds, 'Studio'); assert.equal(r.applicants, 1);
+  // The Beds column says the dens as the cards do.
+  assert.equal(H.rowOf({ ...L2, bedrooms: '2', dens: 1 }, []).beds, '2 bed + den'); assert.equal(H.rowOf({ ...L2, bedrooms: '2', dens: 3 }, []).beds, '2 bed + 3+ dens'); assert.equal(H.rowOf({ ...L2, bedrooms: '2', dens: 0 }, []).beds, '2 bed');
   assert.equal(r.report, 'sent'); assert.equal(r.sentAt, ago(2));
   assert.equal(r.lastAt, ago(2), 'the report going is the newest thing on it');
   const empty = H.rowOf(L1, []);

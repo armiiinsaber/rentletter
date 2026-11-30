@@ -1705,11 +1705,11 @@ async function run030(db, tag) {
   check((await set("available_now = true, description = $2, parking_details = $3, parking_included = 'yes'", ['x'.repeat(300), 'y'.repeat(80)])) == null, `${tag}1: available now, a description of 300 characters and parking details of 80 are kept`);
   await db.query('UPDATE public.listings SET available_now = NULL, description = NULL, parking_details = NULL WHERE id = $1', [id]);
 
-  // Applications: 1 to 12 months or nothing.
+  // Applications: 0 (None) to 12 months, or null for no answer.
   const app = (await rows(db, 'SELECT id FROM public.applications ORDER BY id LIMIT 1'))[0].id;
   check(same(await rows(db, 'SELECT * FROM public.applications ORDER BY id'), apps0.map((r) => ({ ...r, prepay_months: null }))), `${tag}1: every application keeps every value and has no offer`);
-  for (const bad of [0, 13, -1]) check(/applications_prepay_months_range/.test(await refused(db, 'UPDATE public.applications SET prepay_months = $2 WHERE id = $1', [app, bad]) || ''), `${tag}1: an offer of ${bad} months is refused`);
-  for (const ok of [1, 12, null]) { await db.query('UPDATE public.applications SET prepay_months = $2 WHERE id = $1', [app, ok]); check((await one(db, 'SELECT prepay_months FROM public.applications WHERE id = $1', [app])) === ok, `${tag}1: an offer of ${ok === null ? 'nothing' : `${ok} months`} is kept`); }
+  for (const bad of [13, -1]) check(/applications_prepay_months_range/.test(await refused(db, 'UPDATE public.applications SET prepay_months = $2 WHERE id = $1', [app, bad]) || ''), `${tag}1: an offer of ${bad} months is refused`);
+  for (const ok of [0, 1, 12, null]) { await db.query('UPDATE public.applications SET prepay_months = $2 WHERE id = $1', [app, ok]); check((await one(db, 'SELECT prepay_months FROM public.applications WHERE id = $1', [app])) === ok, `${tag}1: ${ok === null ? 'no answer' : ok === 0 ? 'None, stored as 0,' : `an offer of ${ok} months`} is kept`); }
 
   // The names: split at the last space, the full name untouched, every other fact and column as it was.
   const profiles1 = await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id');
