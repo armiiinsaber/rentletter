@@ -3,7 +3,8 @@
 // profile holds no facts lands here instead of on an empty page. One question a screen, in the
 // order of the page's sections (the name and the move, the household, the work and the income,
 // the phone, the landlord), a thin line for how far along, Back and Continue, and Skip for
-// anything optional (all but the name: no save goes through without one). Every answer is saved
+// anything optional (all but the name, asked as a first and a last name: no save goes through
+// without a first name). Every answer is saved
 // as the tenant goes, through the route the page always used (POST /api/tenant/profile
 // update-facts, the whole draft, as the edit forms send it), so leaving loses nothing: Leave
 // setup saves what is typed on the screen, then opens the full page. It ends on their card,
@@ -18,11 +19,13 @@ import { MOTION_QUERY, DURATION, CURVE } from '../../lib/motion';
 import { Pending } from '../brand/Loader';
 import { Field } from '../apply/fields';
 import { formatPhone, guessProvince } from './ProfileFacts';
+import { joinName } from '../../lib/tenantProfile';
+import { monthlyLine } from '../../lib/numberFormat';
 
 const has = (v) => v != null && String(v).trim() !== '';
 // The screens: what each asks, the fields it fills, and whether it can be skipped.
 export const RUN_STEPS = Object.freeze([
-  { key: 'name', q: 'What is your full name?', line: 'Write it the way it appears on your ID.', fields: ['fullName'], need: true },
+  { key: 'name', q: 'What is your name?', line: 'Write it the way it appears on your ID.', fields: ['firstName', 'lastName'], need: true },
   { key: 'move', q: 'When would you like to move in?', line: 'A date you can change at any time.', fields: ['moveInDate'] },
   { key: 'household', q: 'How many people will live in the home?', line: 'Count yourself too. It is used only to check a unit’s occupancy limit, and it is never scored.', fields: ['numberOfOccupants'] },
   { key: 'work', q: 'What do you do for work?', line: 'Add your job title and who you work for.', fields: ['jobTitle', 'employer'] },
@@ -56,7 +59,7 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
   };
   const go = async (to) => {
     if (busy) return;
-    if (step.need && !has(draft.fullName)) { setError('Add your name to continue.'); return; }
+    if (step.need && !has(draft.firstName)) { setError('Add your first name to continue.'); return; }
     if (to > at && dirty) {
       setBusy('save'); setError('');
       try { await keep(); } catch (e) { setError(e.message); setBusy(''); return; }
@@ -66,13 +69,15 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
   };
   const leave = async () => {
     if (busy) return;
-    if (dirty && has(draft.fullName)) {
+    if (dirty && has(draft.firstName)) {
       setBusy('leave');
       try { await keep(); } catch (e) { setError(e.message); setBusy(''); return; }
       setBusy('');
     }
     onLeave();
   };
+  // The name's two parts; the full name follows them, as the save rebuilds it (lib/tenantProfile.js withName).
+  const name = (patch) => { const n = { ...draft, ...patch }; set({ ...patch, fullName: joinName(n.firstName, n.lastName) }); };
   const province = guessProvince(draft);
   const gross = (v) => set({ annualIncome: v, ...(draft.netIncomeSource !== 'stated' ? { netIncome: v ? String(estimateNetIncome(v, province).net || '') : '' } : {}) });
   const landlord = (patch) => {
@@ -81,14 +86,17 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
   };
 
   const inputs = {
-    name: <Field label="Full name" field="fullName" value={draft.fullName || ''} onChange={(v) => set({ fullName: v })} type="text" autoComplete="name" enterKeyHint="next" />,
+    name: <>
+      <Field label="First name" field="firstName" value={draft.firstName || ''} onChange={(v) => name({ firstName: v })} type="text" autoComplete="given-name" enterKeyHint="next" />
+      <Field label="Last name" field="lastName" value={draft.lastName || ''} onChange={(v) => name({ lastName: v })} type="text" autoComplete="family-name" enterKeyHint="next" />
+    </>,
     move: <Field label="Move in date" field="moveInDate" value={draft.moveInDate || ''} onChange={(v) => set({ moveInDate: v })} type="date" autoComplete="off" />,
-    household: <Field label="People, you included" field="numberOfOccupants" value={draft.numberOfOccupants || ''} onChange={(v) => set({ numberOfOccupants: v })} type="number" inputMode="numeric" autoComplete="off" />,
+    household: <Field label="People, you included" field="numberOfOccupants" value={draft.numberOfOccupants || ''} onChange={(v) => set({ numberOfOccupants: v })} format="count" autoComplete="off" />,
     work: <>
       <Field label="Job title" field="jobTitle" value={draft.jobTitle || ''} onChange={(v) => set({ jobTitle: v })} autoComplete="organization-title" enterKeyHint="next" />
       <Field label="Employer" field="employer" value={draft.employer || ''} onChange={(v) => set({ employer: v, ...(draft.employmentType === 'self-employed' ? { businessName: v } : {}) })} autoComplete="organization" />
     </>,
-    income: <Field label="Annual income before tax (CAD)" field="annualIncome" value={draft.annualIncome || ''} onChange={gross} type="number" inputMode="numeric" autoComplete="off" placeholder="85,000" />,
+    income: <Field label="Annual income before tax (CAD)" field="annualIncome" value={draft.annualIncome || ''} onChange={gross} format="money" autoComplete="off" placeholder="$85,000" under={monthlyLine(draft.annualIncome)} />,
     phone: <Field label="Phone" field="phone" value={draft.phone || ''} onChange={(v) => set({ phone: formatPhone(v) })} type="tel" inputMode="tel" autoComplete="tel" />,
     landlord: <>
       <Field label="Landlord’s name" field="previousLandlordName" value={draft.previousLandlordName || ''} onChange={(v) => landlord({ previousLandlordName: v })} autoComplete="off" enterKeyHint="next" />

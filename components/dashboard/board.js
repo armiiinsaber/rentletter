@@ -40,7 +40,8 @@ import { isWithdrawn, isSetAside } from '../../lib/listingApplicantsVocabulary.j
 import { editedAfterReport, confirmationCounts } from '../../lib/editedAfter.js';
 import { listingOpen } from '../../lib/listingState.js';
 
-export const STAGES = Object.freeze(['Invited', 'Applied', 'Documents', 'Employer called', 'Report', 'Rented']);
+// The last stage reads Leased; the listing's stored status and state are still 'rented'.
+export const STAGES = Object.freeze(['Invited', 'Applied', 'Documents', 'Employer called', 'Report', 'Leased']);
 const DAY = 86400000;
 
 // ── one applicant ──────────────────────────────────────────────────────────────────────────────
@@ -101,7 +102,7 @@ export const waitWords = (days) => (days == null ? '' : days === 0 ? 'waiting si
 
 function nextOf(listing, applicants, mine) {
   const standing = listingStanding(listing || {});
-  if (!standing.open) return { kind: 'quiet', words: `${standing.rented ? 'Rented' : 'Closed'}${standing.closedAt ? ` ${shortDay(standing.closedAt)}` : ''}`, n: 0, since: null, item: null };
+  if (!standing.open) return { kind: 'quiet', words: `${standing.rented ? 'Leased' : 'Closed'}${standing.closedAt ? ` ${shortDay(standing.closedAt)}` : ''}`, n: 0, since: null, item: null };
   const byKind = (fn) => mine.filter(fn);
   const appliedOf = (i) => { const a = (applicants || []).find((x) => x && x.linkId === i.linkId); return appliedAt(a); };
   const ready = byKind((i) => i.kind === 'ready')[0];

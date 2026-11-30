@@ -89,7 +89,7 @@ test('1. the photo, the words and the prepay offer never reach Fit, a document c
   assert.deepEqual(w.t.tenant_profile_documents, [], 'a photo is not a document: nothing is read from it');
   // They live in their own columns and never in facts, which fill the next application.
   const stored = await S.getProfileById(w.p.id);
-  assert.deepEqual(stored.facts, { ...TYPED }, 'the facts are exactly what was typed');
+  assert.deepEqual(stored.facts, { ...TYPED, firstName: 'Maya', lastName: 'Okafor' }, 'the facts are exactly what was typed, with the name in its two parts beside it');
   assert.deepEqual(findKeys(S.clientProfile(stored), ['about', 'about_me', 'aboutMe', 'prepay', 'prepayMonths', 'prepay_months', 'photo', 'photo_path', 'strength']), []);
   assert.equal(JSON.stringify(w.t.applications).includes('ABOUT-MARKER'), false, 'no application carries the words');
   // Fit, for every applicant on the listing, is what it was without them: before and after the report read them.
@@ -98,9 +98,29 @@ test('1. the photo, the words and the prepay offer never reach Fit, a document c
   assert.equal(ctx.active.some((a) => a.tenantWords && a.tenantWords.about === ABOUT), true, 'the words were read for the report');
   assert.equal(ctx.active.some((a) => JSON.stringify(a.application).includes('ABOUT-MARKER')), false, 'and never placed in the application Fit reads');
   // No scoring, checking or document reading code names any of them.
-  for (const f of ['lib/fitScore.js', 'lib/deriveScorecard.js', 'lib/applicantAnalysis.js', 'lib/applicantSynthesis.js', 'lib/documentIntegrity.js', 'lib/documentAuthority.js', 'lib/tenantVaultRules.js', 'lib/creditShared.js', 'lib/prefillRecord.js', 'lib/tenantProfile.js', 'lib/applicationMap.js', 'lib/submitChain.js']) {
+  for (const f of ['lib/fitScore.js', 'lib/deriveScorecard.js', 'lib/applicantAnalysis.js', 'lib/applicantSynthesis.js', 'lib/documentIntegrity.js', 'lib/documentAuthority.js', 'lib/tenantVaultRules.js', 'lib/creditShared.js', 'lib/prefillRecord.js', 'lib/submitChain.js']) {
     assert.doesNotMatch(code(f), /about_me|aboutMe|tenantWords|prepay|photo_path|profilePhoto|photoDataUrl|profileStrength|ProfilePersonal/i, f);
   }
+  // The application's own record and its row (lib/tenantProfile.js, lib/applicationMap.js) never
+  // name the photo, the words, the strength or anything of the profile's personal part. Since
+  // db/030 an application carries one answer of its own, the months of rent the applicant offered
+  // to pay upfront on that application, so these two files name that answer and nothing else of
+  // the kind: every line of theirs that says prepay is that answer (prepayMonths, prepay_months,
+  // applicationPrepay, the question and its choices), and the profile's offer (the column of
+  // lib/profilePersonal.js, read through a share) is still never read by either.
+  for (const f of ['lib/tenantProfile.js', 'lib/applicationMap.js']) {
+    assert.doesNotMatch(code(f), /about_me|aboutMe|tenantWords|photo_path|profilePhoto|photoDataUrl|profileStrength|ProfilePersonal|profilePersonal|getPersonal|landlord_report_ok/i, f);
+    for (const line of code(f).split('\n').filter((l) => /prepay/i.test(l))) assert.match(line, /prepayMonths|prepay_months|applicationPrepay|PREPAY_QUESTION|PREPAY_CHOICES|const prepay\b|prepay != null/, `${f}: ${line.trim()}`);
+  }
+  // And that answer is no input to Fit, to a document check or to a model: Fit is byte identical
+  // with and without it, and the facts a document reading is given are named one by one.
+  const { computeFit } = await import('../../lib/fitScore.js');
+  const { screenableFacts } = await import('../../lib/applicantAnalysis.js');
+  const fitListing = { id: 'L1', monthly_rent: 2600, pref_rent_to_income_max_pct: 40, pref_requires_landlord_reference: true, pref_requires_employer_verification: true };
+  const fitApp = { full_name: 'Applicant', annual_income: 92000, employer: 'Employer', years_at_job: '3', prev_landlord_name: 'A. Owner', years_at_previous: 2 };
+  const fitAt = (application) => JSON.stringify(computeFit({ application, listing: fitListing, verification: null, confirmations: {}, now: Date.parse('2026-10-27T12:00:00Z') }));
+  for (const months of [1, 3, 12]) assert.equal(fitAt({ ...fitApp, prepay_months: months }), fitAt(fitApp), `Fit is the same with an offer of ${months} months`);
+  assert.deepEqual(findKeys(screenableFacts({ ...fitApp, prepay_months: 6 }, fitListing), ['prepay', 'prepayMonths', 'prepay_months', 'offer']), [], 'a document reading is never given the offer');
   // The only model call the feature makes is the wording suggestion, in the tenant's own route.
   const callers = [...walk('lib/'), ...walk('pages/'), ...walk('components/')].filter((f) => /SUGGEST_SYSTEM|suggestWording/.test(code(f)));
   assert.deepEqual(callers, ['pages/api/tenant/personal.js']);

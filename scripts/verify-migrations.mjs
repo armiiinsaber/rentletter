@@ -12,7 +12,7 @@
 //
 //   Path A  fresh setup   baseline, 001, 002, 003, 004, 004 again, 001 again, then every combination
 //                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
-//                         and on to 027 (before and after db/crm.sql), 028 and 029
+//                         and on to 027 (before and after db/crm.sql), 028, 029 and 030
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
@@ -66,6 +66,7 @@ const FILES = {
   m027: 'db/027-office-updates-and-prospects.sql',
   m028: 'db/028-listing-details-photos.sql',
   m029: 'db/029-rent-to-income-default.sql',
+  m030: 'db/030-listing-feedback.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
 };
@@ -1582,6 +1583,172 @@ async function run029(db, tag) {
   await db.query('DELETE FROM public.listings WHERE name = ANY($1)', [[...names, '029 after']]);
 }
 
+// ── db/030-listing-feedback.sql ──────────────────────────────────────────────────────────────
+// Five nullable columns on listings (dens, available now, the description, the parking details, the
+// square footage) with four checks added by name, one on applications (the months of rent offered
+// upfront) with its check, and the record of the tenant names it split. A bedroom value that
+// carried its den becomes the plain count with one den, each on the record of db/028; a tenant
+// profile's full name is split at its last space into firstName and lastName inside facts, each on
+// tenant_name_split_030. Every check production holds on listings before the file is still there,
+// word for word, the parking check included. Without the record table of db/028 the listings part
+// does nothing. Then the file again: no row, column, constraint, index, policy or grant is different.
+const NEW_030_COLUMNS = [['dens', 'smallint'], ['available_now', 'boolean'], ['description', 'text'], ['parking_details', 'text'], ['square_feet', 'integer']];
+const NEW_030_CHECKS = ['listings_dens_check', 'listings_description_check', 'listings_parking_details_check', 'listings_square_feet_check'];
+const PREPAY_CHECK = 'applications_prepay_months_range';
+const state030 = async (db) => ({
+  ...(await state028(db)),
+  applications: await rows(db, 'SELECT * FROM public.applications ORDER BY id'),
+  profiles: await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id'),
+  splits: await rows(db, 'SELECT * FROM public.tenant_name_split_030 ORDER BY id'),
+});
+async function run030(db, tag) {
+  // Its own listings: bedrooms that carry a den, with and without a type, and ones that do not.
+  const LISTINGS = [
+    // name, property type, bedrooms, the bedrooms after, the dens after
+    ['030 one den', 'condo_apartment', '1+den', '1', 1], ['030 two den', 'loft', '2+den', '2', 1], ['030 no type den', null, '3+den', '3', 1],
+    ['030 studio', 'condo_apartment', 'Studio', 'Studio', null], ['030 two', 'townhouse', '2', '2', null], ['030 three plus', 'condo_apartment', '3+', '3+', null],
+    ['030 free text', null, '2 bed + den', '2 bed + den', null], ['030 no beds', null, null, null, null],
+  ];
+  for (const [name, type, beds] of LISTINGS) await db.query("INSERT INTO public.listings (profile_id, name, address, monthly_rent, property_type, bedrooms, parking_included, possession_date, deposit_last_month) VALUES ($1, $2, $3, 2000, $4, $5, 'yes', '2027-01-15', 2000)", [ID.me, name, `${name} St`, type, beds]);
+  // Its own tenant profiles: names of three words, one word and stray spaces, one already split,
+  // one with only a last name, and facts with no name at all.
+  const P = (n) => `eeeeeeee-0000-4000-8000-0000000300${String(n).padStart(2, '0')}`;
+  const PROFILES = [
+    // id, facts before, the first name after, the last name after (null: not touched)
+    [P(1), { fullName: 'Maya Lee Okafor', employer: 'Shopify', annualIncome: '85000' }, 'Maya Lee', 'Okafor'],
+    [P(2), { fullName: 'Cher' }, 'Cher', ''],
+    [P(3), { fullName: '  Ana   Maria  Silva ', phone: '(416) 555-0142' }, 'Ana Maria', 'Silva'],
+    [P(4), { fullName: 'Jo Park', firstName: 'Jo', lastName: 'Park' }, null, null],
+    [P(5), { fullName: 'Sam Lee', firstName: '', lastName: 'Lee' }, null, null],
+    [P(6), { fullName: '', employer: 'Nobody' }, null, null],
+    [P(7), {}, null, null],
+    [P(8), null, null, null],
+  ];
+  for (const [id, facts] of PROFILES) await db.query('INSERT INTO public.tenant_profiles (id, email, email_key, facts) VALUES ($1, $2, $3, $4)', [id, `${id.slice(-4)}@mail.ca`, `k030${id.slice(-4)}`, facts === null ? null : JSON.stringify(facts)]);
+  await db.query("INSERT INTO public.tenant_profiles (id, email, email_key, facts) VALUES ($1, 'list@mail.ca', 'k030list', '[]'::jsonb)", [P(9)]);
+  const profileIds = [...PROFILES.map((p) => p[0]), P(9)];
+
+  const before = await rows(db, 'SELECT * FROM public.listings ORDER BY id');
+  const apps0 = await rows(db, 'SELECT * FROM public.applications ORDER BY id');
+  const profiles0 = await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id');
+  const record0 = await rows(db, 'SELECT * FROM public.listing_details_028_changes ORDER BY id');
+  const guard = await listingsGuard(db); const shape0 = await archiveCatalog(db); const columns0 = await publicColumns(db); const constraints0 = await publicConstraints(db);
+  const appShape0 = await applicationsCatalog(db);
+  const start = await state028(db);
+  check(!(await hasTable(db, 'tenant_name_split_030')), `${tag}0: the split record is not there before the file`);
+  for (const [c] of NEW_030_COLUMNS) check(!(await hasColumn(db, 'listings', c)), `${tag}0: listings.${c} is not there before the file`);
+  check(!(await hasColumn(db, 'applications', 'prepay_months')), `${tag}0: applications.prepay_months is not there before the file`);
+  check((await hasColumn(db, 'listings', 'parking_included')) && guard.constraints.some((c) => c.conname === 'listings_parking_included_check' && c.def === "CHECK ((parking_included = ANY (ARRAY['no'::text, 'yes'::text])))"), `${tag}0: parking_included is there with its check for no and yes, as in production`);
+  for (const n of [...NEW_030_CHECKS, PREPAY_CHECK]) check((await constraintCount(db, n)) === 0, `${tag}0: no constraint is named ${n} before the file`);
+
+  // Without the record table of db/028 the listings part does nothing; the rest of the file runs.
+  await db.query('ALTER TABLE public.listing_details_028_changes RENAME TO listing_details_028_changes_away');
+  await step(db, `${tag}0 (before 028)`, FILES.m030, read(FILES.m030).replace(/\n-- 5\. What this file changed[\s\S]*$/, '\n'));
+  check(same(await archiveCatalog(db), shape0) && same(await rows(db, 'SELECT * FROM public.listings ORDER BY id'), before), `${tag}0: before db/028 the file adds no column to listings and changes no listing`);
+  await db.query('ALTER TABLE public.listing_details_028_changes_away RENAME TO listing_details_028_changes');
+  // What that run did do is undone, so the full run below starts where production will.
+  await db.query('UPDATE public.tenant_profiles p SET facts = o.facts FROM (SELECT (j->>\'id\')::uuid AS id, j->\'facts\' AS facts FROM jsonb_array_elements($1::jsonb) j) o WHERE p.id = o.id', [JSON.stringify(profiles0.map((r) => ({ id: r.id, facts: r.facts })))]);
+  await db.query("UPDATE public.tenant_profiles SET facts = NULL WHERE id = $1", [P(8)]);
+  await db.query('DROP TABLE public.tenant_name_split_030');
+  await db.query('ALTER TABLE public.applications DROP CONSTRAINT applications_prepay_months_range, DROP COLUMN prepay_months');
+  check(same(await state028(db), start) && same(await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id'), profiles0) && same(await applicationsCatalog(db), appShape0), `${tag}0: and everything is as it was`);
+
+  await step(db, `${tag}1`, FILES.m030);
+  // The columns: these five on listings and one on applications, and no other column of any table.
+  for (const [c, type] of NEW_030_COLUMNS) {
+    const col = (await rows(db, "SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'listings' AND column_name = $1", [c]))[0];
+    check(col && col.data_type === type && col.is_nullable === 'YES' && col.column_default === null, `${tag}1: listings.${c} is nullable ${type} with no default`, JSON.stringify(col));
+  }
+  const prepayCol = (await rows(db, "SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'applications' AND column_name = 'prepay_months'"))[0];
+  check(prepayCol && prepayCol.data_type === 'smallint' && prepayCol.is_nullable === 'YES' && prepayCol.column_default === null, `${tag}1: applications.prepay_months is nullable smallint with no default`, JSON.stringify(prepayCol));
+  const newListingColumns = NEW_030_COLUMNS.map((c) => c[0]);
+  check(same((await archiveCatalog(db)).filter((c) => !newListingColumns.includes(c.column_name)), shape0), `${tag}1: they are the only columns added to listings, and no other column changed`);
+  check(same((await applicationsCatalog(db)).filter((c) => c.attname !== 'prepay_months'), appShape0), `${tag}1: prepay_months is the only column added to applications, and no other column changed`);
+  check(same((await publicColumns(db)).filter((c) => c.table_name !== 'tenant_name_split_030' && !(c.table_name === 'listings' && newListingColumns.includes(c.column_name)) && !(c.table_name === 'applications' && c.column_name === 'prepay_months')), columns0), `${tag}1: no column of any other table changed, tenant_profiles included`);
+  // The constraints: five added by name, every earlier one word for word.
+  const g1 = await listingsGuard(db);
+  check(same(g1.constraints.map((c) => c.conname).filter((n) => !guard.constraints.some((c) => c.conname === n)), NEW_030_CHECKS), `${tag}1: four checks are added to listings by name`);
+  check(same(g1.constraints.filter((c) => !NEW_030_CHECKS.includes(c.conname)), guard.constraints), `${tag}1: every earlier constraint of listings is as it was, word for word: status, smoking, parking, pets, property type, the pets note and the cap`);
+  check(same((await publicConstraints(db)).filter((c) => !NEW_030_CHECKS.includes(c.conname) && c.conname !== PREPAY_CHECK && !/tenant_name_split_030/.test(c.tbl)), constraints0), `${tag}1: no constraint of any other table changed but the one added to applications`);
+  check((await constraintCount(db, PREPAY_CHECK)) === 1, `${tag}1: ${PREPAY_CHECK} exists once`);
+  check(same({ ...g1, constraints: null }, { ...guard, constraints: null }), `${tag}1: the policies, row level security, indexes and triggers of listings are as they were`);
+
+  // The listings: a bedroom value with its den is the plain count and one den; nothing else moved.
+  const after = await rows(db, 'SELECT * FROM public.listings ORDER BY id');
+  const byName = Object.fromEntries(after.map((r) => [r.name, r]));
+  for (const [name, , beds, bedsAfter, densAfter] of LISTINGS) check(byName[name].bedrooms === bedsAfter && byName[name].dens === densAfter, `${tag}1: ${name} (bedrooms ${beds}) reads bedrooms ${bedsAfter}, dens ${densAfter === null ? 'not set' : densAfter}`, JSON.stringify([byName[name].bedrooms, byName[name].dens]));
+  const strip = (list) => list.map(({ bedrooms, dens, available_now, description, parking_details, square_feet, ...r }) => r);
+  check(same(strip(after), strip(before)), `${tag}1: every other column of every listing is what it was, the parking answer, the move in date and the deposit included`);
+  const names = LISTINGS.map((l) => l[0]);
+  check(same(after.filter((r) => !names.includes(r.name)).map((r) => [r.id, r.bedrooms, r.dens]), before.filter((r) => !names.includes(r.name)).map((r) => [r.id, r.bedrooms, null])), `${tag}1: a listing that carried no den keeps its bedrooms and has no dens`);
+  check((await one(db, "SELECT count(*)::int FROM public.listings WHERE bedrooms ~ '\\+den$'")) === 0, `${tag}1: no listing's bedrooms end in +den`);
+  check((await one(db, 'SELECT count(*)::int FROM public.listings WHERE available_now IS NOT NULL OR description IS NOT NULL OR parking_details IS NOT NULL OR square_feet IS NOT NULL')) === 0, `${tag}1: no listing has an availability, a description, parking details or a square footage it was not given`);
+  const record = await rows(db, 'SELECT * FROM public.listing_details_028_changes ORDER BY id');
+  check(same(record.slice(0, record0.length), record0), `${tag}1: what db/028 and db/029 recorded is still there, unchanged`);
+  const pick = ({ listing_name, listing_address, field, old_value, new_value }) => ({ listing_name, listing_address, field, old_value, new_value });
+  const order = (a, b) => (a.listing_name + a.field < b.listing_name + b.field ? -1 : 1);
+  const expected = [];
+  for (const [name, , beds, bedsAfter, densAfter] of LISTINGS) if (densAfter === 1) expected.push({ listing_name: name, listing_address: `${name} St`, field: 'bedrooms', old_value: beds, new_value: bedsAfter }, { listing_name: name, listing_address: `${name} St`, field: 'dens', old_value: 'not set', new_value: '1' });
+  check(same(record.slice(record0.length).map(pick).sort(order), expected.sort(order)), `${tag}1: each change is on the record of db/028 with the listing, the old value and the new one (6 rows: 3 bedrooms, 3 dens)`, JSON.stringify(record.slice(record0.length).map(pick)));
+
+  // The rules refuse what the form cannot send, and keep what it can.
+  const id = byName['030 two'].id;
+  const set = (sql, params) => refused(db, `UPDATE public.listings SET ${sql} WHERE id = $1`, [id, ...(params || [])]);
+  for (const bad of [-1, 4]) check(/listings_dens_check/.test(await set('dens = $2', [bad]) || ''), `${tag}1: ${bad} dens are refused`);
+  check(/listings_description_check/.test(await set('description = $2', ['x'.repeat(301)]) || ''), `${tag}1: a description of 301 characters is refused`);
+  check(/listings_parking_details_check/.test(await set('parking_details = $2', ['x'.repeat(81)]) || ''), `${tag}1: parking details of 81 characters are refused`);
+  for (const bad of [99, 20001, 0]) check(/listings_square_feet_check/.test(await set('square_feet = $2', [bad]) || ''), `${tag}1: ${bad} square feet are refused`);
+  check(/listings_parking_included_check/.test(await set("parking_included = 'maybe'") || ''), `${tag}1: the parking check from before the repository still refuses a word that is not no or yes`);
+  for (const [dens, sqft] of [[0, 100], [3, 20000], [null, null]]) {
+    check((await set('dens = $2, square_feet = $3', [dens, sqft])) == null && same((await rows(db, 'SELECT dens, square_feet FROM public.listings WHERE id = $1', [id]))[0], { dens, square_feet: sqft }), `${tag}1: ${dens === null ? 'no' : dens} dens and ${sqft === null ? 'no' : sqft} square feet are kept`);
+  }
+  check((await set("available_now = true, description = $2, parking_details = $3, parking_included = 'yes'", ['x'.repeat(300), 'y'.repeat(80)])) == null, `${tag}1: available now, a description of 300 characters and parking details of 80 are kept`);
+  await db.query('UPDATE public.listings SET available_now = NULL, description = NULL, parking_details = NULL WHERE id = $1', [id]);
+
+  // Applications: 1 to 12 months or nothing.
+  const app = (await rows(db, 'SELECT id FROM public.applications ORDER BY id LIMIT 1'))[0].id;
+  check(same(await rows(db, 'SELECT * FROM public.applications ORDER BY id'), apps0.map((r) => ({ ...r, prepay_months: null }))), `${tag}1: every application keeps every value and has no offer`);
+  for (const bad of [0, 13, -1]) check(/applications_prepay_months_range/.test(await refused(db, 'UPDATE public.applications SET prepay_months = $2 WHERE id = $1', [app, bad]) || ''), `${tag}1: an offer of ${bad} months is refused`);
+  for (const ok of [1, 12, null]) { await db.query('UPDATE public.applications SET prepay_months = $2 WHERE id = $1', [app, ok]); check((await one(db, 'SELECT prepay_months FROM public.applications WHERE id = $1', [app])) === ok, `${tag}1: an offer of ${ok === null ? 'nothing' : `${ok} months`} is kept`); }
+
+  // The names: split at the last space, the full name untouched, every other fact and column as it was.
+  const profiles1 = await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id');
+  // jsonb hands its keys back in its own order: an object is compared with its keys sorted.
+  const sorted = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]])) : o);
+  const factsOf = Object.fromEntries(profiles1.map((r) => [r.id, sorted(r.facts)]));
+  for (const [pid, facts, first, last] of PROFILES) {
+    if (first === null) { check(same(factsOf[pid], sorted(facts)), `${tag}1: ${facts && facts.fullName ? `"${facts.fullName}" with ${facts.firstName ? 'both parts' : 'a last name'} already` : 'a profile with no name'} is not touched`, JSON.stringify(factsOf[pid])); continue; }
+    check(same(factsOf[pid], sorted({ ...facts, firstName: first, lastName: last })), `${tag}1: "${facts.fullName}" is first name "${first}", last name "${last}", with the full name and every other fact as they were`, JSON.stringify(factsOf[pid]));
+  }
+  check(same(factsOf[P(9)], []), `${tag}1: facts that are not an object are not touched`);
+  const stripFacts = (list) => list.map(({ facts, ...r }) => r);
+  check(same(stripFacts(profiles1), stripFacts(profiles0)), `${tag}1: no other column of any tenant profile moved, updated_at and the revision included`);
+  check(same(profiles1.filter((r) => !profileIds.includes(r.id)).filter((r) => !(r.facts && typeof r.facts === 'object' && !Array.isArray(r.facts) && String(r.facts.fullName || '').trim())), profiles0.filter((r) => !profileIds.includes(r.id)).filter((r) => !(r.facts && typeof r.facts === 'object' && !Array.isArray(r.facts) && String(r.facts.fullName || '').trim()))), `${tag}1: a profile from before this check with no name is as it was`);
+  const splits = (await rows(db, 'SELECT tenant_profile_id, full_name, first_name, last_name FROM public.tenant_name_split_030 ORDER BY tenant_profile_id')).filter((r) => profileIds.includes(r.tenant_profile_id));
+  check(same(splits, PROFILES.filter((p) => p[2] !== null).map(([pid, facts, first, last]) => ({ tenant_profile_id: pid, full_name: facts.fullName, first_name: first, last_name: last }))), `${tag}1: the record holds each split with the profile, the full name as stored and the two parts (3 rows)`, JSON.stringify(splits));
+  check((await one(db, "SELECT count(*)::int FROM public.tenant_profiles WHERE jsonb_typeof(facts) = 'object' AND btrim(COALESCE(facts->>'fullName', '')) <> '' AND btrim(COALESCE(facts->>'firstName', '')) = '' AND btrim(COALESCE(facts->>'lastName', '')) = ''")) === 0, `${tag}1: no profile with a name is left without its parts`);
+  check((await one(db, "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.tenant_name_split_030'::regclass")) === true && (await one(db, "SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND tablename = 'tenant_name_split_030'")) === 0, `${tag}1: tenant_name_split_030 has row level security on and no policy, so only the service role reaches it`);
+  for (const role of ['anon', 'authenticated']) for (const priv of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) check((await one(db, 'SELECT has_table_privilege($1, $2, $3)', [role, 'public.tenant_name_split_030', priv])) === false, `${tag}1: ${role} holds no ${priv} on tenant_name_split_030`);
+
+  // Again, after a realtor set dens and a tenant saved a name of their own: nothing changes.
+  await db.query("UPDATE public.listings SET dens = 2, square_feet = 750, available_now = true WHERE name = '030 studio'");
+  await db.query("UPDATE public.tenant_profiles SET facts = facts || '{\"firstName\":\"Maya\",\"lastName\":\"Lee Okafor\"}'::jsonb WHERE id = $1", [P(1)]);
+  await db.query('UPDATE public.applications SET prepay_months = 3 WHERE id = $1', [app]);
+  const held = await state030(db);
+  await step(db, `${tag}2 (030 again)`, FILES.m030);
+  const again = await state030(db);
+  for (const k of Object.keys(held)) check(same(again[k], held[k]), `${tag}2: a second run leaves the ${k} exactly as they were`);
+  for (const n of [...NEW_030_CHECKS, PREPAY_CHECK]) check((await constraintCount(db, n)) === 1, `${tag}2: ${n} exists once`);
+  check(same((await rows(db, "SELECT dens, square_feet, available_now FROM public.listings WHERE name = '030 studio'"))[0], { dens: 2, square_feet: 750, available_now: true }), `${tag}2: dens, a square footage and an availability set after the file are still there`);
+  check(same((await rows(db, "SELECT facts->>'firstName' AS f, facts->>'lastName' AS l FROM public.tenant_profiles WHERE id = $1", [P(1)]))[0], { f: 'Maya', l: 'Lee Okafor' }), `${tag}2: a first and last name the tenant set after the file are not split again`);
+
+  // This check's own rows are undone.
+  await db.query('UPDATE public.applications SET prepay_months = NULL WHERE id = $1', [app]);
+  await db.query('DELETE FROM public.listings WHERE name = ANY($1)', [names]);
+  await db.query('DELETE FROM public.tenant_profiles WHERE id = ANY($1::uuid[])', [profileIds]);
+  check(same(strip(await rows(db, 'SELECT * FROM public.listings ORDER BY id')), strip(before.filter((r) => !names.includes(r.name)))), `${tag}2: this check's own listings are gone and the rest are as they were`);
+}
+
 // ── the paths ───────────────────────────────────────────────────────────────────────
 async function pathA() {
   say('\nPATH A  fresh setup');
@@ -1628,6 +1795,7 @@ async function pathA() {
   await run027(db, 'A23');
   await run028(db, 'A24');
   await run029(db, 'A25');
+  await run030(db, 'A26');
   await db.close();
 }
 

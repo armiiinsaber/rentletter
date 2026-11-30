@@ -52,7 +52,7 @@ test('the strip: done, current, skipped and not yet, each drawn and read apart',
   const html = renderToStaticMarkup(React.createElement(Strip, { stage: { done: [true, true, false, true, false, false], current: 4 } }));
   assert.deepEqual([...html.matchAll(/data-seg="(\w+)"/g)].map((m) => m[1]), ['done', 'done', 'skipped', 'done', 'current', 'todo']);
   assert.match(html, /<li class="lc-seg lc-skip" data-seg="skipped">/);
-  assert.equal(text(html), '|Invited|, done|Applied|, done|Documents|, skipped|Employer called|, done|Report|, current|Rented|, not yet|');
+  assert.equal(text(html), '|Invited|, done|Applied|, done|Documents|, skipped|Employer called|, done|Report|, current|Leased|, not yet|');
   // Drawn: grey at 3 to 1 for not yet, ink for done, red for the current one, an ink outline for skipped.
   const card = read('components/dashboard/ListingCard.js');
   assert.match(card, /\.lc-bar \{ display: block; align-self: stretch; height: 6px; border-radius: 999px; background: \$\{C\.ruleDark\}; \}/);

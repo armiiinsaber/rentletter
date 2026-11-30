@@ -209,7 +209,7 @@ export default function PartyPage() {
       <Field label="Job title" value={form.jobTitle} onChange={(v) => update('jobTitle', v)} placeholder="Registered Nurse" />
       <Field label={form.employmentType === 'self-employed' ? 'Business name' : 'Employer'} value={form.employer} onChange={(v) => update('employer', v)} placeholder={form.employmentType === 'self-employed' ? 'Smith Design' : 'Sunnybrook Health Sciences Centre'} />
       <Field label="Years at job" value={form.yearsAtJob} onChange={(v) => update('yearsAtJob', v)} placeholder="3" inputMode="decimal" />
-      <Field label="Annual income before tax (CAD)" value={form.annualIncome} onChange={(v) => update('annualIncome', v)} placeholder="75,000" type="number" inputMode="numeric" required error={errors.annualIncome} hint="Shown to the realtor beside the application. Not scored." />
+      <Field label="Annual income before tax (CAD)" value={form.annualIncome} onChange={(v) => update('annualIncome', v)} placeholder="$75,000" format="money" required error={errors.annualIncome} hint="Shown to the realtor beside the application. Not scored." />
       <SelectField label="This income is from" value={form.incomeKind} onChange={(v) => update('incomeKind', v)} options={Object.entries(INCOME_KIND_LABEL).map(([value, label]) => ({ value, label }))} />
     </>
   ) : (

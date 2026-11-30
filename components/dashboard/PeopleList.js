@@ -115,7 +115,7 @@ export default function PeopleList({ people, onChanged, className = '', style })
       </div>
       {note ? <div role="alert" style={{ fontSize: 'var(--t-body-2)', color: C.danger, marginBottom: 'var(--s-2)' }}>{note}</div> : null}
       {rows.length === 0 ? (
-        <p style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, lineHeight: 'var(--lh-body)', margin: 0, textWrap: 'balance' }}>Nobody yet. Applicants who lose out on a rented unit appear here once asked.</p>
+        <p style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, lineHeight: 'var(--lh-body)', margin: 0, textWrap: 'balance' }}>Nobody yet. Applicants who lose out on a leased unit appear here once asked.</p>
       ) : (single || listOpen) && (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
           {rows.map((p, i) => {

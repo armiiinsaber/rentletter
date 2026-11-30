@@ -10,6 +10,7 @@ import { loadInviteListing } from '../../lib/inviteResolve';
 import { isSandboxToken } from '../../lib/features';
 import { ageRuleFor, AGE_ROLE, submittedAge } from '../../lib/applyAge';
 import { inviteArchived, ARCHIVED_REFUSAL } from '../../lib/listingArchive';
+import { applicationPrepay } from '../../lib/tenantProfile';
 
 // The listing's province, for the age rule (lib/applyAge.js): the owning realtor's, from the
 // listings row by invite token, the KV invite record when there is no row. The sandbox listing is
@@ -180,6 +181,9 @@ export default async function handler(req, res) {
     previousAddress, yearsAtPrevious, previousLandlordName, previousLandlordContact,
     currentRent,
     moveInDate,
+    // The applicant's own offer to pay rent upfront (lib/tenantProfile.js applicationPrepay): 1 to
+    // 12 months, anything else is no offer. Never required, never read by Fit.
+    prepayMonths,
     numberOfOccupants, smoker,
     hasCoApplicant, coApplicantName, coApplicantEmployer,
     coApplicantJobTitle, coApplicantIncome,
@@ -299,6 +303,7 @@ export default async function handler(req, res) {
         moveInDate: moveDate,
         reasonForMoving: null, // removed from every form; the key stays, always null
       },
+      offer: { prepayMonths: applicationPrepay(prepayMonths) },
       household: {
         numberOfOccupants: numberOfOccupants || '1',
         smoker: smoker || 'no',

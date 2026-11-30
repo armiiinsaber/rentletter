@@ -119,7 +119,7 @@ async function deskWalk(browser, tag) {
     assert.deepEqual(await page.locator('[data-listing-card="L1"] [data-card-action]').evaluate((e) => [e.getAttribute('data-card-action'), e.textContent.trim()]), ['send', 'Send report']);
     assert.deepEqual(await page.locator('[data-listing-card="L2"] [data-card-action]').evaluate((e) => [e.getAttribute('data-card-action'), e.textContent.trim()]), ['ask', 'Ask for documents']);
     assert.deepEqual(await page.locator('[data-listing-card="L1"] [data-seg]').evaluateAll((els) => els.map((e) => e.getAttribute('data-seg'))), ['done', 'done', 'done', 'done', 'current', 'todo']);
-    assert.deepEqual(await page.locator('[data-listing-card="L1"] .lc-seg-t').evaluateAll((els) => els.map((e) => e.firstChild.textContent)), ['Invited', 'Applied', 'Documents', 'Employer called', 'Report', 'Rented'], `${tag}: the names under the strip`);
+    assert.deepEqual(await page.locator('[data-listing-card="L1"] .lc-seg-t').evaluateAll((els) => els.map((e) => e.firstChild.textContent)), ['Invited', 'Applied', 'Documents', 'Employer called', 'Report', 'Leased'], `${tag}: the names under the strip`);
     assert.match(await page.locator('[data-listing-card="L1"] [data-card-status]').innerText(), /^Ready to send,\s+waiting \d+ days?$/);
     // Needs you beside the cards, and the same Ready to send.
     const ny = await box(page, '[data-needs-you]'); const col = await box(page, '.hv-primary');

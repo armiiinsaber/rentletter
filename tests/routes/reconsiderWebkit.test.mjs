@@ -68,10 +68,10 @@ async function session(browserType, launch) {
 const sheet = (p) => p.locator('[role=alertdialog]');
 const header = (p, name) => p.locator('[role=button][aria-controls]').filter({ hasText: name }).first();
 const cardOf = (p, name) => p.locator('[id^="applicant-"]').filter({ has: p.locator('[role=button][aria-controls]').filter({ hasText: name }) }).first();
-async function details(p) { if (!(await p.getByRole('button', { name: /Mark as rented|Reopen/ }).count())) { await p.getByRole('button', { name: /^Details/ }).first().click(); await p.waitForTimeout(300); } }
+async function details(p) { if (!(await p.getByRole('button', { name: /Mark as leased|Reopen/ }).count())) { await p.getByRole('button', { name: /^Details/ }).first().click(); await p.waitForTimeout(300); } }
 async function rentTo(p, name) {
   await details(p);
-  await p.getByRole('button', { name: /Mark as rented/ }).first().click();
+  await p.getByRole('button', { name: /Mark as leased/ }).first().click();
   await sheet(p).waitFor({ timeout: 10000 });
   await sheet(p).getByText(name, { exact: true }).click();
   await sheet(p).getByRole('button', { name: 'Confirm', exact: true }).click();
@@ -83,7 +83,7 @@ async function rentedThenReopened(p, { whileRented } = {}) {
   await p.getByRole('button', { name: /Reopen/ }).first().waitFor({ timeout: 10000 });
   if (whileRented) await whileRented();
   await p.getByRole('button', { name: /Reopen/ }).first().click();
-  await p.getByRole('button', { name: /Mark as rented/ }).first().waitFor({ timeout: 10000 });
+  await p.getByRole('button', { name: /Mark as leased/ }).first().waitFor({ timeout: 10000 });
   await p.waitForTimeout(800);
 }
 const shot = async (p, tag, name, loc) => { const path = `/tmp/reconsider-${tag}-${name}.png`; if (loc) { await loc.scrollIntoViewIfNeeded(); await loc.screenshot({ path }); } else await p.screenshot({ path }); return path; };

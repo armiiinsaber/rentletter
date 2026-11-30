@@ -109,7 +109,9 @@ test('the province picks the deposits: Ontario last month and key, British Colum
   const v = B.normalizeBoardDetails({ mls_number: '  C1 ', possession_date: 'December 1', lease_term_months: '12', utilities_heat: 'yes', utilities_hydro: false, furnished: 'no', parking_spaces: '-1', locker: '' }, { province: 'ON', monthlyRent: 2600 }).values;
   assert.deepEqual(v, { mls_number: 'C1', possession_date: null, lease_term_months: 12, utilities_heat: true, utilities_hydro: false, furnished: false, parking_spaces: null, locker: null });
   assert.equal(B.normalizeBoardDetails({ furnished: '' }, {}).values.furnished, null);
-  assert.deepEqual(B.boardRows(LISTING, 'ON').map(([k]) => k), ['MLS number', 'Listing brokerage', 'Cooperating brokerage', 'Commission', 'Possession', 'Lease term', 'Heat', 'Hydro', 'Water', 'Parking spaces', 'Locker', 'Furnished', 'Last month’s rent deposit', 'Key deposit']);
+  // The listing page's Details fold no longer lists a deposit, in either province; Form data above still does.
+  assert.deepEqual(B.boardRows(LISTING, 'ON').map(([k]) => k), ['MLS number', 'Listing brokerage', 'Cooperating brokerage', 'Commission', 'Possession', 'Lease term', 'Heat', 'Hydro', 'Water', 'Parking spaces', 'Locker', 'Furnished']);
+  assert.equal(B.boardRows({ ...LISTING, deposit_security: 1300, deposit_pet: 1300 }, 'BC').some(([k]) => /deposit/i.test(k)), false, 'no deposit row in British Columbia either');
   assert.deepEqual(B.boardRows({}, 'ON'), [['Heat', 'Not entered'], ['Hydro', 'Not entered'], ['Water', 'Not entered']], 'an untouched listing: the three utilities alone, each Not entered');
   assert.equal(B.longDate('2026-12-01'), 'December 1, 2026'); assert.equal(B.longDate(null), null);
 });
@@ -141,7 +143,10 @@ test('the event type, the migration, the document and the sheet', () => {
   // the realtor's own province.
   const sheet = src('components/listings/ListingSetupModal.js');
   assert.match(sheet, /Board details \(optional\)/); assert.match(sheet, /aria-controls="listing-board-details"/);
-  for (const c of B.BOARD_FIELDS) assert.ok(sheet.includes(c), `the sheet holds ${c}`);
+  // Every board field but the deposits: the form no longer asks for a deposit or sends one.
+  for (const c of B.BOARD_FIELDS.filter((k) => !/^deposit_/.test(k))) assert.ok(sheet.includes(c), `the sheet holds ${c}`);
+  for (const c of B.BOARD_FIELDS.filter((k) => /^deposit_/.test(k))) assert.equal(sheet.includes(c), false, `the sheet no longer names ${c}`);
+  assert.equal(B.BOARD_FIELDS.filter((k) => /^deposit_/.test(k)).length, 4, 'the four deposit columns are still board fields the route accepts');
   assert.match(sheet, /const req = \{\n    address:/, 'the required set is unchanged');
   const route = src('pages/api/listings/form-data.js');
   assert.match(route, /withRealtor\(/); assert.match(route, /ownedListing\(admin, listingId, user\.id\)/); assert.match(route, /String\(own\.profile_id\) !== String\(user\.id\)/);

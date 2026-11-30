@@ -96,7 +96,7 @@ const stage = (l, apps) => B.stageOf(l, apps);
 const at = (s) => (s.current == null ? (s.rented ? 'rented' : 'closed') : B.STAGES[s.current]);
 
 test('the stage: every stage, from what is recorded, the most advanced applicant deciding', () => {
-  assert.deepEqual(B.STAGES, ['Invited', 'Applied', 'Documents', 'Employer called', 'Report', 'Rented']);
+  assert.deepEqual(B.STAGES, ['Invited', 'Applied', 'Documents', 'Employer called', 'Report', 'Leased']);
   // No link and nobody: Invited is the step.
   let s = stage(L({ invite_token: null, invite_url: null }), []);
   assert.deepEqual([s.done, at(s)], [[false, false, false, false, false, false], 'Invited']);
@@ -113,10 +113,10 @@ test('the stage: every stage, from what is recorded, the most advanced applicant
   // The realtor tapped Called employer: Report is the step.
   s = stage(L(), [A('a', { ...docs, ...called })]);
   assert.deepEqual([s.done, at(s)], [[true, true, true, true, false, false], 'Report']);
-  // In a report the realtor sent: Rented is the step.
+  // In a report the realtor sent: Leased is the step.
   s = stage(L(), [A('a', { ...docs, ...called, lastSentAt: ago(0.5) })]);
-  assert.deepEqual([s.done, at(s)], [[true, true, true, true, true, false], 'Rented']);
-  // Rented: every segment done, none current.
+  assert.deepEqual([s.done, at(s)], [[true, true, true, true, true, false], 'Leased']);
+  // Leased (the stored status is still rented): every segment done, none current.
   s = stage(L({ status: 'rented', closed_at: ago(1) }), [A('a')]);
   assert.deepEqual([s.done.every(Boolean), s.current, s.rented], [true, null, true]);
   // Withdrawn from the market: what was done, nothing current.
@@ -127,7 +127,7 @@ test('the stage: every stage, from what is recorded, the most advanced applicant
 test('the stage says only what happened', () => {
   // A report sent before anyone called the employer: Employer called stays pale.
   let s = stage(L(), [A('a', { ...docs, lastSentAt: ago(0.5) })]);
-  assert.deepEqual([s.done, at(s)], [[true, true, true, false, true, false], 'Rented']);
+  assert.deepEqual([s.done, at(s)], [[true, true, true, false, true, false], 'Leased']);
   // Documents on file that did not match: not done.
   s = stage(L(), [A('a', { docVerifications: [{ ...MATCHED, nameMatch: 'mismatch' }] })]);
   assert.equal(s.done[2], false, 'a name that did not match is not Documents done');
@@ -162,7 +162,7 @@ test('the card: the next step in the order of the main action, the wait, the dot
   c = card([A('a', { ...docs, ...called, lastSentAt: ago(1) })]);
   assert.deepEqual([c.next.kind, c.dot], ['quiet', false]); assert.match(c.next.words, /^Report sent [A-Z][a-z]{2} \d{1,2}$/);
   c = card([A('a')], { status: 'rented', closed_at: ago(1) });
-  assert.deepEqual([c.next.kind, c.dot], ['quiet', false]); assert.match(c.next.words, /^Rented [A-Z][a-z]{2} \d{1,2}$/);
+  assert.deepEqual([c.next.kind, c.dot], ['quiet', false]); assert.match(c.next.words, /^Leased [A-Z][a-z]{2} \d{1,2}$/);
   // The faces: newest first, up to four shown by the card, initials of the first and last name.
   c = card([A('a', { createdAt: ago(5), application: { full_name: 'Sofia Russo' } }), A('b', { createdAt: ago(1), application: { full_name: 'Wei Chen' } })]);
   assert.deepEqual(c.people.map((p) => p.initials), ['WC', 'SR']);

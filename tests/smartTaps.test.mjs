@@ -113,7 +113,7 @@ test('the distance to a box is zero inside it and straight or diagonal outside i
 
 test('what counts as destructive', () => {
   const el = ({ text = '', label = null, marked = false } = {}) => ({ textContent: text, getAttribute: (k) => (k === 'aria-label' ? label : null), closest: (s) => (s === '[data-destructive]' && marked ? {} : null) });
-  for (const text of ['Remove', 'Delete listing', 'Delete…', 'Withdraw', 'Mark as rented', 'Mark withdrawn', 'Set aside', 'Revoke code', 'Discard', 'Decline']) assert.ok(isDestructive(el({ text })), text);
+  for (const text of ['Remove', 'Delete listing', 'Delete…', 'Withdraw', 'Mark as leased', 'Mark as rented', 'Mark withdrawn', 'Set aside', 'Revoke code', 'Discard', 'Decline']) assert.ok(isDestructive(el({ text })), text);
   assert.ok(isDestructive(el({ text: '×', label: 'Remove lease.pdf' })), 'the words of an icon button');
   assert.ok(isDestructive(el({ text: 'Withdrew', marked: true })), 'marked');
   for (const text of ['Invite', 'Restore', 'Details', 'Create listing', 'Removed from view']) assert.equal(isDestructive(el({ text })), false, text);

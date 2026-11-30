@@ -285,7 +285,7 @@ export const STATES = [
   { name: 'compare', kind: 'realtor', go: async (p) => { await open(p, '/listing/L1'); await tap(p, /^Compare$/); } },
   // The listing page's Send opens the send sheet (components/dashboard/SendReportSheet.js): nothing is sent.
   { name: 'listing, the send sheet', kind: 'realtor', widths: SEND, go: async (p) => { await open(p, '/listing/L1'); await tap(p, /^Send to /); await p.locator('[data-send-sheet="L1"]').waitFor({ timeout: 15000 }); await wait(p, 400); } },
-  { name: 'rented sheet', kind: 'realtor', go: async (p) => { await open(p, '/listing/L1'); await tap(p, /^Details/); await tap(p, /Mark as rented/); } },
+  { name: 'rented sheet', kind: 'realtor', go: async (p) => { await open(p, '/listing/L1'); await tap(p, /^Details/); await tap(p, /Mark as leased/); } },
   { name: 'edit listing sheet', kind: 'realtor', go: async (p) => { await open(p, '/listing/L1'); await tap(p, 'Edit', { exact: true }); }, steps: async function* (p) { await openAll(p, '[role=dialog]'); yield 'edit listing sheet, every fold open'; } },
   { name: 'delete listing', kind: 'realtor', go: async (p) => { await open(p, '/listing/L1'); await tap(p, /^Details/); await tap(p, /Delete listing/); } },
   { name: 'request documents', kind: 'realtor', go: async (p) => { await open(p, '/listing/L1'); await expand(p, LONG.a2); await tap(p, /^Request documents/); } },
@@ -794,7 +794,7 @@ export const STATES = [
       for (const [field, value] of fields) await p.locator(`[data-run-screen] [data-field="${field}"]`).fill(value);
       await p.locator(then).click(); await p.locator(`[data-run-screen="${next}"], [data-run-end]`).first().waitFor({ timeout: 15000 }); await wait(p, 300);
     };
-    await answer([['fullName', 'Maximiliano Castellanos Ruiz']], '[data-run-continue]', 'move'); yield 'tenant profile, the first run, when to move in';
+    await answer([['firstName', 'Maximiliano'], ['lastName', 'Castellanos Ruiz']], '[data-run-continue]', 'move'); // the name in its two parts (db/030) yield 'tenant profile, the first run, when to move in';
     await answer([['moveInDate', '2026-12-01']], '[data-run-continue]', 'household'); yield 'tenant profile, the first run, the household';
     await answer([['numberOfOccupants', '2']], '[data-run-continue]', 'work'); yield 'tenant profile, the first run, the work';
     await answer([['jobTitle', 'Senior Clinical Operations Coordinator'], ['employer', 'Northwind Pediatric Rehabilitation Clinic Inc.']], '[data-run-continue]', 'income'); yield 'tenant profile, the first run, the income';
@@ -811,7 +811,7 @@ export const STATES = [
     // To the full page; open again from the card; a change typed and left is kept.
     await p.locator('[data-run-finish]').click(); await p.locator('[data-setup-reopen]').waitFor({ timeout: 15000 });
     await p.locator('[data-setup-reopen]').click(); await p.locator('[data-run-screen="name"]').waitFor({ timeout: 15000 });
-    await p.locator('[data-run-screen] [data-field="fullName"]').fill('Maximiliano Castellanos');
+    await p.locator('[data-run-screen] [data-field="firstName"]').fill('Maximiliano'); await p.locator('[data-run-screen] [data-field="lastName"]').fill('Castellanos');
     await p.locator('[data-run-leave]').click(); await p.locator('[data-profile-card]').waitFor({ timeout: 15000 }); await wait(p, 400);
     const name = (await p.locator('[data-profile-name]').textContent()).trim();
     const stored = await p.evaluate(async () => (await (await fetch('/api/tenant/profile')).json()).facts.fullName);

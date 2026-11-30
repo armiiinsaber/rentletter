@@ -18,10 +18,12 @@ import TenantBar from '../../components/tenant/TenantBar';
 import { C, R } from '../../components/theme';
 import { isValidEmail } from '../../lib/validation';
 import { normalizeProvince, provinceName, humanRightsCodeName } from '../../lib/provinces';
-import { formatUnit, formatBaths } from '../../lib/unitType';
-import { petsLabel } from '../../lib/unitRules';
+import { formatUnit, formatBaths, formatSqft } from '../../lib/unitType';
+import { petsLabel, parkingLabel, availabilityLabel } from '../../lib/unitRules';
+import { prepayLine, PREPAY_NOTE } from '../../lib/profilePersonal';
+import { formatNumber } from '../../lib/numberFormat';
 import ListingGallery from '../../components/apply/ListingGallery';
-import { EMPTY_FORM, serializePets, ageFromDob } from '../../lib/tenantProfile';
+import { EMPTY_FORM, serializePets, ageFromDob, PREPAY_QUESTION, PREPAY_CHOICES } from '../../lib/tenantProfile';
 import { estimateNetIncome, TAX_YEAR } from '../../lib/taxEstimate';
 import { Field, SelectField, ToggleField } from '../../components/apply/fields';
 import { ProfileStyles, Eyebrow, LinesText, EMP_LABEL, noWidow } from '../../components/tenant/ProfileFacts';
@@ -392,7 +394,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
         // ranking, so the description must contain the listing's "$<rent>/mo".
         const u = (json && json.unit) || {};
         const rent = String(u.monthlyRent || '').trim();
-        const bedsLabel = formatUnit(u.bedrooms);
+        const bedsLabel = formatUnit(u.bedrooms, u.dens);
         const descBits = [];
         if (bedsLabel) descBits.push(bedsLabel);
         if (rent) descBits.push(`$${rent}/mo`);
@@ -426,11 +428,13 @@ export default function ApplyPage({ invited = null, archived = false }) {
       ['Age of majority', ageReviewLine(form, ageRule)],
       ['Email', form.email.trim()],
       ['Phone', form.phone.trim()],
-      ['Income before tax', incomeNum ? `$${incomeNum.toLocaleString()}/yr` : 'not set'],
-      ['After tax', Number(form.netIncome) ? `$${Number(form.netIncome).toLocaleString()}/yr · ${form.netIncomeSource === 'stated' ? 'you entered' : 'estimate'}` : 'not set'],
+      ['Income before tax', incomeNum ? `${formatNumber(String(incomeNum), { money: true })}/yr` : 'not set'],
+      ['After tax', Number(form.netIncome) ? `${formatNumber(form.netIncome, { money: true })}/yr · ${form.netIncomeSource === 'stated' ? 'you entered' : 'estimate'}` : 'not set'],
       [form.employmentType === 'self-employed' ? 'Business' : 'Employer', `${form.employer.trim()}${EMP_LABEL[form.employmentType] ? ` · ${EMP_LABEL[form.employmentType]}` : ''}`],
       ['Job title', form.jobTitle.trim()],
       ['Move in date', form.moveInDate ? fmtDate(form.moveInDate) : 'not set'],
+      // The tenant's own offer, shown only when they made one.
+      ...(invite?.asksPrepay && prepayLine(form.prepayMonths) ? [['Your offer', prepayLine(form.prepayMonths)]] : []),
       ['Rental history', form.rentalStatus === 'none'
         ? 'No previous rental listed'
         : [form.yearsAtPrevious ? `${form.yearsAtPrevious} yrs` : null, form.previousLandlordName.trim() ? `landlord ${form.previousLandlordName.trim()}` : null].filter(Boolean).join(' · ') || 'not set'],
@@ -453,7 +457,8 @@ export default function ApplyPage({ invited = null, archived = false }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // The date of birth stays on this device: only the age of majority answer travels.
-        body: JSON.stringify({ ...form, withdrawnFromParentalControl: withdrawnForSubmit(form, ageRule), dateOfBirth: undefined, age: undefined, ageConfirmed: ageForSubmit(form, ageRule), mode: 'application', inviteToken: token }),
+        // The offer to pay rent upfront goes only when this page asked for it. The name's two parts are the profile's and never go with an application.
+        body: JSON.stringify({ ...form, prepayMonths: invite?.asksPrepay ? form.prepayMonths : undefined, firstName: undefined, lastName: undefined, withdrawnFromParentalControl: withdrawnForSubmit(form, ageRule), dateOfBirth: undefined, age: undefined, ageConfirmed: ageForSubmit(form, ageRule), mode: 'application', inviteToken: token }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || json?.error || !json?.applicationNumber) {
@@ -600,11 +605,11 @@ export default function ApplyPage({ invited = null, archived = false }) {
             placeholder={selfEmployed ? 'Doe Electrical Ltd.' : 'Shopify'}
             hint={selfEmployed ? 'The business as it is registered: your own, or a family business you work for.' : undefined} />
           <Field label={selfEmployed ? 'Years in business' : 'Years at this job'} value={form.yearsAtJob} onChange={(v) => update('yearsAtJob', v)} placeholder="3" />
-          <Field label="Annual income before tax (CAD)" required value={form.annualIncome} onChange={updateGross} onBlur={() => markTouched('annualIncome')} error={showErr('annualIncome') && !vital.annualIncome ? 'Annual income before tax is required.' : ''} placeholder="85,000" type="number" inputMode="numeric"
+          <Field label="Annual income before tax (CAD)" required value={form.annualIncome} onChange={updateGross} onBlur={() => markTouched('annualIncome')} error={showErr('annualIncome') && !vital.annualIncome ? 'Annual income before tax is required.' : ''} placeholder="$85,000" format="money"
             hint="Gross: your yearly pay before deductions (offer letter or T4 box 14)." />
           {String(form.annualIncome).trim() && (
             <div>
-              <Field label="Estimated after tax income (CAD per year)" value={form.netIncome} onChange={updateNet} type="number" inputMode="numeric" placeholder="63,000"
+              <Field label="Estimated after tax income (CAD per year)" value={form.netIncome} onChange={updateNet} format="money" placeholder="$63,000"
                 hint={form.netIncomeSource === 'stated' ? 'You entered this yourself.' : `Estimate for ${provinceName(listingProvince)} at ${TAX_YEAR} rates (federal and provincial tax, CPP, EI). Correct it if yours is different.`} />
               {form.netIncomeSource === 'stated' && <button type="button" onClick={resetNetToEstimate} className="mp-link">Use the {provinceName(listingProvince)} estimate instead</button>}
             </div>
@@ -623,7 +628,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
               <div className="mp-grid2">
                 <SelectField label="Time there, years" value={form.tenureYears} onChange={(v) => updateTenure({ tenureYears: v })} options={[{ value: '', label: 'Select' }, ...Array.from({ length: 10 }, (_, i) => ({ value: String(i), label: String(i) })), { value: '10', label: '10 or more' }]} />
                 <SelectField label="Plus months" value={form.tenureMonths} onChange={(v) => updateTenure({ tenureMonths: v })} options={[{ value: '', label: '0' }, ...Array.from({ length: 11 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))]} />
-                <Field label={form.rentalStatus === 'current' ? 'Current rent (CAD per month)' : 'Rent there (CAD per month)'} value={form.currentRent} onChange={(v) => update('currentRent', v)} placeholder="2,200" type="number" inputMode="numeric" />
+                <Field label={form.rentalStatus === 'current' ? 'Current rent (CAD per month)' : 'Rent there (CAD per month)'} value={form.currentRent} onChange={(v) => update('currentRent', v)} placeholder="$2,200" format="money" />
               </div>
               <div className="mp-sub">
                 <div className="mp-label">Landlord reference</div>
@@ -641,12 +646,20 @@ export default function ApplyPage({ invited = null, archived = false }) {
         </>
       );
       case 'move': return (
-        <Field label="Desired move in date" required value={form.moveInDate} onChange={(v) => update('moveInDate', v)} onBlur={() => markTouched('moveInDate')} error={showErr('moveInDate') && !vital.moveInDate ? 'Move in date is required.' : ''} type="date" />
+        <>
+          <Field label="Desired move in date" required value={form.moveInDate} onChange={(v) => update('moveInDate', v)} onBlur={() => markTouched('moveInDate')} error={showErr('moveInDate') && !vital.moveInDate ? 'Move in date is required.' : ''} type="date" />
+          {/* The tenant's own offer to pay rent upfront (lib/profilePersonal.js): optional, never
+              required, never a deposit, never read by Fit. Asked only once db/030 has run. */}
+          {invite?.asksPrepay ? (
+            <SelectField label={`${PREPAY_QUESTION} (optional)`} field="prepayMonths" value={String(form.prepayMonths || '')} onChange={(v) => update('prepayMonths', v)} hint={PREPAY_NOTE}
+              options={[{ value: '', label: 'None' }, ...[...new Set([...PREPAY_CHOICES, ...(Number(form.prepayMonths) ? [Number(form.prepayMonths)] : [])])].sort((a, b) => a - b).map((n) => ({ value: String(n), label: n === 1 ? '1 month' : `${n} months` }))]} />
+          ) : null}
+        </>
       );
       case 'household': return (
         <>
           <div className="mp-grid2">
-            <Field label="Total occupants" value={form.numberOfOccupants} onChange={(v) => update('numberOfOccupants', v)} placeholder="2" type="number" inputMode="numeric" hint="Used only to check the unit's occupancy limit. Not scored." />
+            <Field label="Total occupants" value={form.numberOfOccupants} onChange={(v) => update('numberOfOccupants', v)} placeholder="2" format="count" hint="Used only to check the unit's occupancy limit. Not scored." />
             <SelectField label="Smoking or vaping" value={form.smoker} onChange={(v) => update('smoker', v)} options={[{ value: 'no', label: 'No' }, { value: 'outdoor', label: 'Outdoor only' }, { value: 'yes', label: 'Yes' }]} />
           </div>
           {/* Structured pet capture, serialized into the stored pets string (serializePets). */}
@@ -693,7 +706,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
     const rows = reviewRows();
     const groups = [
       [1, ['Email']], [2, ['Full name', 'Age of majority', 'Phone']], [3, ['Income before tax', 'After tax', 'Employer', 'Business', 'Job title']],
-      [4, ['Rental history']], [5, ['Move in date']], [6, ['Pets']],
+      [4, ['Rental history']], [5, ['Move in date', 'Your offer']], [6, ['Pets']],
     ];
     return (
       <>
@@ -762,6 +775,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
         <meta name="description" content="Submit your rental application, no account needed." />
       </Head>
       <GlobalStyle /><ProfileStyles />
+      <style jsx global>{`.ap-about { margin: 0; white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; color: ${C.ink}; }`}</style>
       <div className="mp-page">
         <TenantBar label="Rental application" />
 
@@ -770,7 +784,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
 
           {status === 'rented' && (
             <div className="rl-card mp-card">
-              <h1 className="mp-h1">{noWidow('This unit has been rented.')}</h1>
+              <h1 className="mp-h1">{noWidow('This unit has been leased.')}</h1>
               {keep.state === 'done' ? (
                 <p className="mp-p" style={{ marginTop: 'var(--gap-line)', color: C.ink }}>{noWidow(keep.message)}</p>
               ) : (
@@ -897,7 +911,13 @@ export default function ApplyPage({ invited = null, archived = false }) {
           {(status === 'ready' || status === 'submitting') && (
             <>
               {/* The listing's photos, the cover first (components/apply/ListingGallery.js). With none, nothing is drawn. */}
-              {invite && Array.isArray(invite.photos) && invite.photos.length ? <ListingGallery photos={invite.photos} label={invite.listingName || invite.unit?.address || 'the listing'} /> : null}
+              {/* The cover leads: edge to edge at the top on a phone. The listing's short description sits
+                  right under it, as plain text with its line breaks kept; nothing in it is drawn as a link. */}
+              {invite && Array.isArray(invite.photos) && invite.photos.length ? (
+                <ListingGallery bleed photos={invite.photos} label={invite.listingName || invite.unit?.address || 'the listing'}>
+                  {invite.unit?.description ? <p className="mp-p ap-about" data-listing-description="">{invite.unit.description}</p> : null}
+                </ListingGallery>
+              ) : invite?.unit?.description ? <p className="mp-p ap-about" data-listing-description="">{invite.unit.description}</p> : null}
               {/* Applying for banner from the resolved invite: the one ink surface on the page. */}
               {invite && (
                 <div className="mp-ink">
@@ -905,11 +925,19 @@ export default function ApplyPage({ invited = null, archived = false }) {
                   <div className="mp-h2" style={{ color: C.onInk, marginTop: 'var(--gap-line)' }}>{noWidow(invite.listingName || invite.unit?.address || 'Rental unit')}</div>
                   {invite.unit && (() => {
                     const addr = invite.unit.address && invite.unit.address !== (invite.listingName || '') ? invite.unit.address : null;
-                    const bits = [invite.unit.monthlyRent ? `$${Number(invite.unit.monthlyRent).toLocaleString('en-CA')} per month` : null, formatUnit(invite.unit.bedrooms) || null, formatBaths(invite.unit.bathrooms) || null, petsLabel(invite.unit.allowsPets) || null];
+                    // The newer facts (db/030) ride only on an answer that carries them: availability, dens, square footage, parking.
+                    const newer = 'dens' in invite.unit;
+                    const bits = [invite.unit.monthlyRent ? `${formatNumber(invite.unit.monthlyRent, { money: true })} per month` : null,
+                      newer ? availabilityLabel({ available_now: invite.unit.availableNow, possession_date: invite.unit.availableFrom }) || null : null,
+                      formatUnit(invite.unit.bedrooms, invite.unit.dens) || null, formatBaths(invite.unit.bathrooms) || null,
+                      newer ? formatSqft(invite.unit.squareFeet) || null : null,
+                      petsLabel(invite.unit.allowsPets) || null,
+                      newer ? parkingLabel(invite.unit.parkingIncluded) : null];
                     return <>
                       {addr ? <div className="mp-p" style={{ color: inkText, marginTop: 'var(--gap-line)' }}>{noWidow(addr)}</div> : null}
                       <StatusPills tone="ink" label="The unit" items={bits} style={{ marginTop: 'var(--s-3)' }} />
                       {invite.unit.petsNote ? <div className="mp-p" data-pets-note="" style={{ color: inkText, marginTop: 'var(--gap-line)', overflowWrap: 'anywhere', textWrap: 'balance' }}>Pets: {invite.unit.petsNote}</div> : null}
+                      {invite.unit.parkingDetails ? <div className="mp-p" data-parking-details="" style={{ color: inkText, marginTop: 'var(--gap-line)', overflowWrap: 'anywhere', textWrap: 'balance' }}>Parking: {invite.unit.parkingDetails}</div> : null}
                     </>;
                   })()}
                   {(invite.realtorName || invite.realtorBrokerage) && (

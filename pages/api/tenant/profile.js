@@ -99,8 +99,11 @@ export default async function handler(req, res) {
     if (action === 'update-facts') {
       const form = req.body?.form;
       if (!form || typeof form !== 'object') return res.status(400).json({ error: 'Nothing to update.' });
-      const facts = cleanFacts(form);
+      // cleanFacts keeps the name in step (lib/tenantProfile.js withName): the first and last name
+      // the form sent make the full name, and a form that sent neither has them split from it.
+      const facts = cleanFacts(form, p.facts);
       if (!String(facts.fullName).trim()) return res.status(400).json({ error: 'Your name is required.', code: 'invalid' });
+      if (!String(facts.firstName).trim()) return res.status(400).json({ error: 'Your first name is required.', code: 'invalid' });
       facts.email = p.email; // the profile email is the contact email; change it via the email flow
       p.facts = facts; p.factsUpdatedAt = new Date().toISOString(); p.factsSource = 'profile-edit';
       p.profileRevision = (p.profileRevision || 0) + 1;

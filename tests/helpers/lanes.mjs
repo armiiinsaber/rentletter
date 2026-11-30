@@ -16,7 +16,9 @@
 // installed app's touch walk (native-feel) joined lane a, the shorter one by 20s or more. The phone
 // shell walk's top bar scan (native-feel) made lane b the longer one by 31s in WebKit and 53s in
 // Chrome, so the reconsider walk (about 20s an engine) moved to lane a (edge-swipe-flake). The
-// document viewer's zoom (document-zoom) joined lane b, the shorter one by 6 to 23s.
+// document viewer's zoom (document-zoom) joined lane b, the shorter one by 6 to 23s. The two walks of
+// the listing feedback work (listing-feedback: the realtor's side, and the tenant's) joined lane b,
+// where a new walk file goes.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
@@ -27,7 +29,7 @@ export const LANES = Object.freeze({
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
     'mlsWebkit', 'docsFirstWebkit', 'brandKitWebkit', 'logoWebkit', 'profileCircleWebkit', 'fitWebkit',
     'doorWebkit', 'integrityWebkit', 'billingOffWebkit', 'officeWebkit', 'partiesWebkit', 'creditWebkit', 'dashboardWebkit',
-    'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit',
+    'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

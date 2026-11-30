@@ -30,8 +30,9 @@ import { needsBrandingHint, BRANDING_HINT, BRANDING_HINT_LINK } from '../../lib/
 import { AnimatedScore, useFlip, ReportDeparture, MotionStyles } from '../motion';
 import SwipeCard from '../motion/swipe';
 import { CURVE, DURATION, prefersReducedMotion, cardTap } from '../../lib/motion';
-import { formatUnit, formatBaths, propertyTypeLabel } from '../../lib/unitType';
-import { petsChoice, petsLabel } from '../../lib/unitRules';
+import { formatUnit, formatBaths, formatSqft, propertyTypeLabel } from '../../lib/unitType';
+import { petsChoice, petsLabel, parkingLabel, availabilityLabel } from '../../lib/unitRules';
+import { prepayLine, PREPAY_LABEL } from '../../lib/profilePersonal';
 import { editedAfterVerification } from '../../lib/profileEdits';
 import CompareTenants, { toNum, smokerLabel, employmentTypeFromTitle } from '../../components/dashboard/CompareTenants';
 import { SET_ASIDE_REASONS, reasonLabel } from '../../lib/setAsideReasons';
@@ -101,6 +102,19 @@ export default function ListingView({ initialProfile, initialListing, initialApp
   // Billing off (lib/billingOff.js): never locked.
   const entitlement = getEntitlement(profile); const locked = !billingOff() && !entitlement.canUseProduct;
   const [listing, setListing] = useState(initialListing);
+  // The cover photo leads the page (pages/api/listings/photos.js, the realtor's own listing). None,
+  // or photos not set up yet: nothing is drawn and the page is as it was.
+  const [cover, setCover] = useState(null);
+  const coverFor = listing && listing.id ? listing.id : null;
+  useEffect(() => {
+    if (!coverFor) return undefined;
+    let live = true;
+    setCover(null);
+    adapter.fetch('/api/listings/photos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listingId: coverFor, action: 'list' }) })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (live && j && j.available && Array.isArray(j.photos) && j.photos[0] && j.photos[0].url) setCover(j.photos[0].url); }).catch(() => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coverFor]);
   // What this screen shows, kept for the screens that follow (components/nav/routes.js).
   useEffect(() => { rememberProfile(profile); }, [profile]);
   useEffect(() => { if (listing) rememberListings([listing]); }, [listing]);
@@ -363,7 +377,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
     }
   };
 
-  // Mark as rented, close, reopen: POST /api/listings/status (session, entitlement, ownership on
+  // Mark as leased (the stored status is still 'rented'), close, reopen: POST /api/listings/status (session, entitlement, ownership on
   // the server). The sheet asks who got it; the chosen applicant becomes rented_link_id.
   const [rentedOpen, setRentedOpen] = useState(false);
   const [rentedPick, setRentedPick] = useState('outside');
@@ -941,6 +955,9 @@ export default function ListingView({ initialProfile, initialListing, initialApp
     ]);
     const livingRows = present([
       ['Move in', app.move_in_date || null],
+      // The applicant's own offer to pay rent upfront (db/030), in the words the profile's offer
+      // uses. Never a requirement and never read by Fit; a referred copy does not carry it.
+      [PREPAY_LABEL, notShared(app, 'prepay_months') ? null : prepayLine(app.prepay_months)],
       // A referred copy (lib/referredCopy.js): what the tenant did not share reads "Not shared",
       // never the form's blank ("Non-smoker", "None").
       ['Smoker', notShared(app, 'smoker') ? NOT_SHARED : smokerLabel],
@@ -1244,7 +1261,13 @@ export default function ListingView({ initialProfile, initialListing, initialApp
           <div className="lv-main">
           {/* THE HEADER CARD: the listing as one paper card above the applicants. Address with
               Edit and Duplicate, the listing's facts and its criteria as pills, the invite link row. */}
-          <section className="rl-card" style={{ padding: 'var(--card-pad)', minWidth: 0 }}>
+          <section className="rl-card" style={{ padding: 'var(--card-pad)', minWidth: 0, overflow: cover ? 'hidden' : undefined }}>
+            {/* The cover photo, at the top of the card from edge to edge, cropped to fill. */}
+            {cover ? (
+              <div data-listing-cover="" style={{ margin: 'calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad)) var(--card-pad)', height: 'clamp(160px, 26vw, 300px)', background: C.paperDeep }}>
+                <img src={cover} alt="" draggable={false} decoding="async" style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} />
+              </div>
+            ) : null}
             {/* The address and Edit share the row while the address keeps 220px; narrower (320), Edit
                 drops below it and the address takes the card's width. */}
             <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-start', gap: 'var(--s-3)' }}>
@@ -1267,11 +1290,17 @@ export default function ListingView({ initialProfile, initialListing, initialApp
               </div>
             ) : null}
             <StatusPills label="The listing" style={{ marginTop: 'var(--s-3)' }} items={[
-              !listingOpen(l) ? [listingStanding(l).withdrawn ? 'Closed' : 'Rented', listingStanding(l).closedAt ? new Date(listingStanding(l).closedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : null].filter(Boolean).join(' ') : null,
+              !listingOpen(l) ? [listingStanding(l).withdrawn ? 'Closed' : 'Leased', listingStanding(l).closedAt ? new Date(listingStanding(l).closedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : null].filter(Boolean).join(' ') : null,
               l.monthly_rent ? `$${Number(l.monthly_rent).toLocaleString('en-CA')} per month` : 'Rent not set',
-              formatUnit(l.bedrooms) || null,
+              // The newer facts (db/030) only on a listing that carries their columns.
+              'dens' in l && listingOpen(l) ? availabilityLabel(l) || null : null,
+              formatUnit(l.bedrooms, l.dens) || null,
               formatBaths(l.bathrooms) || null,
+              'dens' in l ? formatSqft(l.square_feet) || null : null,
+              'dens' in l ? parkingLabel(l.parking_included, l.parking_details) : null,
             ]} />
+            {/* The short description tenants read, as plain text with its line breaks kept. */}
+            {l.description ? <p data-listing-description="" style={{ margin: 'var(--s-3) 0 0', fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)', whiteSpace: 'pre-line', overflowWrap: 'anywhere', textWrap: 'pretty', maxWidth: '68ch' }}>{l.description}</p> : null}
             {criteria.length ? (
               <StatusPills label="Criteria" items={criteria} style={{ marginTop: 'var(--s-2)' }} />
             ) : (
@@ -1315,7 +1344,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
           </section>
 
           {/* WHO GOT IT: the existing bottom sheet; the radio list is its body. Confirm is the one red button on it. */}
-          <ConfirmSheet open={rentedOpen} title="Who got it?" confirmLabel="Confirm" cancelLabel="Cancel" busy={statusBusy} busyLabel="Marking the listing rented" onConfirm={confirmRented} onCancel={() => { setRentedOpen(false); setDeadEnd(null); }}
+          <ConfirmSheet open={rentedOpen} title="Who got it?" confirmLabel="Confirm" cancelLabel="Cancel" busy={statusBusy} busyLabel="Marking the listing leased" onConfirm={confirmRented} onCancel={() => { setRentedOpen(false); setDeadEnd(null); }}
             footer={deadEnd && deadEnd.linkId === rentedPick ? (() => {
               const who = applicants.find((x) => x.linkId === deadEnd.linkId);
               return (
@@ -1546,7 +1575,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                   <Row label="Credit report asked" value={yn(l.pref_ask_credit_report)} />
                   <Row label="Guarantor accepted" value={yn(l.pref_guarantor_accepted !== false)} />
                   {/* BOARD DETAILS: the rows lib/boardDetails.js returns, as returned (the entered
-                      values, Heat, Hydro and Water always, the province's deposits alone). */}
+                      values, Heat, Hydro and Water always; no deposit is shown). */}
                   <div data-board-rows="" style={{ marginTop: 'var(--s-4)' }}>
                     <div style={{ fontSize: 'var(--t-eyebrow)', color: C.inkMute, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 'var(--s-2)' }}>Board details</div>
                     {boardRows(l, profile?.province).map(([label, value]) => <Row key={label} label={label} value={value} />)}
@@ -1624,11 +1653,11 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                       <button type="button" onClick={() => setFormDataOpen(true)} style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Form data</button>
                     </div>
                   )}
-                  {/* Mark as rented (or Reopen): ink outlined, 44px, above Delete. */}
+                  {/* Mark as leased (or Reopen): ink outlined, 44px, above Delete. */}
                   <div style={{ marginTop: 'var(--s-4)', paddingTop: 'var(--s-3)', borderTop: `1px solid ${C.rule}` }}>
                     {listingOpen(l) ? (
                       <button data-destructive="" type="button" onClick={() => { setRentedPick(active.length ? active[0].linkId : 'outside'); setRentedNotify(true); setRentedOpen(true); }} disabled={statusBusy}
-                        style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Mark as rented</button>
+                        style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Mark as leased</button>
                     ) : (
                       <button type="button" onClick={() => setStatus(LEGACY_LISTING_STATUS.ACTIVE)} disabled={statusBusy}
                         style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}><Pending busy={statusBusy} label="Reopening the listing">Reopen listing</Pending></button>

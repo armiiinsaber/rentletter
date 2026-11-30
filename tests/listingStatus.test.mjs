@@ -127,8 +127,8 @@ test('the message: both links open /keep/{token}, no ?no=1', () => {
 
 test('state line: rented with the winner, rented outside, closed, and active unchanged', () => {
   const apps = [{ linkId: 'J1', application: { full_name: 'Priya Nair' } }];
-  assert.equal(listingStateLine({ status: 'rented', closed_at: '2026-09-04T15:00:00Z', rented_link_id: 'J1' }, apps), 'Rented · Sep 4 · Priya');
-  assert.equal(listingStateLine({ status: 'rented', closed_at: '2026-09-04T15:00:00Z', rented_link_id: null }, apps), 'Rented · Sep 4');
+  assert.equal(listingStateLine({ status: 'rented', closed_at: '2026-09-04T15:00:00Z', rented_link_id: 'J1' }, apps), 'Leased · Sep 4 · Priya');
+  assert.equal(listingStateLine({ status: 'rented', closed_at: '2026-09-04T15:00:00Z', rented_link_id: null }, apps), 'Leased · Sep 4');
   assert.equal(listingStateLine({ status: 'closed', closed_at: '2026-09-04T15:00:00Z' }, []), 'Closed · Sep 4');
   assert.equal(listingStateLine({ status: 'active', invite_token: 'x' }, []), 'no applicants yet · invite live');
 });

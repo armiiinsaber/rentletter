@@ -132,8 +132,8 @@ async function standaloneWays(browser, tag) {
     });
     await way('document viewer: Close', async () => { await tap(page, page.getByRole('button', { name: /^View / })); await tap(page, page.getByRole('button', { name: /^Close$/ })); assert.equal(await page.getByRole('button', { name: /^Close$/ }).count(), 0); });
     await way('rented sheet: Cancel', async () => {
-      if (!(await page.getByRole('button', { name: /Mark as rented/ }).count())) await tap(page, page.getByRole('button', { name: /^Details/ }));
-      await tap(page, page.getByRole('button', { name: /Mark as rented/ })); await tap(page, page.locator('[role=alertdialog]').getByRole('button', { name: 'Cancel' }));
+      if (!(await page.getByRole('button', { name: /Mark as leased/ }).count())) await tap(page, page.getByRole('button', { name: /^Details/ }));
+      await tap(page, page.getByRole('button', { name: /Mark as leased/ })); await tap(page, page.locator('[role=alertdialog]').getByRole('button', { name: 'Cancel' }));
       assert.equal(await page.locator('[role=alertdialog]').count(), 0);
     });
     await way('delete sheet: Keep it', async () => { await tap(page, page.getByRole('button', { name: /Delete listing/ })); await tap(page, page.locator('[role=alertdialog]').getByRole('button', { name: /Keep it|Cancel/ })); assert.equal(await page.locator('[role=alertdialog]').count(), 0); });

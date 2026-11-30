@@ -34,7 +34,7 @@ export const SCREENS = [
   { name: 'listing, details open', kind: 'realtor', go: async (p) => { await openListing(p); await openDetails(p); } },
   { name: 'listing, card expanded', kind: 'realtor', go: async (p) => { await openListing(p); await expand(p, 'David Kowalski'); } },
   { name: 'set aside sheet', kind: 'realtor', go: async (p) => { await openListing(p); await expand(p, 'David Kowalski'); await tapButton(p, /^Set aside$/); } },
-  { name: 'rented sheet', kind: 'realtor', go: async (p) => { await openListing(p); await openDetails(p); await tapButton(p, /Mark as rented/); } },
+  { name: 'rented sheet', kind: 'realtor', go: async (p) => { await openListing(p); await openDetails(p); await tapButton(p, /Mark as leased/); } },
   { name: 'compare', kind: 'realtor', go: async (p) => { await openListing(p); await tapButton(p, /^Compare$/); } },
   { name: 'profile', kind: 'realtor', go: (p) => p.goto('/demo/dashboard?profile=1') },
   { name: 'demo landing', kind: 'realtor', go: (p) => p.goto('/demo') },

@@ -336,9 +336,13 @@ async function phoneWalk(browser, tag) {
   hold = false; for (const r of held) await r.continue();
   await apply.waitForFunction(() => { const i = document.querySelector('[data-gallery-cover] img'); return i.complete && i.naturalWidth > 0; }, null, { timeout: 30000 }); await apply.waitForTimeout(500);
   assert.deepEqual(await place(), empty, `${tag}: nothing moves while the photos load`);
-  // The frame: the listing card's radius and depth, no border.
-  const frame = await apply.locator('[data-gallery-cover]').evaluate((el) => { const cs = getComputedStyle(el); return { radius: cs.borderTopLeftRadius, border: cs.borderTopWidth, shadow: cs.boxShadow !== 'none' }; });
-  assert.deepEqual(frame, { radius: '22px', border: '0px', shadow: true }, `${tag}: the frame is the listing card's on a phone`);
+  // The frame. On a phone the cover leads the page from edge to edge, square and flat (the photo
+  // first, as a marketplace listing shows it); the photos of the row keep the listing card's
+  // corners and depth. No border on either.
+  const frame = await apply.locator('[data-gallery-cover]').evaluate((el) => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return { radius: cs.borderTopLeftRadius, border: cs.borderTopWidth, shadow: cs.boxShadow !== 'none', left: Math.round(r.left), right: Math.round(window.innerWidth - r.right) }; });
+  assert.deepEqual(frame, { radius: '0px', border: '0px', shadow: false, left: 0, right: 0 }, `${tag}: on a phone the cover runs from edge to edge, with square corners`);
+  const thumb = await apply.locator('[data-gallery-photo="1"]').evaluate((el) => { const cs = getComputedStyle(el); return { radius: cs.borderTopLeftRadius, border: cs.borderTopWidth, shadow: cs.boxShadow !== 'none' }; });
+  assert.deepEqual(thumb, { radius: '18px', border: '0px', shadow: true }, `${tag}: the other photos keep the card's frame`);
   assert.equal(await apply.locator('[data-gallery-count]').textContent(), '1 of 8', `${tag}: the counter`);
   await shot(apply, `${tag}-390-apply`);
   await apply.locator('[data-gallery-row]').evaluate((el) => { el.style.scrollBehavior = 'auto'; el.scrollLeft = el.scrollWidth; }); await apply.waitForTimeout(400);

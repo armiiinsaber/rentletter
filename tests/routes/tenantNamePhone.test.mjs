@@ -55,7 +55,9 @@ test('1. a new name saves, and no other fact the profile held changes', async ()
   assert.equal(r.code, 200, JSON.stringify(r.body));
   const after = await facts0();
   assert.equal(after.fullName, 'Maya Okafor Adeyemi');
-  for (const k of Object.keys(before)) if (k !== 'fullName') assert.equal(after[k], before[k], `${k}: only the name changed`);
+  // A save that changes the full name alone (a page from before the two fields) has its parts split from it.
+  assert.equal(after.firstName, 'Maya Okafor'); assert.equal(after.lastName, 'Adeyemi');
+  for (const k of Object.keys(before)) if (!['fullName', 'firstName', 'lastName'].includes(k)) assert.equal(after[k], before[k], `${k}: only the name changed`);
 });
 
 test('2. a new phone saves, as the field formats it', async () => {
@@ -81,12 +83,14 @@ test('3. a profile with no name: every save is refused until it has one, then th
   assert.equal(after.fullName, 'Maya Okafor'); assert.equal(after.jobTitle, 'Clinical Operations Lead', 'what was typed before is saved with it');
 });
 
-test('4. the Contact form on the profile: the full name and the phone, with their types and autocomplete', () => {
+test('4. the Contact form on the profile: the first and last name and the phone, with their types and autocomplete', () => {
   const draw = (props) => renderToStaticMarkup(React.createElement(F.FactSourceContext.Provider, { value: 'Typed by you on November 1, 2026' },
     React.createElement(F.FactSections, { facts: TYPED, draft: { ...TYPED }, editing: 'contact', setDraft() {}, canEdit: false, saving: false, onEdit() {}, onCancel() {}, onSave() {}, only: ['contact'], ...props })));
   const html = draw({ contactName: true });
   const input = (field) => (html.match(new RegExp(`<input[^>]*data-field="${field}"[^>]*>`)) || [''])[0];
-  assert.match(input('fullName'), /type="text"/); assert.match(input('fullName'), /autoComplete="name"/i);
+  assert.match(input('firstName'), /type="text"/); assert.match(input('firstName'), /autoComplete="given-name"/i); assert.match(input('firstName'), /aria-required="true"/);
+  assert.match(input('lastName'), /type="text"/); assert.match(input('lastName'), /autoComplete="family-name"/i);
+  assert.equal(input('fullName'), '', 'the one full name field is gone: the name is asked in two parts');
   assert.match(input('phone'), /type="tel"/); assert.match(input('phone'), /inputMode="tel"/i); assert.match(input('phone'), /autoComplete="tel"/i);
   assert.equal(input('email'), '', 'the email is not edited here: it changes through its own confirmation');
   // Read, the section shows all three; a tap on the name or the phone opens its field.

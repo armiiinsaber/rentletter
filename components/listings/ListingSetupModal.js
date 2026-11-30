@@ -2,24 +2,27 @@
 // Create or edit a listing. Maps 1:1 to the Supabase `listings` columns, and what it saves is
 // exactly what it always saved (buildPayload below is unchanged); only how each answer is asked
 // changed. What it collects:
-//   the unit     address, unit or suite, monthly rent, the property type with the bedrooms and
-//                bathrooms that follow it (lib/unitType.js), up to 15 photos (PhotoGrid.js), move in
-//                date (possession_date), pets (allowed, or allowed with restrictions and a note),
-//                smoking, parking;
+//   the unit     address, unit or suite, monthly rent, when it is available (now, or from a date:
+//                available_now and possession_date), the property type with the bedrooms, dens and
+//                bathrooms that follow it (lib/unitType.js), parking with a short line of details,
+//                the square footage, a short description, up to 15 photos (PhotoGrid.js), pets
+//                (allowed, or allowed with restrictions and a note), smoking;
 //   the landlord client   name, email, phone;
 //   Advanced settings, closed, at the end: rent to income (25 to 50 in steps of 5, 40 by default),
 //                a landlord reference, employer verification, the credit report ask, a guarantor
-//                accepted, notes;
+//                accepted (all four checked on a new listing), notes;
 //   board details  MLS number, listing brokerage name, address and phone (from the profile), the
 //                cooperating brokerage and its commission, lease term, parking spaces, locker,
-//                furnished, heat, hydro, water, and the deposits the province allows;
+//                furnished, heat, hydro, water. The deposits are no longer asked for or sent: a stored
+//                value stays in its column, untouched;
 //   and once, at the first listing, the realtor's province (written to the profile, never here).
 // Required: the province when asked, the address, the rent, the bedrooms, the landlord's name and
 // email (five, six with the province, so no grouping is needed on a desktop).
 // How it asks: address first, then the rent and the basics, then the landlord client; everything
 // optional sits behind one Add details link, with its defaults set. Taps before typing: the
-// province, the bedrooms, the move in date, pets, smoking and parking are chips; the rent is one
-// large field with the $ shown, formatted as typed. Labels sit above the fields, one column. An
+// province, the availability, the bedrooms, the dens, pets, smoking and parking are chips; the rent is
+// one large field with the $ shown, and every amount and count is formatted as it is typed
+// (lib/numberFormat.js, components/ui.js NumberInput). Labels sit above the fields, one column. An
 // error shows beside its field once the realtor leaves it, in plain words; nothing typed is lost.
 // On a phone (under 1024px) a new listing is three screens, one step each, with a thin progress
 // line at the top, Back that keeps every answer, and Continue lifted above the keyboard
@@ -33,19 +36,20 @@
 // inline: the same form in the page flow, with no sheet.
 import { useEffect, useRef, useState } from 'react';
 import css from 'styled-jsx/css';
-import { DEFAULT_RENT_SHARE_CAP, RENT_SHARE_CAP_CHOICES, clampCap, capHelper, capSummary, affordabilityPayload } from '../../lib/listingForm';
+import { DEFAULT_RENT_SHARE_CAP, RENT_SHARE_CAP_CHOICES, clampCap, capHelper, capSummary, affordabilityPayload, DESCRIPTION_MAX, descriptionLength, cleanDescription, cleanSqft, SQFT_ERROR } from '../../lib/listingForm';
 import { C, R } from '../theme';
 import Sheet from '../Sheet';
 import { displayAddress } from '../../lib/listingAddress';
 import { isValidEmail } from '../../lib/validation';
-import { formatUnit, formatBaths, PROPERTY_TYPES, ROOM_TYPE, ROOM_BEDROOMS, bedroomChoices, bathroomChoices, bedroomChipLabel, bathroomChipLabel, unitAfterTypeChange } from '../../lib/unitType';
-import { PETS_CHOICES, PETS_ALLOWED, PETS_RESTRICTED, PETS_NOTE_MAX, petsChoice, petsLabel } from '../../lib/unitRules';
+import { formatUnit, formatBaths, formatSqft, PROPERTY_TYPES, ROOM_TYPE, ROOM_BEDROOMS, bedroomChoices, bathroomChoices, bedroomChipLabel, bathroomChipLabel, unitAfterTypeChange, DENS_CHOICES, DENS_DEFAULT, densChipLabel, densCount, hasDens, splitLegacyDen } from '../../lib/unitType';
+import { PETS_CHOICES, PETS_ALLOWED, PETS_RESTRICTED, PETS_NOTE_MAX, petsChoice, petsLabel, PARKING_DETAILS_MAX, parkingIncluded, parkingLabel, AVAILABLE_NOW, AVAILABLE_DATE, availabilityChoice, availabilityLabel, todayIso, isPastDay, PAST_DATE_ERROR } from '../../lib/unitRules';
 import PhotoGrid from './PhotoGrid';
 import { needsRentConfirm, RENT_WARNING } from '../../lib/listingEditWarning';
 import { PROVINCE_OPTIONS } from '../../lib/provinces';
 import { CREDIT_ASK_LABEL } from '../../lib/creditShared';
-import { BOARD_FIELDS, depositRules, depositCap, normalizeBoardDetails } from '../../lib/boardDetails';
-import { Icon } from '../ui';
+import { BOARD_FIELDS, normalizeBoardDetails } from '../../lib/boardDetails';
+import { Icon, NumberInput } from '../ui';
+import { formatNumber } from '../../lib/numberFormat';
 import { Pending } from '../brand/Loader';
 
 // The form: six unit facts, the five criteria Fit reads, notes, the landlord client. The
@@ -55,25 +59,32 @@ const EMPTY = {
   address: '', unit: '', monthly_rent: '', bedrooms: '',
   // The property type, its bathrooms and the pets note (db/028). Empty where the listing has none.
   property_type: '', bathrooms: '', pets_note: '',
+  // From realtor feedback (db/030): the dens, 0 on a new listing; when it is available ('' not said,
+  // 'now', or 'date' with possession_date below), which the form holds as one choice and saves as
+  // available_now and possession_date; the short description; the parking details; the square footage.
+  dens: DENS_DEFAULT, availability: '', description: '', parking_details: '', square_feet: '',
   allows_pets: PETS_ALLOWED, allows_smoking: 'no', parking_included: 'no',
   landlord_name: '', landlord_email: '', landlord_phone: '',
   // AFFORDABILITY (lib/listingForm.js): the rent share cap defaults to 40 on a new listing (the
   // database column default is 40 once db/029 has run; a null cap reads as 40 everywhere). The minimum annual
   // income is a separate criterion, empty by default, stored only when the realtor types it.
   pref_rent_to_income_max_pct: DEFAULT_RENT_SHARE_CAP,
+  // What applicants are asked to provide: all four checked on a new listing. A stored listing keeps
+  // what it holds, and the realtor can uncheck any of them.
   pref_requires_landlord_reference: true, pref_requires_employer_verification: true,
-  pref_ask_credit_report: false, // the upload step shows the credit row first; never required (lib/creditShared.js)
+  pref_ask_credit_report: true, // the upload step shows the credit row first; never required (lib/creditShared.js)
   pref_guarantor_accepted: true, // a guarantor may be invited on this listing, the same for every applicant (lib/parties.js)
   pref_notes: '',
   // BOARD DETAILS (lib/boardDetails.js, docs/form-data.md): what the board's forms ask for, typed
-  // once here, every one optional, none a criterion, none read by Fit. The deposits shown depend
-  // on the realtor's province; the write clears the ones the province does not allow.
+  // once here, every one optional, none a criterion, none read by Fit. The deposit columns are not
+  // among them any more: the form neither asks for them nor sends them (FORM_BOARD_FIELDS).
   mls_number: '', listing_brokerage_name: '', listing_brokerage_address: '', listing_brokerage_phone: '',
   coop_brokerage_name: '', coop_commission: '', possession_date: '', lease_term_months: '',
   utilities_heat: '', utilities_hydro: '', utilities_water: '',
   parking_spaces: '', locker: '', furnished: '',
-  deposit_last_month: '', deposit_key: '', deposit_security: '', deposit_pet: '',
 };
+// The board details this form writes: every one but the deposits, which stay as stored.
+export const FORM_BOARD_FIELDS = Object.freeze(BOARD_FIELDS.filter((k) => !/^deposit_/.test(k)));
 const BOARD_PREFILL = ['listing_brokerage_name', 'listing_brokerage_address', 'listing_brokerage_phone'];
 
 function intOrNull(v) {
@@ -82,10 +93,16 @@ function intOrNull(v) {
   return Number.isNaN(n) ? null : n;
 }
 
-// What the form saves: exactly what it always saved, from the answers as the form holds them.
-export function listingPayload(form, { askProvince = false, province = '', depositProvince = null } = {}) {
+// What the form saves, from the answers as the form holds them. feedback: db/030 has run, so the
+// dens, the availability, the description, the parking details and the square footage go too; without
+// it the payload is what it was before them, and the date is the Move in field's.
+export function listingPayload(form, { askProvince = false, province = '', depositProvince = null, feedback = false } = {}) {
   const rentNum = parseInt(String(form.monthly_rent).replace(/[^\d]/g, ''), 10);
   const name = String(form.address).trim().slice(0, 80) || 'New listing';
+  // Availability: now, from a date, or not said. The date lives in possession_date only for a date.
+  const fromDate = form.availability === AVAILABLE_DATE && !!form.possession_date;
+  const board = feedback ? { ...form, possession_date: fromDate ? form.possession_date : '' } : form;
+  const sqft = cleanSqft(form.square_feet);
   return {
     ...(askProvince && province ? { province } : {}),
     name,
@@ -95,7 +112,14 @@ export function listingPayload(form, { askProvince = false, province = '', depos
     // The type and its bathrooms go only once a type is chosen: a listing without one saves as before.
     ...(form.property_type ? { property_type: form.property_type } : {}),
     bedrooms: String(form.bedrooms).trim(),
+    ...(feedback && form.property_type ? { dens: hasDens(form.property_type) ? densCount(form.dens) : null } : {}),
     ...(form.property_type ? { bathrooms: String(form.bathrooms || '').trim() || null } : {}),
+    ...(feedback ? {
+      square_feet: sqft.error ? null : sqft.value,
+      available_now: form.availability === AVAILABLE_NOW ? true : fromDate ? false : null,
+      description: cleanDescription(form.description).value || null,
+      parking_details: parkingIncluded(form.parking_included) ? String(form.parking_details || '').trim().slice(0, PARKING_DETAILS_MAX) || null : null,
+    } : {}),
     // Pets: allowed, or allowed with restrictions and its optional note. Never "no pets".
     allows_pets: petsChoice(form.allows_pets) || null,
     ...(petsChoice(form.allows_pets) === PETS_RESTRICTED ? { pets_note: String(form.pets_note || '').trim().slice(0, PETS_NOTE_MAX) || null } : {}),
@@ -111,8 +135,8 @@ export function listingPayload(form, { askProvince = false, province = '', depos
     pref_ask_credit_report: !!form.pref_ask_credit_report,
     pref_guarantor_accepted: !!form.pref_guarantor_accepted,
     pref_notes: String(form.pref_notes).trim() || null,
-    // BOARD DETAILS: cleaned the way the route cleans them, the province's deposits alone.
-    ...normalizeBoardDetails(Object.fromEntries(BOARD_FIELDS.map((k) => [k, form[k]])), { province: depositProvince, monthlyRent: rentNum }).values,
+    // BOARD DETAILS: cleaned the way the route cleans them. No deposit is sent.
+    ...normalizeBoardDetails(Object.fromEntries(FORM_BOARD_FIELDS.map((k) => [k, board[k]])), { province: depositProvince, monthlyRent: rentNum }).values,
   };
 }
 export const EMPTY_LISTING_FORM = EMPTY;
@@ -131,9 +155,15 @@ export function listingFormSeed(initial, prefill = null) {
     seed.pref_rent_to_income_max_pct = clampCap(initial.pref_rent_to_income_max_pct);
     // Pets as the two choices: 'any' reads as allowed, 'no' as restricted, nothing as not chosen.
     seed.allows_pets = petsChoice(initial.allows_pets);
+    // Availability as the one choice the form holds; the dens as a count. A bedroom value that still
+    // carries its den reads as the plain count and one den, once the listing has the dens column.
+    seed.availability = availabilityChoice(initial);
+    seed.dens = densCount(initial.dens);
+    const den = Object.prototype.hasOwnProperty.call(initial, 'dens') ? splitLegacyDen(initial.bedrooms) : null;
+    if (den) { seed.bedrooms = den.bedrooms; seed.dens = Math.max(seed.dens, den.dens); }
   }
   // Numbers and the furnished answer as the inputs hold them (strings); the brokerage from the profile.
-  for (const k of ['lease_term_months', 'parking_spaces', 'deposit_last_month', 'deposit_key', 'deposit_security', 'deposit_pet']) seed[k] = seed[k] == null || seed[k] === '' ? '' : String(seed[k]);
+  for (const k of ['lease_term_months', 'parking_spaces', 'square_feet']) seed[k] = seed[k] == null || seed[k] === '' ? '' : String(seed[k]);
   for (const k of ['monthly_rent']) seed[k] = seed[k] == null || seed[k] === '' ? '' : String(seed[k]).replace(/[^\d]/g, '');
   // Three states each, as the select holds them: included, not included, or not set.
   for (const k of ['utilities_heat', 'utilities_hydro', 'utilities_water']) seed[k] = seed[k] === true ? 'yes' : seed[k] === false ? 'no' : '';
@@ -185,7 +215,7 @@ export function writeListingDraft(key, value) { try { window.localStorage.setIte
 export function clearListingDraft(key = DRAFT_KEY) { try { window.localStorage.removeItem(key); } catch (e) { /* nothing to clear */ } }
 
 // ── Small pure helpers, shared with the tests ──
-export const formatRent = (digits) => { const d = String(digits || '').replace(/[^\d]/g, ''); return d ? Number(d).toLocaleString('en-CA') : ''; };
+export const formatRent = (digits) => formatNumber(digits);
 const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 // Now, and the first of each of the next two months.
@@ -209,6 +239,8 @@ export const FIELD_ERRORS = {
   property_type: 'Choose the property type.',
   bedrooms: 'Choose the bedrooms.',
   bathrooms: 'Choose the bathrooms.',
+  availability: 'Choose the date it is available from.',
+  square_feet: SQFT_ERROR,
   allows_pets: 'Choose the pets rule.',
   landlord_name: 'Enter your landlord client’s name.',
   landlord_email: 'Enter your landlord client’s email.',
@@ -236,18 +268,22 @@ function Chips({ id, label, options, value, onChange, optional = false, cols = n
 // What tenants see on the apply page, built from what is typed (pages/apply/[token].js reads the
 // same columns): the address, the rent, the bedrooms, the bathrooms, the move in date, pets, smoking, parking, and
 // the realtor who sends the link.
-export function ListingPreview({ form, realtor = null }) {
+export function ListingPreview({ form, realtor = null, feedback = false }) {
   const rent = formatRent(form.monthly_rent);
   const where = displayAddress({ address: String(form.address || '').trim(), unit: String(form.unit || '').trim() });
-  const move = form.possession_date ? new Date(`${String(form.possession_date).slice(0, 10)}T12:00:00`).toLocaleDateString('en-CA', { month: 'long', day: 'numeric' }) : '';
+  const move = !feedback && form.possession_date ? new Date(`${String(form.possession_date).slice(0, 10)}T12:00:00`).toLocaleDateString('en-CA', { month: 'long', day: 'numeric' }) : '';
+  const available = feedback ? availabilityLabel({ available_now: form.availability === AVAILABLE_NOW, possession_date: form.availability === AVAILABLE_DATE ? form.possession_date : null }) : '';
+  const about = feedback ? cleanDescription(form.description).value : null;
   const facts = [
     rent ? `$${rent} a month` : null,
-    formatUnit(form.bedrooms) || null,
+    available || null,
+    formatUnit(form.bedrooms, feedback && hasDens(form.property_type) ? form.dens : 0) || null,
     formatBaths(form.bathrooms) || null,
+    feedback ? formatSqft(cleanSqft(form.square_feet).value) || null : null,
     move ? `Move in ${move}` : null,
     petsLabel(form.allows_pets) || null,
     form.allows_smoking === 'yes' ? 'Smoking allowed' : form.allows_smoking === 'outdoor' ? 'Smoking outdoors' : 'No smoking',
-    form.parking_included === 'yes' ? 'Parking included' : 'No parking',
+    parkingLabel(form.parking_included, feedback ? form.parking_details : ''),
   ];
   return (
     <section className="lf-preview" aria-label="What tenants see" data-listing-preview="">
@@ -256,6 +292,8 @@ export function ListingPreview({ form, realtor = null }) {
         <div className="lf-pcard-k">Rental application</div>
         <div className={`lf-pcard-h${where ? '' : ' lf-pcard-empty'}`} data-preview-address="">{where || 'The address'}</div>
         {/* Facts, not statuses: a plain list, never pills. */}
+        {/* The description as plain text, its line breaks kept; never a link, never markup. */}
+        {about ? <p className="lf-pabout" data-preview-description="">{about}</p> : null}
         <ul className="lf-pfacts" aria-label="The listing">{facts.filter(Boolean).map((f) => <li key={f}>{f}</li>)}</ul>
         {realtor && realtor.name ? <div className="lf-pcard-by">Listed by {realtor.name}{realtor.brokerage ? `, ${realtor.brokerage}` : ''}</div> : null}
       </div>
@@ -319,6 +357,14 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   // The property type, the bathrooms, the pets note and the photos need db/028. A stored listing
   // says so itself (it carries the column); for a new one the photo grid asks once and answers here.
   const [extras, setExtras] = useState(!!initial && Object.prototype.hasOwnProperty.call(initial, 'property_type'));
+  // The dens, the availability, the description, the parking details and the square footage need
+  // db/030. A stored listing says so itself (it carries the dens column); for a new one the photo
+  // grid's one question answers this too. Without it none of them shows and the form is as it was.
+  const [feedback, setFeedback] = useState(!!initial && Object.prototype.hasOwnProperty.call(initial, 'dens'));
+  const onPhotosAvailable = (available, has030) => { setExtras(!!available); setFeedback(!!available && !!has030); };
+  // Today on this device, read after mount: the earliest date the availability takes.
+  const [today, setToday] = useState('');
+  useEffect(() => { setToday(todayIso(new Date())); }, []);
   const [otherDate, setOtherDate] = useState(false);
   const [restored, setRestored] = useState(false);
   // The move in chips are dated from the client's clock, after mount.
@@ -351,13 +397,16 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
       setForm(seed); setProvince(''); setStep(0); setDetailsOpen(mode !== 'create'); setRestored(false);
     }
     setConfirming(false); setTouched({}); setBoardOpen(false); setAdvancedOpen(false);
-    if (initial && mode !== 'create') setExtras(Object.prototype.hasOwnProperty.call(initial, 'property_type'));
+    if (initial && mode !== 'create') { setExtras(Object.prototype.hasOwnProperty.call(initial, 'property_type')); setFeedback(Object.prototype.hasOwnProperty.call(initial, 'dens')); }
     const bed = draft ? draft.form.bedrooms : seed.bedrooms;
     setMoreBeds(BEDS_MORE.some(([v]) => v === bed));
     const date = draft ? draft.form.possession_date : seed.possession_date;
     setOtherDate(!!date && !moveInChoices(new Date()).some((c) => c.value === date));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  // The rent warning belongs to the open form: when the form closes (the save went through, or it
+  // was cancelled) the warning closes with it, and never stays over the page behind.
+  useEffect(() => { if (!open) setConfirming(false); }, [open]);
   const dirty = JSON.stringify(form) !== seedRef.current || !!province;
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
   const leave = (key) => setTouched((t) => (t[key] ? t : { ...t, [key]: true }));
@@ -384,6 +433,10 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   // preferences stay optional.
   const rentNum = parseInt(String(form.monthly_rent).replace(/[^\d]/g, ''), 10);
   const emailValid = isValidEmail(form.landlord_email);
+  // From a date: a date is chosen and it is not in the past (one a stored listing already holds stays).
+  const storedDate = initial && initial.possession_date ? String(initial.possession_date).slice(0, 10) : '';
+  const dateOk = !feedback || form.availability !== AVAILABLE_DATE || (!!form.possession_date && (form.possession_date === storedDate || !isPastDay(form.possession_date, today)));
+  const sqftOk = !feedback || !cleanSqft(form.square_feet).error;
   const req = {
     address: !!String(form.address).trim(),
     monthly_rent: Number.isFinite(rentNum) && rentNum > 0,
@@ -391,33 +444,34 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
     // A new listing names its type once db/028 has run; a stored one keeps none until one is picked.
     property_type: !extras || !creating || !!form.property_type,
     bathrooms: !form.property_type || !!String(form.bathrooms).trim(),
+    availability: dateOk,
+    square_feet: sqftOk,
     allows_pets: !!petsChoice(form.allows_pets),
     landlord_name: !!String(form.landlord_name).trim(),
     landlord_email: emailValid,
   };
   const provinceOk = !askProvince || !!province;
-  // The deposits the province allows and their caps against the rent being typed (lib/boardDetails.js).
+  // The province the board details are cleaned for (lib/boardDetails.js). No deposit is asked for
+  // or sent, so nothing here can be above a province's cap.
   const depositProvince = askProvince && province ? province : realtorProvince;
-  const rules = depositRules(depositProvince);
-  const boardCheck = normalizeBoardDetails(form, { province: depositProvince, monthlyRent: rentNum });
-  const depositError = (key) => { const f = rules.fields.find((x) => x.key === key); const cap = f ? depositCap(f.cap, rentNum) : null; const n = parseInt(String(form[key] || '').replace(/[^\d]/g, ''), 10); return f && cap != null && Number.isFinite(n) && n > cap ? `At most $${cap.toLocaleString('en-CA')} on this rent.` : ''; };
-  const allValid = Object.values(req).every(Boolean) && provinceOk && !boardCheck.error;
+  const allValid = Object.values(req).every(Boolean) && provinceOk;
   const canSave = allValid && !saving;
   // The words beside a field once the realtor left it.
   const errorOf = (key) => {
     if (!touched[key]) return '';
     if (key === 'province') return provinceOk ? '' : FIELD_ERRORS.province;
     if (key === 'landlord_email') return !String(form.landlord_email).trim() ? FIELD_ERRORS.landlord_email : (!emailValid ? FIELD_ERRORS.landlord_email_bad : '');
+    if (key === 'availability') return req.availability ? '' : (form.possession_date ? PAST_DATE_ERROR : FIELD_ERRORS.availability);
     return req[key] ? '' : FIELD_ERRORS[key];
   };
-  const stepValid = [provinceOk && req.address, req.monthly_rent && req.property_type && req.bedrooms && req.bathrooms, req.landlord_name && req.landlord_email && req.allows_pets && !boardCheck.error];
+  const stepValid = [provinceOk && req.address, req.monthly_rent && req.property_type && req.bedrooms && req.bathrooms && req.availability && req.square_feet, req.landlord_name && req.landlord_email && req.allows_pets];
 
-  const buildPayload = () => listingPayload(form, { askProvince, province, depositProvince });
+  const buildPayload = () => listingPayload(form, { askProvince, province, depositProvince, feedback });
   // A new listing saves every answer; an edit saves only what changed (listingEditPayload), and an
   // edit that changed nothing saves nothing and closes as Cancel does.
   const save = () => {
     if (creating) { onSave(buildPayload()); return; }
-    const changed = listingEditPayload(form, JSON.parse(storedRef.current), { askProvince, province, depositProvince });
+    const changed = listingEditPayload(form, JSON.parse(storedRef.current), { askProvince, province, depositProvince, feedback });
     if (Object.keys(changed).length) onSave(changed); else onCancel?.();
   };
 
@@ -425,7 +479,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   // live applicants asks first (lib/listingEditWarning.js reads the rent from the whole answer).
   const handleSaveClick = () => {
     if (!allValid) {
-      setTouched({ province: true, address: true, monthly_rent: true, property_type: true, bedrooms: true, bathrooms: true, allows_pets: true, landlord_name: true, landlord_email: true });
+      setTouched({ province: true, address: true, monthly_rent: true, property_type: true, bedrooms: true, bathrooms: true, availability: true, square_feet: true, allows_pets: true, landlord_name: true, landlord_email: true });
       // Pets sits behind Add details: the fold opens so the line that asks for it is on screen.
       if (!req.allows_pets) setDetailsOpen(true);
       return;
@@ -503,17 +557,32 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
         {label('lf-rent', 'Monthly rent')}
         <span className="lf-rent">
           <span className="lf-rent-sign" aria-hidden="true">$</span>
-          <input id="lf-rent" type="text" inputMode="numeric" pattern="[0-9,]*" autoComplete="off" enterKeyHint="next" value={formatRent(form.monthly_rent)} onChange={(e) => set({ monthly_rent: e.target.value.replace(/[^\d]/g, '') })} onBlur={() => leave('monthly_rent')} placeholder="2400" className="lf-input lf-rent-input" aria-invalid={errorOf('monthly_rent') ? 'true' : undefined} aria-describedby={desc('monthly_rent', 'lf-rent')} />
+          {/* The $ is drawn beside the field, so the number alone is formatted (lib/numberFormat.js). */}
+          <NumberInput id="lf-rent" enterKeyHint="next" value={form.monthly_rent} onChange={(v) => set({ monthly_rent: v })} onBlur={() => leave('monthly_rent')} placeholder="2,400" className="lf-input lf-rent-input" aria-invalid={errorOf('monthly_rent') ? 'true' : undefined} aria-describedby={desc('monthly_rent', 'lf-rent')} />
           <span className="lf-rent-per" aria-hidden="true">a month</span>
         </span>
         {err('monthly_rent', 'lf-rent')}
       </label>
+      {/* Availability (db/030), under the price: now, or from a date that is today or later. */}
+      {feedback ? (
+        <div className="lf-field" data-availability={form.availability || 'none'}>
+          <span id="lf-avail-label" className="lf-label">Availability<span className="lf-opt"> (optional)</span></span>
+          <Chips id="lf-avail" optional options={[[AVAILABLE_NOW, 'Available immediately'], [AVAILABLE_DATE, 'Available from a date']]} value={form.availability}
+            onChange={(v) => { set({ availability: v, ...(v === AVAILABLE_NOW ? { possession_date: '' } : {}) }); if (v !== AVAILABLE_DATE) leave('availability'); }} cols="wide" />
+          {form.availability === AVAILABLE_DATE ? (
+            <div className="lf-sub">
+              <input id="lf-avail-date" type="date" aria-label="Available from" autoComplete="off" min={today || undefined} value={form.possession_date} onChange={(e) => set({ possession_date: e.target.value })} onBlur={() => leave('availability')} className="lf-input lf-input-short" aria-invalid={errorOf('availability') ? 'true' : undefined} aria-describedby={desc('availability', 'lf-avail')} />
+            </div>
+          ) : null}
+          {err('availability', 'lf-avail')}
+        </div>
+      ) : null}
       {extras ? (
         <label className="lf-field" htmlFor="lf-type">
           {label('lf-type', 'Property type', !creating)}
           <span className="lf-select">
           <select id="lf-type" data-property-type="" value={form.property_type} className="lf-input" aria-invalid={errorOf('property_type') ? 'true' : undefined} aria-describedby={desc('property_type', 'lf-type')}
-            onChange={(e) => { const t = e.target.value; set({ property_type: t, ...unitAfterTypeChange(t, form) }); leave('property_type'); }} onBlur={() => leave('property_type')}>
+            onChange={(e) => { const t = e.target.value; set({ property_type: t, ...unitAfterTypeChange(t, form, { legacy: !feedback }), ...(hasDens(t) ? {} : { dens: DENS_DEFAULT }) }); leave('property_type'); }} onBlur={() => leave('property_type')}>
             {/* A type is not cleared once chosen: the empty choice is there only until one is. */}
             {form.property_type ? null : <option value="">Choose a type</option>}
             {PROPERTY_TYPES.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
@@ -531,7 +600,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
       ) : form.property_type ? (
         <div className="lf-field">
           <span id="lf-beds-label" className="lf-label">Bedrooms</span>
-          <Chips id="lf-beds" options={bedroomChoices(form.property_type).map((v) => [v, bedroomChipLabel(v)])} value={form.bedrooms} onChange={(v) => { set({ bedrooms: v }); leave('bedrooms'); }} cols="beds" />
+          <Chips id="lf-beds" options={bedroomChoices(form.property_type, { legacy: !feedback }).map((v) => [v, bedroomChipLabel(v)])} value={form.bedrooms} onChange={(v) => { set({ bedrooms: v }); leave('bedrooms'); }} cols="beds" />
           {err('bedrooms', 'lf-beds')}
         </div>
       ) : extras && creating ? (
@@ -548,6 +617,12 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
           {err('bedrooms', 'lf-beds')}
         </div>
       )}
+      {feedback && hasDens(form.property_type) ? (
+        <div className="lf-field">
+          <span id="lf-dens-label" className="lf-label">Dens</span>
+          <Chips id="lf-dens" options={DENS_CHOICES.map((n) => [String(n), densChipLabel(n)])} value={String(densCount(form.dens))} onChange={(v) => set({ dens: Number(v) })} cols={4} />
+        </div>
+      ) : null}
       {form.property_type ? (
         <div className="lf-field">
           <span id="lf-baths-label" className="lf-label">Bathrooms</span>
@@ -555,20 +630,50 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
           {err('bathrooms', 'lf-baths')}
         </div>
       ) : null}
+      {/* Parking, under the bedrooms and bathrooms: yes or no, and with yes a short line of details. */}
       <div className="lf-field">
-        <span id="lf-move-label" className="lf-label">Move in<span className="lf-opt"> (optional)</span></span>
-        <Chips id="lf-move" optional options={[...choices.map((c) => [c.value, c.label]), ['__other', 'Other']]} value={otherDate ? '__other' : form.possession_date}
-          onChange={(v) => { if (v === '__other') { setOtherDate(true); return; } setOtherDate(false); set({ possession_date: v || '' }); }} cols={4} />
-        {otherDate ? (
-          <div className="lf-sub">
-            <input id="lf-move-date" type="date" aria-label="Move in date" autoComplete="off" value={form.possession_date} onChange={(e) => set({ possession_date: e.target.value })} className="lf-input lf-input-short" />
-          </div>
-        ) : null}
+        <span id="lf-parking-label" className="lf-label">Parking</span>
+        <Chips id="lf-parking" options={[['yes', 'Yes'], ['no', 'No']]} value={form.parking_included} onChange={(v) => set({ parking_included: v })} cols={2} />
       </div>
+      {feedback && parkingIncluded(form.parking_included) ? (
+        <label className="lf-field" htmlFor="lf-parking-details">
+          {label('lf-parking-details', 'Parking details', true)}
+          <input id="lf-parking-details" type="text" inputMode="text" autoComplete="off" enterKeyHint="next" maxLength={PARKING_DETAILS_MAX} value={form.parking_details || ''} onChange={(e) => set({ parking_details: e.target.value.slice(0, PARKING_DETAILS_MAX) })} placeholder="1 underground spot, included" className="lf-input" aria-describedby="lf-parking-details-count" />
+          <span className="lf-help" id="lf-parking-details-count" data-parking-count="">{String(form.parking_details || '').length} of {PARKING_DETAILS_MAX} characters</span>
+        </label>
+      ) : null}
+      {feedback ? (
+        <>
+          <label className="lf-field" htmlFor="lf-sqft">
+            {label('lf-sqft', 'Square footage', true)}
+            <span className="lf-unit">
+              <NumberInput id="lf-sqft" enterKeyHint="next" value={form.square_feet} onChange={(v) => set({ square_feet: v })} onBlur={() => leave('square_feet')} placeholder="750" className="lf-input lf-input-short lf-unit-input" aria-invalid={errorOf('square_feet') ? 'true' : undefined} aria-describedby={desc('square_feet', 'lf-sqft')} />
+              <span className="lf-unit-word" aria-hidden="true">sq ft</span>
+            </span>
+            {err('square_feet', 'lf-sqft')}
+          </label>
+          <label className="lf-field" htmlFor="lf-description">
+            {label('lf-description', 'Short description', true)}
+            <textarea id="lf-description" value={form.description || ''} rows={4} maxLength={DESCRIPTION_MAX} onChange={(e) => set({ description: [...e.target.value].slice(0, DESCRIPTION_MAX).join('') })} placeholder="Bright corner unit, five minutes from the subway." className="lf-input lf-textarea" aria-describedby="lf-description-count" />
+            <span className="lf-help" id="lf-description-count" data-description-count="" aria-live="polite">{descriptionLength(form.description)} of {DESCRIPTION_MAX} characters</span>
+          </label>
+        </>
+      ) : (
+        <div className="lf-field">
+          <span id="lf-move-label" className="lf-label">Move in<span className="lf-opt"> (optional)</span></span>
+          <Chips id="lf-move" optional options={[...choices.map((c) => [c.value, c.label]), ['__other', 'Other']]} value={otherDate ? '__other' : form.possession_date}
+            onChange={(v) => { if (v === '__other') { setOtherDate(true); return; } setOtherDate(false); set({ possession_date: v || '' }); }} cols={4} />
+          {otherDate ? (
+            <div className="lf-sub">
+              <input id="lf-move-date" type="date" aria-label="Move in date" autoComplete="off" value={form.possession_date} onChange={(e) => set({ possession_date: e.target.value })} className="lf-input lf-input-short" />
+            </div>
+          ) : null}
+        </div>
+      )}
       {/* The photos (db/028): nothing is drawn where they are not available. On a new listing the
           grid also answers whether the type and the bathrooms are (the same file adds them). */}
       <div data-photos-field="">
-        <PhotoGrid ref={photosRef} listingId={afterCreate ? afterCreate.id : (!creating && initial && initial.id) || null} available={creating ? null : extras} onAvailable={creating ? setExtras : null} />
+        <PhotoGrid ref={photosRef} listingId={afterCreate ? afterCreate.id : (!creating && initial && initial.id) || null} available={creating ? null : extras} onAvailable={creating ? onPhotosAvailable : null} />
       </div>
     </div>
   );
@@ -600,7 +705,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
         <span>{detailsOpen ? 'Hide details' : 'Add details'}</span>
         <span className={`m-chev ${detailsOpen ? 'open' : ''}`} aria-hidden="true" style={{ display: 'inline-flex' }}><Icon name="chevronD" size={16} /></span>
       </button>
-      {!detailsOpen ? <p className="lf-hint">Pets, smoking, parking and board details. The defaults are set.</p> : null}
+      {!detailsOpen ? <p className="lf-hint">Pets, smoking and board details. The defaults are set.</p> : null}
       {detailsOpen && (
         <div id="listing-more-details" className="lf-more-body">
           <div className="lf-group">The unit</div>
@@ -617,7 +722,6 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
             </label>
           ) : null}
           <div className="lf-field"><span id="lf-smoking-label" className="lf-label">Smoking</span><Chips id="lf-smoking" options={[['no', 'Not allowed'], ['outdoor', 'Outdoor only'], ['yes', 'Allowed']]} value={form.allows_smoking} onChange={(v) => set({ allows_smoking: v })} cols={3} /></div>
-          <div className="lf-field"><span id="lf-parking-label" className="lf-label">Parking</span><Chips id="lf-parking" options={[['no', 'Not included'], ['yes', 'Included']]} value={form.parking_included} onChange={(v) => set({ parking_included: v })} cols={2} /></div>
           <label className="lf-field" htmlFor="lf-landlord-phone">
             {label('lf-landlord-phone', 'Landlord’s phone', true)}
             <input id="lf-landlord-phone" type="tel" inputMode="tel" autoComplete="off" enterKeyHint="next" value={form.landlord_phone} onChange={(e) => set({ landlord_phone: e.target.value })} placeholder="(416) 555-0199" className="lf-input" />
@@ -625,8 +729,8 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
 
           {/* BOARD DETAILS (lib/boardDetails.js): one 44px toggle row, collapsed on every open. What the
               board's forms ask for, typed once here and read by Form data once a tenant is accepted.
-              Nothing here is required, a criterion, or read by Fit. The move in date (possession_date)
-              is asked with the basics. */}
+              Nothing here is required, a criterion, or read by Fit. The date the unit is available
+              (possession_date) is asked with the basics, and no deposit is asked for at all. */}
           <button type="button" onClick={() => setBoardOpen((o) => !o)} aria-expanded={boardOpen} aria-controls="listing-board-details" className="lf-board-toggle">
             <span className="lf-group lf-group-inline">Board details (optional)</span>
             <span className={`m-chev ${boardOpen ? 'open' : ''}`} aria-hidden="true" style={{ flexShrink: 0, display: 'inline-flex' }}><Icon name="chevronD" size={16} /></span>
@@ -650,7 +754,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
               {[['lease_term_months', 'Lease term (months)', '12'], ['parking_spaces', 'Parking spaces', '1']].map(([k, text, ph]) => (
                 <label className="lf-field" key={k} htmlFor={`lf-${k}`}>
                   {label(`lf-${k}`, text)}
-                  <input id={`lf-${k}`} type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" enterKeyHint="next" value={form[k]} onChange={(e) => set({ [k]: e.target.value.replace(/[^\d]/g, '') })} placeholder={ph} className="lf-input lf-input-short" />
+                  <NumberInput id={`lf-${k}`} enterKeyHint="next" value={form[k]} onChange={(v) => set({ [k]: v })} placeholder={ph} className="lf-input lf-input-short" />
                 </label>
               ))}
               <label className="lf-field" htmlFor="lf-locker">
@@ -671,18 +775,6 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
                   <select id={`lf-${k}`} value={form[k]} onChange={(e) => set({ [k]: e.target.value })} className="lf-input">
                     <option value="">Not entered</option><option value="yes">Included</option><option value="no">Not included</option>
                   </select>
-                </label>
-              ))}
-              {/* The province's deposits alone (lib/boardDetails.js depositRules), each against the rent typed above. */}
-              <div className="lf-group">Deposits</div>
-              <p className="lf-help" style={{ marginTop: 0 }}>{rules.line}</p>
-              {rules.fields.map((f) => (
-                <label className="lf-field" key={f.key} htmlFor={`lf-${f.key}`}>
-                  {label(`lf-${f.key}`, `${f.label} (CAD)`)}
-                  <input id={`lf-${f.key}`} type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" enterKeyHint="next" value={form[f.key]} onChange={(e) => set({ [f.key]: e.target.value.replace(/[^\d]/g, '') })}
-                    placeholder={f.cap === 'half' && rentNum ? String(Math.floor(rentNum / 2)) : f.cap === 'month' && rentNum ? String(rentNum) : '0'}
-                    className="lf-input lf-input-short" aria-invalid={depositError(f.key) ? 'true' : undefined} />
-                  <span className={`lf-help${depositError(f.key) ? ' lf-help-err' : ''}`}>{depositError(f.key) || f.note}</span>
                 </label>
               ))}
             </div>
@@ -768,7 +860,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
             <div className="lf-sec" data-sec="1"><div className="lf-sec-h">Where is it?</div>{stepWhere}</div>
             <div className="lf-sec" data-sec="2"><div className="lf-sec-h">Rent and basics</div>{stepBasics}</div>
             <div className="lf-sec" data-sec="3"><div className="lf-sec-h">Your landlord client</div>{stepLandlord}{details}{advanced}</div>
-            <div className="lf-preview-under"><ListingPreview form={form} realtor={realtor} /></div>
+            <div className="lf-preview-under"><ListingPreview form={form} realtor={realtor} feedback={feedback} /></div>
           </div>
           <div className="lf-foot">
             {afterCreate ? (
@@ -781,7 +873,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
             {afterCreate ? <button type="button" onClick={afterCreate.onContinue} className="lf-btn lf-btn-red" data-after-create-continue="">Continue</button> : primary}
           </div>
         </div>
-        <aside className="lf-aside"><ListingPreview form={form} realtor={realtor} /></aside>
+        <aside className="lf-aside"><ListingPreview form={form} realtor={realtor} feedback={feedback} /></aside>
       </div>
     </div>
   );
@@ -853,6 +945,10 @@ const LF_CSS = css.global`
   .lf-rent-sign { position: absolute; left: 16px; font-size: 28px; font-weight: 700; color: ${C.ink}; pointer-events: none; }
   .lf-rent-per { position: absolute; right: 16px; font-size: var(--t-body-2); color: ${C.inkMute}; pointer-events: none; }
   .lf-rent-input { min-height: 64px; padding-left: 40px; padding-right: 88px; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+  .lf-unit { position: relative; display: flex; align-items: center; max-width: 240px; }
+  .lf-unit-input { padding-right: 56px; font-variant-numeric: tabular-nums; }
+  .lf-unit-word { position: absolute; right: 14px; font-size: var(--t-body-2); color: ${C.inkMute}; pointer-events: none; }
+  .lf-pabout { margin: var(--s-3) 0 0; font-size: var(--t-body-2); color: ${C.inkSoft}; line-height: var(--lh-body); white-space: pre-line; overflow-wrap: anywhere; text-wrap: pretty; }
   .lf-err { display: block; font-size: var(--t-body-2); color: ${C.danger}; line-height: 1.4; margin: 0; }
   .lf-help { display: block; font-size: 13px; color: ${C.inkMute}; line-height: 1.5; text-wrap: balance; }
   .lf-help-err { color: ${C.danger}; }

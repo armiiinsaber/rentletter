@@ -1,7 +1,9 @@
 // components/apply/ListingGallery.js
 // The listing's photos on the apply page (lib/listingPhotos.js, pages/api/invite/resolve.js).
-// The cover is one large frame at the top. The rest follow in a row the tenant swipes, with a
-// small counter ("1 of 8"). A tap on any photo opens the viewer: the whole screen, a swipe moves
+// The cover is one large frame at the top; with bleed, under 640px it runs edge to edge at the very
+// top of the page, under the bar, with square corners, the way a marketplace listing leads with its
+// photo. What the page hands in as children sits right under the cover (the listing's short
+// description). The rest follow in a row the tenant swipes, with a small counter ("1 of 8"). A tap on any photo opens the viewer: the whole screen, a swipe moves
 // between photos, a pinch or a double tap zooms, and a drag moves a zoomed photo. The viewer is an
 // instrument surface (components/theme.js inst): the same near black in both themes.
 //
@@ -150,7 +152,7 @@ function Viewer({ photos, start, label, onClose }) {
   );
 }
 
-export default function ListingGallery({ photos, label = 'the listing' }) {
+export default function ListingGallery({ photos, label = 'the listing', bleed = false, children = null }) {
   const list = Array.isArray(photos) ? photos.filter((p) => p && p.url) : [];
   const [open, setOpen] = useState(null); // the index the viewer opened on
   const [seen, setSeen] = useState(0); // the photo of the row that is in view
@@ -172,11 +174,12 @@ export default function ListingGallery({ photos, label = 'the listing' }) {
   if (!list.length) return null;
   const ratio = (p) => (p.width > 0 && p.height > 0 ? clamp(p.width / p.height, 0.75, 1.9) : 1.5);
   return (
-    <section className="lg" aria-label={`Photos of ${label}`} data-listing-gallery="">
+    <section className={`lg${bleed ? ' lg-bleed' : ''}`} aria-label={`Photos of ${label}`} data-listing-gallery="" data-bleed={bleed ? '' : undefined}>
       <button type="button" className="lg-frame lg-cover" onClick={(e) => show(0, e)} aria-label={`Open photo 1 of ${list.length}`} data-gallery-cover="">
         {/* The cover: asked for first, at once, in a box that already has its size. */}
         <img className="lg-img" src={list[0].url} alt={`${label}, the cover photo`} width={list[0].width || 1500} height={list[0].height || 1000} loading="eager" fetchPriority="high" decoding="async" draggable={false} />
       </button>
+      {children ? <div className="lg-under">{children}</div> : null}
       {rest.length ? (
         <div className="lg-rest">
           <ul className="lg-row" ref={rowRef} onScroll={onRow} aria-label="More photos" data-gallery-row="">
@@ -204,6 +207,14 @@ export default function ListingGallery({ photos, label = 'the listing' }) {
         .lg-item { flex: 0 0 auto; height: clamp(132px, 38vw, 200px); scroll-snap-align: start; }
         .lg-thumb { height: 100%; border-radius: 18px; }
         .lg-count { position: absolute; right: 0; bottom: 0; font-size: 13px; font-weight: 600; color: ${C.inkMute}; font-variant-numeric: tabular-nums; line-height: 1.4; white-space: nowrap; }
+        .lg-under { margin-top: var(--s-3, 12px); }
+        /* A phone: the cover from edge to edge at the top of the page (the page's own gutter and top
+           space are taken back), square, with no shadow; what follows keeps the gutter. */
+        @media (max-width: 639.98px) {
+          .lg-bleed { margin: calc(-1 * var(--gap-section)) calc(-1 * var(--s-4)) var(--gap-card, 16px); }
+          .lg-bleed .lg-cover { border-radius: 0; box-shadow: none; aspect-ratio: 4 / 3; }
+          .lg-bleed .lg-under, .lg-bleed .lg-rest { margin-left: var(--s-4); margin-right: var(--s-4); }
+        }
         @media (min-width: 1024px) { .lg-frame { border-radius: 24px; } .lg-thumb { border-radius: 18px; } }
         @media (prefers-reduced-motion: no-preference) { .lg-row { scroll-behavior: smooth; } }
       `}</style>

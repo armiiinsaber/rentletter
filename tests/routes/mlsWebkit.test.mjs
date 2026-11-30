@@ -153,7 +153,7 @@ const LONG_ROWS = [
   ['Address', LONG.address],
   ['MLS number', 'C1234567'], ['Listing brokerage', `${LONG.brokerage}, ${LONG.brokerageAddress}, 416 555 0100`], ['Cooperating brokerage', LONG.coop], ['Commission', 'Half a month’s rent plus HST'],
   ['Possession', 'December 1, 2026'], ['Lease term', '12 months'], ['Heat', 'Included'], ['Hydro', 'Not entered'], ['Water', 'Not included'],
-  ['Parking spaces', '1'], ['Locker', 'B12'], ['Furnished', 'No'], ['Last month’s rent deposit', '$2,600'], ['Key deposit', '$50'],
+  ['Parking spaces', '1'], ['Locker', 'B12'], ['Furnished', 'No'],
 ];
 const BOARD = { mls: 'C1234567', address: '8 Sample Ave, Toronto', phone: '416 555 0100', coop: 'Other Realty', commission: 'Half a month’s rent plus HST', possession: '2026-12-01', term: '12', parking: '1', locker: 'B12', lastMonth: '2600', key: '50' };
 const RUNS = {
@@ -194,11 +194,10 @@ async function fillBoard(sheet, page) {
   await sheet.getByLabel('Furnished').selectOption('no');
   // Three states each: Heat and Water included, Hydro not included, through the selects.
   await sheet.getByLabel('Heat').selectOption('yes'); await sheet.getByLabel('Hydro').selectOption('no'); await sheet.getByLabel('Water').selectOption('yes');
-  await sheet.getByLabel('Last month’s rent deposit (CAD)').fill(BOARD.lastMonth);
-  await sheet.getByLabel('Key deposit (CAD)').fill(BOARD.key);
+  // The form no longer asks for a deposit, in any province: no field and no line about one.
   const text = plain(await sheet.locator('[data-board-details]').innerText());
-  assert.match(text, /In Ontario only a rent deposit of at most one month/);
-  assert.equal(await sheet.getByLabel(/Security deposit/).count(), 0, 'Ontario: no security deposit');
+  assert.doesNotMatch(text, /deposit/i, 'Board details names no deposit');
+  assert.equal(await sheet.getByLabel(/deposit/i).count(), 0, 'and has no deposit field');
   await page.waitForTimeout(200);
 }
 
@@ -216,7 +215,7 @@ async function walk(type, opts, tag) {
     // A phone: three steps. The address; the rent, the bedrooms and the move in date; the landlord.
     await sheet.getByPlaceholder('88 Bay Street').fill(`${tag === 'wk' ? '12' : '14'} Board St, Toronto`);
     await sheet.getByRole('button', { name: 'Continue' }).click();
-    await sheet.getByPlaceholder('2400').fill('2600');
+    await sheet.getByPlaceholder('2,400').fill('2600');
     await sheet.locator('[data-chips="lf-beds"] [data-chip="2"]').click();
     await sheet.locator('[data-chips="lf-move"] [data-chip="__other"]').click();
     await sheet.getByLabel('Move in date').fill(BOARD.possession);
@@ -225,11 +224,8 @@ async function walk(type, opts, tag) {
     await sheet.getByPlaceholder('owner@email.com').fill('owner@example.com');
     await fillBoard(sheet, page);
     if (tag === 'wk') { await sheet.locator('[data-board-details]').evaluate((el) => el.scrollIntoView({ block: 'start', behavior: 'instant' })); await page.waitForTimeout(400); await shot(page, 'board-details-390'); }
-    // A deposit above the cap blocks the save with the sentence; back within it, the listing is created.
-    await sheet.getByLabel('Last month’s rent deposit (CAD)').fill('2601');
-    assert.ok(await sheet.getByRole('button', { name: 'Create listing' }).isDisabled(), 'above the cap: no save');
-    assert.match(plain(await sheet.innerText()), /At most \$2,600 on this rent\./);
-    await sheet.getByLabel('Last month’s rent deposit (CAD)').fill('2600');
+    // With no deposit to enter, nothing about one can hold the save back: the listing is created.
+    assert.equal(await sheet.getByRole('button', { name: 'Create listing' }).isDisabled(), false, 'the save is not held back');
     await sheet.getByRole('button', { name: 'Create listing' }).click();
     // After the save the screen is the apply link; the listing opens from it.
     await page.locator('[data-listing-done] [data-apply-link]').waitFor({ timeout: 60000 });
@@ -237,7 +233,8 @@ async function walk(type, opts, tag) {
     await page.waitForURL(/\/listing\//, { timeout: 60000 }); await page.waitForTimeout(600);
     await page.getByRole('button', { name: /^Details/ }).click(); await page.waitForTimeout(500);
     const rows = plain(await page.locator('[data-board-rows]').innerText());
-    for (const line of ['MLS number', 'C1234567', 'Demo Realty, 8 Sample Ave, Toronto, 416 555 0100', 'Other Realty', 'Half a month’s rent plus HST', 'December 1, 2026', '12 months', 'B12', '$2,600', '$50']) assert.ok(rows.includes(line), `the Details fold shows ${line}: ${rows}`);
+    for (const line of ['MLS number', 'C1234567', 'Demo Realty, 8 Sample Ave, Toronto, 416 555 0100', 'Other Realty', 'Half a month’s rent plus HST', 'December 1, 2026', '12 months', 'B12']) assert.ok(rows.includes(line), `the Details fold shows ${line}: ${rows}`);
+    assert.doesNotMatch(rows, /deposit/i, 'the Details fold lists no deposit');
     await utilitiesAt(page, tag, 'set', [['Heat', 'Included'], ['Hydro', 'Not included'], ['Water', 'Included']]);
     // Edited to Hydro not entered and Water not included: the three states side by side.
     walkStep('the utilities in three states');
@@ -282,7 +279,7 @@ async function walk(type, opts, tag) {
     await page.goto(page.url(), { waitUntil: 'load', timeout: 120000 });
     assert.equal(plain(await page.locator('h1').first().innerText()).trim(), LONG.address, 'the title follows the new address');
     await page.getByRole('button', { name: /^Details/ }).click(); await page.waitForTimeout(500);
-    await detailsAt(page, tag, LONG_ROWS, 25);
+    await detailsAt(page, tag, LONG_ROWS, 23); // two fewer than before: the fold no longer lists the two deposits
     // 2. The profile: the brokerage address and the board.
     walkStep('the profile fields');
     await page.goto('/profile', { waitUntil: 'load', timeout: 120000 });
@@ -318,6 +315,9 @@ async function walk(type, opts, tag) {
     if (await warn.count()) await warn.click();
     await edit.waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {}); await page.waitForTimeout(600);
     await json(`/__fake/seed-parties?link=${run.link}`);
+    // The deposits Form data reads were stored before the form stopped asking for them: a saved
+    // edit leaves them exactly as they are (it never sends a deposit), and Form data still shows them.
+    await json(`/__fake/state?listing=${run.listing}&set=${encodeURIComponent(JSON.stringify({ deposit_last_month: 2600, deposit_key: 50 }))}`);
     const rented = await api(page, '/api/listings/status', { listingId: run.listing, status: 'rented', rentedLinkId: run.link, notify: false });
     assert.equal(rented.status, 200, JSON.stringify(rented.body));
     walkStep('form data after acceptance');

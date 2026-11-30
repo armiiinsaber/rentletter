@@ -3,7 +3,7 @@
 // match the codebase. Import { GlobalStyle, Wordmark, Icon, ScrollHeader,
 // TickMeter } where needed.
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { C, RGB, R, SH, EASE, FONT } from './theme';
 import { inDark } from './themeHead';
 import { noWidow } from '../lib/typeset';
@@ -11,6 +11,7 @@ import { LOGO } from '../lib/brand/logoPaths';
 import { PRESS_CSS, NAV_CSS, HIT_CSS, DURATION, CURVE } from '../lib/motion';
 import Sheet, { SHEET_PAGE_CSS } from './Sheet';
 import { Pending } from './brand/Loader';
+import { formatNumber, formatTyped, numberInputMode } from '../lib/numberFormat';
 
 // THE PRESS as the installed app answers a finger: 0.97, about 120ms down and as long back.
 // lib/motion.js decides when it shows; this sets how far and how fast, after its PRESS_CSS. Under
@@ -368,6 +369,29 @@ export const GlobalStyle = () => (
     }
   `}</style>
 );
+
+// A field for money or a count (lib/numberFormat.js): what is typed shows with its thousands
+// separators, and a dollar sign when money is set, while the value handed to onChange stays the
+// plain number as a string of digits. The caret is put back after the digit it stood after, so a
+// separator arriving or going never moves it. On a phone the number pad opens (inputMode numeric,
+// or decimal where the field takes cents). Every other prop goes to the input as it is.
+export function NumberInput({ value, onChange, money = false, cents = false, autoComplete = 'off', ...rest }) {
+  const ref = useRef(null);
+  const caret = useRef(null);
+  // A keystroke that changes nothing (a letter) still draws again, so the caret is put back.
+  const [, redraw] = useState(0);
+  useLayoutEffect(() => {
+    const at = caret.current; caret.current = null;
+    const el = ref.current;
+    if (at == null || !el || document.activeElement !== el) return;
+    try { el.setSelectionRange(at, at); } catch (e) { /* an input that takes no selection */ }
+  });
+  return (
+    <input ref={ref} type="text" inputMode={numberInputMode({ cents })} autoComplete={autoComplete || 'off'} data-number={money ? 'money' : 'count'} {...rest}
+      value={formatNumber(value, { money, cents })}
+      onChange={(e) => { const r = formatTyped(e.target.value, e.target.selectionStart, { money, cents }); caret.current = r.caret; redraw((n) => n + 1); onChange(r.plain); }} />
+  );
+}
 
 // ─── STATUS PILLS: a list of short facts, one pill each ─────
 // <StatusPills items={['2 applicants', { text: 'report not sent', action: true }]} />. The one

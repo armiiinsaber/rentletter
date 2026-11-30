@@ -24,11 +24,12 @@ test('it saves exactly what it saved: every field, the same shape', () => {
   assert.equal(p.pref_rent_to_income_max_pct, 35);
   for (const k of ['pref_requires_landlord_reference', 'pref_requires_employer_verification', 'pref_ask_credit_report', 'pref_guarantor_accepted']) assert.equal(typeof p[k], 'boolean', k);
   assert.equal(p.possession_date, '2026-12-01'); assert.equal(p.lease_term_months, 12); assert.equal(p.utilities_heat, true); assert.equal(p.utilities_hydro, false); assert.equal(p.utilities_water, null); assert.equal(p.furnished, false);
-  assert.equal(p.deposit_last_month, 2400); assert.equal(p.deposit_key, 50);
-  for (const k of BOARD_FIELDS) assert.ok(k in p || /deposit_(security|pet)/.test(k), `${k} is written (BC deposits only in BC)`);
+  // No deposit is sent any more, whatever the form holds: the stored value stays as it is.
+  for (const k of BOARD_FIELDS) { if (/^deposit_/.test(k)) assert.equal(k in p, false, `${k} is not sent`); else assert.ok(k in p, `${k} is written`); }
+  assert.deepEqual(F.FORM_BOARD_FIELDS, BOARD_FIELDS.filter((k) => !/^deposit_/.test(k)));
   assert.equal(F.listingPayload({ ...F.EMPTY_LISTING_FORM, address: 'x' }).province, undefined, 'no province unless asked');
   // The component saves through it and nothing else.
-  assert.match(src, /const buildPayload = \(\) => listingPayload\(form, \{ askProvince, province, depositProvince \}\);/);
+  assert.match(src, /const buildPayload = \(\) => listingPayload\(form, \{ askProvince, province, depositProvince, feedback \}\);/);
   assert.match(src, /const req = \{\n    address:/, 'the required set is unchanged');
 });
 

@@ -136,7 +136,7 @@ export default function ReportPage({ token, payload, answers: initial, state, sa
         {/* The realtor's name and brokerage beside the logo while they keep 200px; on a narrow phone, under it. */}
         <ReportBrand realtor={realtor} />
         <h1 className="t-d1 rr-addr" style={{ color: C.ink, margin: 0, overflowWrap: 'anywhere', textWrap: 'balance' }}>{listing.address}</h1>
-        <StatusPills label="The unit" items={[listing.rent != null ? `${money(listing.rent)} per month` : null, listing.bedroomsLabel || null]} style={{ marginTop: 'var(--s-3)' }} />
+        <StatusPills label="The unit" items={[listing.rent != null ? `${money(listing.rent)} per month` : null, listing.bedroomsLabel || null, ...(Array.isArray(listing.unitFacts) ? listing.unitFacts : [])]} style={{ marginTop: 'var(--s-3)' }} />
         <div style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, marginTop: 'var(--s-2)', textWrap: 'balance' }}>
           Prepared {longDate(payload.generatedAt)}{listing.landlordName ? ` for ${listing.landlordName}` : ''}
         </div>

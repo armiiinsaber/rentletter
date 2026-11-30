@@ -2,12 +2,15 @@
 // One listing on the realtor's Listings view (components/dashboard/HomeView.js), as a card: white,
 // 24px corners, a soft shadow, lifting 2px under a pointer that hovers. Everything on it comes from
 // the board (components/dashboard/board.js cardOf, the one source):
-//   the top row: the address in the display face with the rent and the unit type under it; the
+//   the cover photo, when the listing has one: a short banner across the top of the card, cropped
+//     to fill, with the card's own corners. A listing with no photo is drawn exactly as before.
+//   the top row: the address in the display face with the rent, the unit (its dens too) and when
+//     it is available under it; the
 //     applicants as overlapping initials (up to four, then +N); a round button that copies the apply
 //     link ("Copied" for a second); and the card's one main action as a dark pill with an arrow:
 //     Send report, Check documents, Ask for documents, Call the employer, or Open.
 //   the progress strip: six equal segments, Invited, Applied, Documents, Employer called, Report,
-//     Rented, with their names under them; done in ink, the current one red, a stage passed over
+//     Leased, with their names under them; done in ink, the current one red, a stage passed over
 //     (not done, a later one done) outlined in ink and read as skipped, the rest grey at 3 to 1
 //     or more against the card in both themes (ruleDark, tests/themeContrast.test.mjs).
 //   the status line: a red dot when the listing has something in Needs you, the next step in words,
@@ -27,6 +30,8 @@ import { linkProps, go, prefetch } from '../nav/routes';
 import { actionHref } from '../../lib/actions.js';
 import { STAGES } from './board';
 import { Pending } from '../brand/Loader';
+import { unitLine } from '../../lib/unitType';
+import { availabilityLabel } from '../../lib/unitRules';
 
 const money = (n) => (n ? `$${Number(n).toLocaleString('en-CA')}` : 'No rent set');
 
@@ -44,7 +49,7 @@ const SEG_CLASS = { current: ' lc-cur', done: ' lc-done', skipped: ' lc-skip', t
 const SEG_SAID = { current: ', current', done: ', done', skipped: ', skipped', todo: ', not yet' };
 export function Strip({ stage, labels = true }) {
   const at = stage && stage.current != null ? STAGES[stage.current] : null;
-  const said = stage && stage.rented ? 'Rented' : at ? `At ${at}` : 'Closed';
+  const said = stage && stage.rented ? 'Leased' : at ? `At ${at}` : 'Closed';
   return (
     <ol className={`lc-strip${labels ? '' : ' lc-strip-bare'}`} aria-label={`Progress. ${said}`} data-strip={stage && stage.current != null ? stage.current : stage && stage.rented ? 'rented' : 'closed'}>
       {STAGES.map((name, i) => {
@@ -98,15 +103,20 @@ function CopyLink({ link, label }) {
 }
 
 // send: { state: 'sending' | 'sent' | 'failed', note } for this listing's report, from the page.
-export default function ListingCard({ listing, row, card, paths, selecting = false, picked = false, onPick = null, onSend = null, send = null }) {
+// cover: the link to the listing's cover photo, or null.
+export default function ListingCard({ listing, row, card, paths, selecting = false, picked = false, onPick = null, onSend = null, send = null, cover = null }) {
   const href = paths.listing(listing.id);
   const open = () => go(href);
   const next = card.next;
   const label = row.label;
   // Each fact whole on its line, its separator after it, so a line never starts with a dot.
   const factsOf = (list) => list.filter(Boolean).map((f, i, all) => <span key={f} className="lc-fact">{f}{i < all.length - 1 ? ' ·' : ''}</span>).reduce((out, x, i) => (i ? [...out, ' ', x] : [x]), []);
-  const facts = factsOf([money(row.rent), row.beds || null]);
-  const phoneFacts = factsOf([money(row.rent), row.beds || null, `${card.applicants} applicant${card.applicants === 1 ? '' : 's'}`]);
+  // The unit with its dens ("2 bed + den") and, on an open listing, when it is available, from the
+  // listing itself (lib/unitType.js, lib/unitRules.js); a listing from before db/030 reads as it did.
+  const unit = unitLine(listing) || row.beds || null;
+  const available = row.open && 'dens' in listing ? availabilityLabel(listing) || null : null;
+  const facts = factsOf([money(row.rent), unit, available]);
+  const phoneFacts = factsOf([money(row.rent), unit, available, `${card.applicants} applicant${card.applicants === 1 ? '' : 's'}`]);
   // The main action: Send report asks the page for its sheet; every other step opens the listing where it is done.
   const stepHref = next.item ? actionHref(next.item, paths) : href;
   const sending = send && send.state === 'sending'; const sent = send && send.state === 'sent';
@@ -120,8 +130,10 @@ export default function ListingCard({ listing, row, card, paths, selecting = fal
     </a>
   );
   return (
-    <article className={`lc${row.open ? '' : ' lc-closed'}${selecting ? ' lc-selecting' : ''}${picked ? ' lc-picked' : ''}`} data-listing-card={listing.id} data-tap-card="" data-press="card"
+    <article className={`lc${row.open ? '' : ' lc-closed'}${selecting ? ' lc-selecting' : ''}${picked ? ' lc-picked' : ''}${cover ? ' lc-has-cover' : ''}`} data-listing-card={listing.id} data-tap-card="" data-press="card"
       onClick={cardTap(open)} onPointerDown={() => prefetch(href)}>
+      {/* The cover: decoration beside the address, which names the listing, so it has no words of its own. */}
+      {cover ? <span className="lc-cover" data-card-cover="" aria-hidden="true"><img src={cover} alt="" loading="lazy" decoding="async" draggable={false} /></span> : null}
       {selecting ? (
         <label className="lc-pick" data-own-action="">
           <input type="checkbox" className="hv-check" checked={picked} onChange={() => onPick && onPick(listing.id)} aria-label={`Select ${label}`} data-card-check={listing.id} />
@@ -158,6 +170,13 @@ export function ListingCardStyles() {
       .lc { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; grid-template-areas: 'id people copy act' 'strip strip strip strip' 'status status status status'; align-items: center; column-gap: var(--s-3); row-gap: var(--s-4); min-width: 0; padding: var(--s-5); background: ${C.card}; border-radius: 24px; color: ${C.ink}; cursor: pointer; box-shadow: 0 1px 2px rgba(var(--c-shadow-rgb), 0.05), 0 10px 30px rgba(var(--c-shadow-rgb), 0.06); }
       .lc::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 2px 4px rgba(var(--c-shadow-rgb), 0.06), 0 18px 40px rgba(var(--c-shadow-rgb), 0.1); opacity: 0; pointer-events: none; }
       .lc:focus-within { box-shadow: 0 0 0 2px ${C.ink}, 0 10px 30px rgba(var(--c-shadow-rgb), 0.06); }
+      /* The cover: a short banner over the card's top, from edge to edge, with the card's corners.
+         The card's own padding makes its room, so the rows under it sit where they always did. */
+      .lc-has-cover { --lc-cover: 132px; padding-top: calc(var(--lc-cover) + var(--s-5)); }
+      .lc-cover { position: absolute; left: 0; right: 0; top: 0; height: var(--lc-cover); border-radius: 24px 24px 0 0; overflow: hidden; background: ${C.paperDeep}; pointer-events: none; }
+      .lc-cover img { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
+      .lc-closed .lc-cover img { opacity: 0.6; }
+      .lc-has-cover .lc-pick { top: calc(var(--lc-cover) + 14px); }
       .lc-selecting { padding-left: calc(var(--s-5) + 36px); }
       /* 44 by 44 of its own: no hit area drawn over the checkbox (lib/motion.js installHitAreas). */
       .lc-picked { box-shadow: 0 0 0 2px ${C.ink}, 0 10px 30px rgba(var(--c-shadow-rgb), 0.06); }
@@ -236,6 +255,9 @@ export function ListingCardStyles() {
       /* Under 1024px: compact. The names of the stages go; the main action moves beside the status. */
       @media (max-width: 1023.98px) {
         .lc { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'id copy' 'strip strip' 'foot foot'; column-gap: var(--s-3); row-gap: var(--s-3); padding: var(--s-4); border-radius: 22px; }
+        .lc-has-cover { --lc-cover: 112px; padding-top: calc(var(--lc-cover) + var(--s-4)); }
+        .lc-cover { border-radius: 22px 22px 0 0; }
+        .lc-has-cover .lc-pick { top: calc(var(--lc-cover) + 8px); }
         /* The status and the main action share a row while the status keeps 150px; narrower, the
            action goes under it, at the right. */
         .lc-foot { grid-area: foot; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); min-width: 0; }
@@ -252,7 +274,7 @@ export function ListingCardStyles() {
         .lc-bar { height: 5px; }
         .lc-act { padding: 0 var(--s-3) 0 var(--s-4); }
       }
-      @media (max-width: 344.98px) { .lc { padding: var(--s-3); } .lc-act { padding: 0 var(--s-3); } }
+      @media (max-width: 344.98px) { .lc { padding: var(--s-3); } .lc-has-cover { padding-top: calc(var(--lc-cover) + var(--s-3)); } .lc-act { padding: 0 var(--s-3); } }
       @media (min-width: 1920px) { .lc-addr { font-size: 24px; } .lc-facts, .lc-status { font-size: 15px; } .lc-seg-t { font-size: 13px; } }
     `}</style>
   );

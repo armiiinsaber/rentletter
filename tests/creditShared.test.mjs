@@ -205,7 +205,8 @@ test('the copy and the switch: optional everywhere, the consent sentence names w
   assert.doesNotMatch(src('lib/nudges.js'), /credit report is required|credit report\./i);
   assert.doesNotMatch(src('lib/fitScore.js'), /pref_ask_credit_report/, 'the switch is not a criterion');
   assert.doesNotMatch(src('lib/reportSnapshot.js'), /pref_ask_credit_report/, 'and not on the criteria line');
-  assert.match(src('components/listings/ListingSetupModal.js'), /pref_ask_credit_report: false/);
+  // Asked on a new listing by default (all four of the listing's asks are checked), and still never required.
+  assert.match(src('components/listings/ListingSetupModal.js'), /pref_ask_credit_report: true/);
   assert.match(src('lib/realtorWrites.js'), /'pref_ask_credit_report'/);
   assert.match(src('db/credit-shared.sql'), /ADD COLUMN IF NOT EXISTS pref_ask_credit_report boolean NOT NULL DEFAULT false/);
   assert.doesNotMatch(src('db/credit-shared.sql'), /[\u2014\u2013]/);

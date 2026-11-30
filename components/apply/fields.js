@@ -7,6 +7,7 @@ import { useId } from 'react';
 import { C } from '../theme';
 import { noWidow } from '../../lib/typeset';
 import { cardTap } from '../../lib/motion';
+import { NumberInput } from '../ui';
 
 const Label = ({ children, required, htmlFor }) => (
   <label htmlFor={htmlFor} className="mp-label" style={{ display: 'block' }}>{children}{required && <span aria-hidden="true" style={{ marginLeft: 4 }}>*</span>}</label>
@@ -17,15 +18,20 @@ const Under = ({ error, hint }) => (error
 
 // autoComplete, enterKeyHint and field (the input's data-field, so a page can focus one field by
 // its name) are optional: left out, the input is as it always was.
-export function Field({ label, value, onChange, onBlur, placeholder, type = 'text', required, error, hint, inputMode, autoComplete, enterKeyHint, field }) {
+// format 'money' or 'count': the field shows the number as it is typed, with its separators and,
+// for money, the dollar sign, and opens the number pad on a phone (components/ui.js NumberInput,
+// lib/numberFormat.js); onChange still gets the plain number. under: a quiet line below the hint.
+export function Field({ label, value, onChange, onBlur, placeholder, type = 'text', required, error, hint, inputMode, autoComplete, enterKeyHint, field, format = null, under = null }) {
   const id = useId();
+  const shared = { id, autoComplete, enterKeyHint, 'data-field': field, placeholder, onBlur, 'aria-required': required || undefined, 'aria-invalid': error ? true : undefined, className: 'mp-input', style: { marginTop: 'var(--gap-line)', borderColor: error ? C.danger : undefined } };
   return (
     <div>
       <Label required={required} htmlFor={id}>{label}</Label>
-      <input id={id} type={type} inputMode={inputMode} autoComplete={autoComplete} enterKeyHint={enterKeyHint} data-field={field} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} onBlur={onBlur}
-        aria-required={required || undefined} aria-invalid={error ? true : undefined} className="mp-input"
-        style={{ marginTop: 'var(--gap-line)', borderColor: error ? C.danger : undefined }} />
+      {format
+        ? <NumberInput {...shared} money={format === 'money'} value={value == null ? '' : String(value)} onChange={onChange} />
+        : <input {...shared} type={type} inputMode={inputMode} value={value} onChange={(e) => onChange(e.target.value)} />}
       <Under error={error} hint={hint} />
+      {under && !error ? <div className="mp-note" data-field-under={field || ''} style={{ marginTop: 'var(--gap-line)' }}>{noWidow(under)}</div> : null}
     </div>
   );
 }
@@ -41,7 +47,7 @@ export function Textarea({ label, value, onChange, placeholder }) {
   );
 }
 
-export function SelectField({ label, value, onChange, options, field }) {
+export function SelectField({ label, value, onChange, options, field, hint }) {
   const id = useId();
   return (
     <div>
@@ -49,6 +55,7 @@ export function SelectField({ label, value, onChange, options, field }) {
       <select id={id} data-field={field} value={value} onChange={(e) => onChange(e.target.value)} className="mp-input" style={{ marginTop: 'var(--gap-line)', appearance: 'none', cursor: 'pointer' }}>
         {options.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
       </select>
+      <Under hint={hint} />
     </div>
   );
 }

@@ -117,7 +117,7 @@ test('fifteen photos, in the order the realtor sets, the first the cover', async
     const over = await send(jpeg());
     assert.equal(over.code, 409); assert.equal(over.body.error, P.TOO_MANY_MESSAGE);
     assert.equal(stored(s).length, 15, 'the sixteenth is not stored');
-    assert.deepEqual((await ask({ action: 'probe' })).body, { available: true });
+    assert.deepEqual((await ask({ action: 'probe' })).body, { available: true, feedback: true });
     const listed = (await ask({ listingId: 'L1', action: 'list' })).body;
     assert.equal(listed.available, true);
     assert.deepEqual(listed.photos.map((p) => p.width), Array.from({ length: 15 }, (_, i) => 1000 + i), 'in the order added, and 10 comes after 9');
@@ -159,7 +159,7 @@ test('before db/028 has run, photos are off and nothing is written', async () =>
   try {
     const listed = await ask({ listingId: 'L1', action: 'list' });
     assert.equal(listed.code, 200); assert.deepEqual(listed.body, { available: false, photos: [] });
-    assert.deepEqual((await ask({ action: 'probe' })).body, { available: false });
+    assert.deepEqual((await ask({ action: 'probe' })).body, { available: false, feedback: false });
     const res = await send(jpeg());
     assert.equal(res.code, 503); assert.equal(res.body.available, false);
     assert.equal(stored(s).length, 0);

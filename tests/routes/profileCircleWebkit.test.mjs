@@ -268,17 +268,23 @@ async function tenantWalk(browser) {
   // The name, edited in place.
   const page = await signIn(ctx, 'who=61');
   await page.locator('[data-section-edit="contact"]').click();
-  const nameField = page.locator('[data-section-form="contact"] [data-field="fullName"]');
+  // The name is asked as a first and a last name (db/030); the stored full name opens split at its last space.
+  const nameField = page.locator('[data-section-form="contact"] [data-field="firstName"]');
+  const lastField = page.locator('[data-section-form="contact"] [data-field="lastName"]');
   await nameField.waitFor({ timeout: 10000 });
-  assert.deepEqual(await nameField.evaluate((e) => [e.type, e.autocomplete]), ['text', 'name']);
+  assert.deepEqual(await nameField.evaluate((e) => [e.type, e.autocomplete]), ['text', 'given-name']);
+  assert.deepEqual(await lastField.evaluate((e) => [e.type, e.autocomplete]), ['text', 'family-name']);
+  assert.equal(await page.locator('[data-section-form="contact"] [data-field="fullName"]').count(), 0, 'no single full name field');
+  assert.deepEqual([await nameField.inputValue(), await lastField.inputValue()], ['Maximiliano Castellanos', 'Ruiz']);
   const phoneField = page.locator('[data-section-form="contact"] [data-field="phone"]');
   assert.deepEqual(await phoneField.evaluate((e) => [e.type, e.autocomplete, e.inputMode]), ['tel', 'tel', 'tel']);
-  await nameField.fill('Maximiliano Castellanos');
+  await nameField.fill('Maximiliano'); await lastField.fill('Castellanos');
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/tenant/profile') && r.request().method() === 'POST');
   await page.locator('[data-section-save="contact"]').click();
   assert.equal((await saved).status(), 200);
   await page.locator('[data-section-edit="contact"]').waitFor({ timeout: 10000 });
-  assert.equal((await read(page)).fullName, 'Maximiliano Castellanos');
+  assert.equal((await read(page)).fullName, 'Maximiliano Castellanos', 'the full name is rebuilt from the two parts');
+  assert.deepEqual([(await read(page)).firstName, (await read(page)).lastName], ['Maximiliano', 'Castellanos']);
   assert.equal((await page.locator('[data-profile-name]').textContent()).trim(), 'Maximiliano Castellanos');
   // The phone, opened from its own row.
   await page.locator('[data-field-row="phone"]').click();
@@ -304,8 +310,9 @@ async function tenantWalk(browser) {
   await nameless.locator('[data-section-error="employment"]').waitFor({ timeout: 10000 });
   assert.match((await nameless.locator('[data-section-error="employment"]').textContent()).replace(/[\u00a0\u202f]/g, ' '), /name is required/i, 'no save without a name');
   await nameless.locator('[data-name-missing] button').click();
-  await nameless.waitForFunction(() => document.activeElement && document.activeElement.dataset.field === 'fullName', null, { timeout: 10000 });
-  await nameless.locator('[data-section-form="contact"] [data-field="fullName"]').fill('Valentina Castellanos');
+  await nameless.waitForFunction(() => document.activeElement && document.activeElement.dataset.field === 'firstName', null, { timeout: 10000 });
+  await nameless.locator('[data-section-form="contact"] [data-field="firstName"]').fill('Valentina');
+  await nameless.locator('[data-section-form="contact"] [data-field="lastName"]').fill('Castellanos');
   const fixed = nameless.waitForResponse((r) => r.url().endsWith('/api/tenant/profile') && r.request().method() === 'POST');
   await nameless.locator('[data-section-save="contact"]').click();
   assert.equal((await fixed).status(), 200, 'it saves once it has a name');

@@ -74,12 +74,17 @@
 --   address                             text
 --   monthly_rent                        integer
 --   property_type                       text                  check (see below)   (db/028-listing-details-photos.sql; lib/unitType.js)
---   bedrooms                            text
+--   bedrooms                            text                                      (a value that carried its den, "1+den", is the plain count since db/030)
+--   dens                                smallint              check (see below)   (db/030-listing-feedback.sql; lib/unitType.js: 0 to 3, 3 reads 3 plus)
 --   bathrooms                           text                                      (db/028)
+--   square_feet                         integer               check (see below)   (db/030)
+--   available_now                       boolean                                   (db/030: true is available immediately; otherwise from possession_date)
+--   description                         text                  check (see below)   (db/030: the short description tenants read, plain text)
 --   allows_pets                         text                  default 'any'  check (see below)
 --   pets_note                           text                  check (see below)   (db/028)
 --   allows_smoking                      text                  default 'no'
 --   parking_included                    text                  default 'no'
+--   parking_details                     text                  check (see below)   (db/030: one short line when parking_included is 'yes')
 --   landlord_name                       text
 --   landlord_email                      text
 --   landlord_phone                      text
@@ -114,6 +119,8 @@
 --     coop_brokerage_name, coop_commission   text
 --     possession_date                        date
 --     lease_term_months, parking_spaces, deposit_last_month, deposit_key, deposit_security, deposit_pet   integer
+--       (the four deposit columns stay with whatever they hold; since the listing feedback work the
+--        listing form neither asks for them nor sends them, and no page but Form data shows them)
 --     utilities_heat, utilities_hydro, utilities_water, furnished   boolean, null when not set
 --     locker                                 text
 --
@@ -136,6 +143,12 @@
 --                                      'basement_apartment', 'loft', 'room'))                                              (db/028)
 --     listings_pets_note_check         CHECK (pets_note IS NULL OR char_length(pets_note) <= 140)                           (db/028)
 --     listings_rent_share_cap_check    CHECK (pref_rent_to_income_max_pct IS NULL OR pref_rent_to_income_max_pct BETWEEN 25 AND 50)   (db/028)
+--     listings_dens_check              CHECK (dens IS NULL OR dens BETWEEN 0 AND 3)                                         (db/030)
+--     listings_description_check       CHECK (description IS NULL OR char_length(description) <= 300)                       (db/030)
+--     listings_parking_details_check   CHECK (parking_details IS NULL OR char_length(parking_details) <= 80)                (db/030)
+--     listings_square_feet_check       CHECK (square_feet IS NULL OR square_feet BETWEEN 100 AND 20000)                     (db/030)
+--   db/030 adds those four by name, each only when no constraint of that name is on the table, and
+--   touches none of the others: listings_parking_included_check still allows 'no' and 'yes' alone.
 --
 -- public.listing_photos (db/028-listing-details-photos.sql). RLS on, no policy, nothing granted to
 -- anon or authenticated: service role only (lib/listingPhotos.js).
@@ -153,7 +166,8 @@
 --   id               bigint      generated always as identity  primary key
 --   listing_id       uuid        not null              no foreign key: a row outlives its listing
 --   listing_name, listing_address   text               as they were when the row was written
---   field            text        not null              'allows_pets' or 'pref_rent_to_income_max_pct'
+--   field            text        not null              'allows_pets' or 'pref_rent_to_income_max_pct'; db/030 adds
+--                                                      'bedrooms' and 'dens' (a "1+den" made 1 bedroom and 1 den)
 --   old_value, new_value   text
 --   changed_at       timestamptz not null  default now()
 --
@@ -370,3 +384,28 @@
 --   VIEW tenant_profile_about_english (security_invoker, nothing granted to anon or authenticated):
 --     id, about_me, about_me_lang, about_me_en_approved_at, and about_me_en only once it is
 --     approved. Read for a realtor only by lib/profileShareStore.js, behind an approved share.
+--
+-- ── listing feedback (db/030-listing-feedback.sql) ─────────────────────────────────────────────
+--   listings: dens, available_now, description, parking_details and square_feet with the four
+--     checks listed under public.listings above. Read by lib/unitType.js, lib/unitRules.js and
+--     lib/listingForm.js; none of them is read by Fit.
+--   applications.prepay_months   smallint, nullable   CHECK applications_prepay_months_range: null,
+--     or 1 to 12. The months of rent the applicant offered to pay upfront on that application
+--     (lib/tenantProfile.js applicationPrepay). Their own offer: never required, never read by Fit,
+--     never copied to a referred application (lib/referredCopy.js UNSHARED_COLUMNS). Null: no offer.
+--     The named checks on public.applications are, before and after: applications_prefill_source_check,
+--     applications_prefill_profile_pair and applications_prefill_record_whole (db/014).
+--   tenant_profiles: no column is added. facts gains firstName and lastName beside fullName, split
+--     at the last space of the full name; lib/tenantProfile.js withName keeps the three in step on
+--     every save (the two parts make the full name; facts with neither have them split from it).
+--     The share view tenant_profile_shareable is unchanged and still carries fullName alone.
+--     The named checks on public.tenant_profiles are untouched: tenant_profiles_no_fit_result,
+--     tenant_profiles_about_me_length, tenant_profiles_prepay_months_range, tenant_profiles_photo_whole,
+--     tenant_profiles_about_me_en_length, tenant_profiles_about_me_lang_code and
+--     tenant_profiles_about_me_en_approved_whole.
+--   public.tenant_name_split_030   one row per profile whose name db/030 split. RLS on, no policy,
+--     nothing granted to anon or authenticated: service role only.
+--     id                 bigint      generated always as identity  primary key
+--     tenant_profile_id  uuid        not null              no foreign key: a row outlives its profile
+--     full_name, first_name, last_name   text              as they were when the row was written
+--     split_at           timestamptz not null  default now()

@@ -9,7 +9,8 @@ import { createContext, useContext, useState } from 'react';
 import { C, R } from '../theme';
 import { Icon, StackedLines } from '../ui';
 import { Field, SelectField, ToggleField } from '../apply/fields';
-import { serializePets } from '../../lib/tenantProfile';
+import { joinName, serializePets } from '../../lib/tenantProfile';
+import { monthlyLine } from '../../lib/numberFormat';
 import { estimateNetIncome, TAX_YEAR } from '../../lib/taxEstimate';
 import { NBSP, noWidow, dateLong, money, moneyYr, moneyMo, count } from '../../lib/typeset';
 import { DURATION, CURVE, MOTION_QUERY } from '../../lib/motion';
@@ -334,6 +335,9 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
   const province = guessProvince(f);
   const refs = [1, 2].filter((n) => f[`reference${n}Name`]);
   const set = (k, v) => setDraft((d) => ({ ...d, [k]: v }));
+  // The name's two parts (the tenant's profile): the full name follows them as they are typed, the
+  // way the save rebuilds it (lib/tenantProfile.js withName), so what shows is what is stored.
+  const setName = (k, v) => setDraft((d) => { const n = { ...d, [k]: v }; n.fullName = joinName(n.firstName, n.lastName); return n; });
   const updateEmployment = (patch) => setDraft((d) => { const n = { ...d, ...patch }; n.businessName = n.employmentType === 'self-employed' ? n.employer : ''; return n; });
   const updateGross = (v) => setDraft((d) => { const n = { ...d, annualIncome: v }; if (n.netIncomeSource !== 'stated') n.netIncome = v ? String(estimateNetIncome(v, province).net || '') : ''; return n; });
   const updateNet = (v) => setDraft((d) => ({ ...d, netIncome: v, netIncomeSource: 'stated' }));
@@ -407,9 +411,9 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
           <Field label="Job title" field="jobTitle" required value={d.jobTitle} onChange={(v) => set('jobTitle', v)} autoComplete="organization-title" />
           <Field label={d.employmentType === 'self-employed' ? 'Registered business name' : 'Employer'} field="employer" required value={d.employer} onChange={(v) => updateEmployment({ employer: v })} autoComplete="organization" hint={d.employmentType === 'self-employed' ? 'The business as it is registered: your own, or a family business you work for.' : undefined} />
           <Field label={d.employmentType === 'self-employed' ? 'Years in business' : 'Years at this job'} field="yearsAtJob" value={d.yearsAtJob} onChange={(v) => set('yearsAtJob', v)} placeholder="3" inputMode="decimal" autoComplete="off" />
-          <Field label="Annual income before tax (CAD)" field="annualIncome" required value={d.annualIncome} onChange={updateGross} placeholder="85,000" type="number" inputMode="numeric" autoComplete="off" hint="Gross, before deductions." />
+          <Field label="Annual income before tax (CAD)" field="annualIncome" required value={d.annualIncome} onChange={updateGross} placeholder="$85,000" format="money" autoComplete="off" hint="Gross, before deductions." under={monthlyLine(d.annualIncome)} />
           <div>
-            <Field label="Estimated after tax income (CAD per year)" field="netIncome" value={d.netIncome} onChange={updateNet} type="number" inputMode="numeric" autoComplete="off" hint={d.netIncomeSource === 'stated' ? 'You entered this yourself.' : `Estimate for ${PROV_NAME[province]} at ${TAX_YEAR} rates. Correct it if yours is different.`} />
+            <Field label="Estimated after tax income (CAD per year)" field="netIncome" value={d.netIncome} onChange={updateNet} format="money" autoComplete="off" hint={d.netIncomeSource === 'stated' ? 'You entered this yourself.' : `Estimate for ${PROV_NAME[province]} at ${TAX_YEAR} rates. Correct it if yours is different.`} />
             {d.netIncomeSource === 'stated' && <button type="button" onClick={resetNet} className="mp-link">Use the {PROV_NAME[province]} estimate instead</button>}
           </div>
         </>}
@@ -420,7 +424,10 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
         lead={profile ? <Row label="Phone" field="phone" lead value={f.phone ? phoneShown(f.phone) : null} /> : null}
         rows={profile ? <><Row label="Full name" field="fullName" value={f.fullName} /><Row label="Email" value={f.email} /></> : <><Row label="Full name" field="fullName" value={f.fullName} /><Row label="Phone" field="phone" value={f.phone} /><Row label="Email" value={f.email} /></>}>
         {draft && <>
-          <Field label="Full name" field="fullName" required value={d.fullName} onChange={(v) => set('fullName', v)} type="text" autoComplete="name" enterKeyHint="next" />
+          <div className="mp-grid2">
+            <Field label="First name" field="firstName" required value={d.firstName || ''} onChange={(v) => setName('firstName', v)} type="text" autoComplete="given-name" enterKeyHint="next" />
+            <Field label="Last name" field="lastName" value={d.lastName || ''} onChange={(v) => setName('lastName', v)} type="text" autoComplete="family-name" enterKeyHint="next" />
+          </div>
           <Field label="Phone" field="phone" required value={d.phone} onChange={(v) => set('phone', formatPhone(v))} type="tel" inputMode="tel" autoComplete="tel" enterKeyHint="done" />
         </>}
       </Section>
@@ -444,7 +451,7 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
             <div className="mp-grid2">
               <SelectField label="Time there, years" field="tenureYears" value={d.tenureYears} onChange={(v) => updateTenure({ tenureYears: v })} options={[{ value: '', label: 'Select' }, ...Array.from({ length: 10 }, (_, i) => ({ value: String(i), label: String(i) })), { value: '10', label: '10 or more' }]} />
               <SelectField label="Plus months" field="tenureMonths" value={d.tenureMonths} onChange={(v) => updateTenure({ tenureMonths: v })} options={[{ value: '', label: '0' }, ...Array.from({ length: 11 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) }))]} />
-              <Field label="Rent (CAD per month)" field="currentRent" value={d.currentRent} onChange={(v) => set('currentRent', v)} type="number" inputMode="numeric" autoComplete="off" />
+              <Field label="Rent (CAD per month)" field="currentRent" value={d.currentRent} onChange={(v) => set('currentRent', v)} format="money" autoComplete="off" />
             </div>
             <div className="tp-span"><Field label="Landlord's name" field="previousLandlordName" value={d.previousLandlordName} onChange={(v) => set('previousLandlordName', v)} autoComplete="off" /></div>
             <div className="mp-grid2">
@@ -468,7 +475,7 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
         {draft && <>
           {profile && <div className="tp-span">{moveField}</div>}
           <div className="mp-grid2">
-            <Field label="Total occupants" field="numberOfOccupants" value={d.numberOfOccupants} onChange={(v) => set('numberOfOccupants', v)} type="number" inputMode="numeric" autoComplete="off" hint="Used only to check the unit's occupancy limit. Not scored." />
+            <Field label="Total occupants" field="numberOfOccupants" value={d.numberOfOccupants} onChange={(v) => set('numberOfOccupants', v)} format="count" autoComplete="off" hint="Used only to check the unit's occupancy limit. Not scored." />
             <SelectField label="Smoking or vaping" field="smoker" value={d.smoker} onChange={(v) => set('smoker', v)} options={[{ value: 'no', label: 'No' }, { value: 'outdoor', label: 'Outdoor only' }, { value: 'yes', label: 'Yes' }]} />
           </div>
           <ToggleField label="Do you have pets?" value={d.hasPets} onChange={(v) => updatePets({ hasPets: v })} />
@@ -490,7 +497,7 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
               <Field label="Full name" field="coApplicantName" value={d.coApplicantName} onChange={(v) => set('coApplicantName', v)} autoComplete="off" />
               <Field label="Job title" field="coApplicantJobTitle" value={d.coApplicantJobTitle} onChange={(v) => set('coApplicantJobTitle', v)} autoComplete="off" />
               <Field label="Employer" field="coApplicantEmployer" value={d.coApplicantEmployer} onChange={(v) => set('coApplicantEmployer', v)} autoComplete="off" />
-              <Field label="Annual income before tax (CAD)" field="coApplicantIncome" value={d.coApplicantIncome} onChange={(v) => set('coApplicantIncome', v)} type="number" inputMode="numeric" autoComplete="off" />
+              <Field label="Annual income before tax (CAD)" field="coApplicantIncome" value={d.coApplicantIncome} onChange={(v) => set('coApplicantIncome', v)} format="money" autoComplete="off" />
             </div>
           )}
         </>}

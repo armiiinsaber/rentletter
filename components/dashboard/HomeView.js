@@ -134,6 +134,9 @@ const START = {
   ],
 };
 
+// The covers read on this visit: { listingId: url }. One realtor a browser tab, so one map.
+let coversSeen = {};
+
 export default function HomeView({ userId, userEmail, initialProfile, initialListings, listingsError: initialListingsError = null, entitlement: initialEntitlement = null, initialSignals = null }) {
   const adapter = useAdapter();
   const router = useRouter();
@@ -143,6 +146,20 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   // [] = known to be empty (the only state that may show the guided empty state).
   const [listings, setListings] = useState(Array.isArray(initialListings) ? initialListings : null);
   useEffect(() => { rememberListings(listings || []); }, [listings]);
+  // The cover photo of each listing that has one, for its card (pages/api/listings/photos.js
+  // covers: the realtor's own listings). Kept for the visit, so coming back to this view draws the
+  // covers at once; read again when the number of listings changes. With no photos, or before the
+  // photos are set up, the answer is empty and every card is as it was.
+  const [covers, setCovers] = useState(coversSeen);
+  const listingCount = listings ? listings.length : 0;
+  useEffect(() => {
+    if (!listingCount) return undefined;
+    let live = true;
+    adapter.fetch('/api/listings/photos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'covers' }) })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (!live || !j || !j.covers || typeof j.covers !== 'object') return; coversSeen = j.covers; setCovers(j.covers); }).catch(() => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listingCount]);
   const [listingsError, setListingsError] = useState(initialListingsError);
   const [modalOpen, setModalOpen] = useState(false);
   // The listing a Duplicate starts from, and the button that opened the form, which takes the focus
@@ -573,7 +590,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   });
   const cardsOf = (list) => list.map((r) => {
     const l = listingById.get(r.id); if (!l) return null;
-    return <ListingCard key={r.id} listing={l} row={r} card={cardFor(l)} paths={adapter.paths} selecting={selecting} picked={picked.has(r.id)} onPick={togglePick} onSend={askSend} send={sends[r.id] || null} />;
+    return <ListingCard key={r.id} listing={l} row={r} card={cardFor(l)} paths={adapter.paths} selecting={selecting} picked={picked.has(r.id)} onPick={togglePick} onSend={askSend} send={sends[r.id] || null} cover={covers[r.id] || null} />;
   });
   const onNeed = (it) => {
     if (it.go.kind === 'action' && it.go.item && it.go.item.kind === 'ready' && askSend(listingById.get(it.go.item.listingId))) return;
@@ -705,9 +722,9 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
                     )}
                     {filter === 'all' && foundClosed.length > 0 && (
                       <div className="hv-rented" data-rented-listings="">
-                        <div className="hv-head"><span className="hv-title"><h3 className="hv-h3">Rented</h3><span className="hv-count">{foundClosed.length}</span></span></div>
+                        <div className="hv-head"><span className="hv-title"><h3 className="hv-h3">Leased</h3><span className="hv-count">{foundClosed.length}</span></span></div>
                         <div className={`hv-cards${mode === 'compact' ? ' hv-only-phone' : ''}`}>{cardsOf(foundClosed)}</div>
-                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable rows={foundClosed} now={now} paths={adapter.paths} label="Rented listings" select={rowSelect(foundClosed)} sort={sorts.active} onSort={onHeading} /></div> : null}
+                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable rows={foundClosed} now={now} paths={adapter.paths} label="Leased listings" select={rowSelect(foundClosed)} sort={sorts.active} onSort={onHeading} /></div> : null}
                       </div>
                     )}
                   </>

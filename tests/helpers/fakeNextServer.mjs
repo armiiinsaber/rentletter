@@ -106,6 +106,25 @@ globalThis.__rlFakeStackFor = stack;
   const realFrom = stack.db.storage.from;
   stack.db.storage.from = (bucket) => { const b = realFrom(bucket); return bucket === 'listing-photos' ? { ...b, upload: (...args) => (globalThis.__rlFakePhotoFail ? Promise.resolve({ data: null, error: { message: 'the fake bucket refused the upload' } }) : b.upload(...args)), getPublicUrl: (path) => ({ data: { publicUrl: `/__fake/photo/${path}` } }) } : b; };
 }
+// TEST ONLY. db/030-listing-feedback.sql: until a walk says it has run (GET /__fake/state?feedback=1,
+// below) the database answers as one from before the file. A read that names one of its columns
+// is refused as Postgres refuses it (42703) and a write that carries one as PostgREST does
+// (PGRST204), so the application's own paths for a file that has not run are the ones walked.
+const FEEDBACK_COLUMNS = { listings: ['dens', 'available_now', 'description', 'parking_details', 'square_feet'], applications: ['prepay_months'] };
+globalThis.__rlFakeFeedback = false;
+stack.db.failWhen = (q) => {
+  if (globalThis.__rlFakeFeedback) return null;
+  const cols = FEEDBACK_COLUMNS[q.table]; if (!cols) return null;
+  if (q.op === 'select') {
+    const named = String(q.select).replace(/\w+:\w+\([^)]*\)/g, '').split(',').map((c) => c.trim()).find((c) => cols.includes(c));
+    return named ? { code: '42703', message: `column ${q.table}.${named} does not exist` } : null;
+  }
+  if ((q.op === 'update' || q.op === 'insert' || q.op === 'upsert') && q.payload) {
+    const bad = Object.keys(Array.isArray(q.payload) ? q.payload[0] || {} : q.payload).find((c) => cols.includes(c));
+    return bad ? { code: 'PGRST204', message: `Could not find the '${bad}' column of '${q.table}' in the schema cache` } : null;
+  }
+  return null;
+};
 // A picture for a seeded photo: a PNG of one colour with a lighter band, w by h (a browser draws a
 // PNG whatever the path says). Seeded photos skip the upload route; a walk that proves the upload
 // sends its own file through the page.
@@ -496,6 +515,13 @@ http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ photos: [...t.listing_photos].sort((a, b) => a.position - b.position).map((r) => ({ ...r, base64: bucket[r.storage_path] ? bucket[r.storage_path].bytes.toString('base64') : null })), objects: Object.keys(bucket).length })); return;
   }
+  // TEST ONLY: GET /__fake/rows?table=listings|applications|listing_applicants|tenant_profiles
+  // answers that table's rows as the database holds them, for a walk to read what a page saved.
+  if (req.url.startsWith('/__fake/rows')) {
+    const table = new URL(req.url, 'http://localhost').searchParams.get('table');
+    const rows = ['listings', 'applications', 'listing_applicants', 'tenant_profiles'].includes(table) ? (t[table] || []) : [];
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ rows })); return;
+  }
   if (req.url.startsWith('/__fake/state')) {
     const q = new URL(req.url, 'http://localhost').searchParams; const p = t.profiles[0]; const days = Number(q.get('days') || 3);
     const plan = q.get('plan');
@@ -520,6 +546,23 @@ http.createServer(async (req, res) => {
     if (q.get('details') === '1') { for (const l of t.listings) for (const c of ['property_type', 'bathrooms', 'pets_note']) if (!(c in l)) l[c] = null; if (!t.listing_photos) t.listing_photos = []; }
     if (q.get('details') === '0') { for (const l of t.listings) for (const c of ['property_type', 'bathrooms', 'pets_note']) delete l[c]; delete t.listing_photos; }
     if (q.get('pets') && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) l.allows_pets = q.get('pets') === 'null' ? null : q.get('pets'); }
+    // feedback=1: db/030-listing-feedback.sql has run (and db/028 with it): every listing row
+    // carries the dens, the availability, the description, the parking details and the square
+    // footage (null), every application its months of rent offered upfront (null), and the
+    // database takes them. feedback=0 takes them away again (the app before the file).
+    // set=<JSON>&listing=<id> writes those values on that listing, as they are.
+    if (q.get('feedback') === '1') {
+      globalThis.__rlFakeFeedback = true;
+      for (const l of t.listings) { for (const c of ['property_type', 'bathrooms', 'pets_note', ...FEEDBACK_COLUMNS.listings]) if (!(c in l)) l[c] = null; }
+      if (!t.listing_photos) t.listing_photos = [];
+      for (const a of t.applications) if (!('prepay_months' in a)) a.prepay_months = null;
+    }
+    if (q.get('feedback') === '0') {
+      globalThis.__rlFakeFeedback = false;
+      for (const l of t.listings) for (const c of FEEDBACK_COLUMNS.listings) delete l[c];
+      for (const a of t.applications) delete a.prepay_months;
+    }
+    if (q.get('set') && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) Object.assign(l, JSON.parse(q.get('set'))); }
     // unit=reset: the listing as the fixture made it (no type, 2 bedrooms, no bathrooms or note, a cap of 40).
     if (q.get('unit') === 'reset' && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) Object.assign(l, { bedrooms: '2', pref_rent_to_income_max_pct: 40 }, 'property_type' in l ? { property_type: null, bathrooms: null, pets_note: null } : {}); }
     if (q.get('cap') && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) l.pref_rent_to_income_max_pct = Number(q.get('cap')); }

@@ -21,7 +21,10 @@ test('nine property types, in the order given', () => {
 
 test('the bedrooms and the bathrooms follow the type', () => {
   for (const t of ['condo_apartment', 'loft', 'apartment_in_house', 'basement_apartment']) {
-    assert.deepEqual(U.bedroomChoices(t).map(U.bedroomChipLabel), ['Studio', '1', '1 + den', '2', '2 + den', '3', '3+'], t);
+    // The dens are their own field (db/030): the choices are the plain counts. Before db/030 has
+    // run the form still offers the two that carry a den.
+    assert.deepEqual(U.bedroomChoices(t).map(U.bedroomChipLabel), ['Studio', '1', '2', '3', '3+'], t);
+    assert.deepEqual(U.bedroomChoices(t, { legacy: true }).map(U.bedroomChipLabel), ['Studio', '1', '1 + den', '2', '2 + den', '3', '3+'], t);
     assert.deepEqual(U.bathroomChoices(t), ['1', '1.5', '2', '2.5', '3+'], t);
   }
   for (const t of ['condo_townhouse', 'townhouse']) { assert.deepEqual(U.bedroomChoices(t), ['1', '2', '3', '4', '5+'], t); assert.deepEqual(U.bathroomChoices(t), ['1', '1.5', '2', '2.5', '3', '3.5', '4+'], t); }

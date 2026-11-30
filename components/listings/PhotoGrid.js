@@ -7,21 +7,35 @@
 // has no EXIF block and no GPS position; the server cleans the bytes again (cleanJpeg). A file over
 // 20 MB is refused before any of that, with a plain line.
 //
-// The order: drag a photo with a mouse; on a phone press and hold, then drag. Each photo's menu
-// has Make cover, Move up, Move down and Remove, so the order can always be changed without a
-// drag. The first photo is the cover. Every change of order is saved at once.
+// Adding: the Add photos tile opens the file picker, and image files dragged from the computer can
+// be dropped anywhere on the grid, which shows a dashed outline and "Drop photos to add them" while
+// files are over it. Both go through the same checks and the same resize.
+//
+// The order: drag a photo with a mouse; on a phone press and hold, then drag. The photo being
+// dragged lifts (a copy of it follows the pointer, a little larger, with a shadow) and the others
+// slide out of its way as it moves: each tile is measured before and after the order changes and
+// animated from where it was to where it is (transform only, behind prefers-reduced-motion; with
+// reduced motion the tiles change places at once). Each photo's menu has Make cover, Move up, Move
+// down and Remove, so the order can always be changed without a drag. The first photo is the cover.
+// Every change of order is saved at once.
 //
 // On a listing that exists (listingId) a photo uploads as soon as it is picked. On a new listing
 // the photos wait in the grid and upload once the listing is saved: the parent calls
 // ref.current.uploadTo(listingId). A failed upload shows Retry on that photo and nowhere else.
 // Where db/028 has not run the grid draws nothing at all.
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { C, LIGHT } from '../theme';
 import { MAX_PHOTOS, MAX_SOURCE_BYTES, MAX_STORED_BYTES, PHOTO_LONG_EDGE, PHOTO_JPEG_QUALITY, TOO_LARGE_MESSAGE, TOO_MANY_MESSAGE, makeCover, moveUp, moveDown, movePhoto } from '../../lib/listingPhotos';
 
 const UNREADABLE_MESSAGE = 'This browser could not read that photo. Choose a JPEG or PNG.';
+const NOT_A_PHOTO_MESSAGE = 'Only photos can be added here. Choose a JPEG, PNG or HEIC file.';
 const HOLD_MS = 350; // press and hold before a touch drag starts
 const SLOP = 6; // pixels a mouse moves before a press becomes a drag
+const SLIDE_MS = 220; // a tile sliding to its new place
+const SLIDE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+// Does this drag carry files from the computer (and not a photo of the grid, or text)?
+const carriesFiles = (e) => { const t = e.dataTransfer && e.dataTransfer.types; return !!t && [...t].includes('Files'); };
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // One file, decoded, scaled to the long edge and re encoded: pixels only, so no metadata survives.
 //   -> { blob, width, height } | throws
@@ -74,6 +88,10 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
   const [note, setNote] = useState('');
   const [menu, setMenu] = useState(null); // the key of the photo whose menu is open
   const [drag, setDrag] = useState(null); // { key, x, y, w, h, dx, dy, url }
+  const [dropping, setDropping] = useState(false); // files from the computer are over the grid
+  const dropDepth = useRef(0);
+  // Where each tile sat when the grid was last drawn, by key: what a tile slides from.
+  const places = useRef(new Map());
   const itemsRef = useRef(items); itemsRef.current = items;
   const idRef = useRef(listingId); idRef.current = listingId;
   const fileRef = useRef(null); const gridRef = useRef(null); const press = useRef(null);
@@ -87,8 +105,9 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
     (async () => {
       const r = await post(listingId ? { listingId, action: 'list' } : { action: 'probe' });
       if (!live) return;
-      if (!r.ok || !r.body || r.body.available !== true) { setOff(true); if (onAvailable) onAvailable(false); return; }
-      if (onAvailable) onAvailable(true);
+      if (!r.ok || !r.body || r.body.available !== true) { setOff(true); if (onAvailable) onAvailable(false, false); return; }
+      // The probe also says whether db/030 has run (pages/api/listings/photos.js): the form's newer fields.
+      if (onAvailable) onAvailable(true, r.body.feedback === true);
       if (listingId) setItems((list) => [...(r.body.photos || []).map((p) => ({ key: `p${p.id}`, id: p.id, url: p.url, status: 'done', progress: 1, blob: null })), ...list.filter((it) => it.status !== 'done')]);
       setReady(true);
     })();
@@ -131,8 +150,9 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
   };
   useImperativeHandle(ref, () => ({ uploadTo: uploadAll, count: () => itemsRef.current.length, waiting: () => itemsRef.current.filter((it) => it.status !== 'done').length }));
 
-  const pick = async (e) => {
-    const files = [...(e.target.files || [])]; e.target.value = '';
+  // Files picked in the dialog, or dropped on the grid: the same checks, the same resize.
+  const pick = (e) => { const files = [...(e.target.files || [])]; e.target.value = ''; return addFiles(files); };
+  const addFiles = async (files) => {
     setNote('');
     let room = MAX_PHOTOS - itemsRef.current.length; let said = '';
     for (const file of files) {
@@ -163,12 +183,62 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
   };
   const act = (fn, key) => { setMenu(null); reorder(byKeys(fn(keysNow(), key))); };
 
+  // ── drop: image files dragged from the computer onto the grid. The outline shows while they are
+  // over it; anything that is not an image is left out, with one line that says so. ──
+  const onDragEnter = (e) => { if (!carriesFiles(e)) return; e.preventDefault(); dropDepth.current += 1; setDropping(true); };
+  const onDragOver = (e) => { if (!carriesFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; };
+  const onDragLeave = (e) => { if (!carriesFiles(e)) return; dropDepth.current = Math.max(0, dropDepth.current - 1); if (!dropDepth.current) setDropping(false); };
+  const onDrop = async (e) => {
+    if (!carriesFiles(e)) return;
+    e.preventDefault(); dropDepth.current = 0; setDropping(false);
+    const all = [...(e.dataTransfer.files || [])];
+    const images = all.filter((f) => /^image\//.test(f.type) || /\.(heic|heif|jpe?g|png|webp|gif)$/i.test(f.name || ''));
+    await addFiles(images);
+    if (images.length < all.length) setNote((n) => n || NOT_A_PHOTO_MESSAGE);
+  };
+
+  // ── the slide: after every draw each tile's place in the grid is read (its layout place, which a
+  // transform does not change); one that sits somewhere new is put back where it was with a
+  // transform and let go, so it slides to its place. The slot of the lifted photo slides too (the
+  // copy under the pointer is separate). Nothing slides under reduced motion. ──
+  useLayoutEffect(() => {
+    const grid = gridRef.current; if (!grid) return;
+    const still = reducedMotion();
+    const next = new Map();
+    for (const el of grid.querySelectorAll('[data-photo]')) {
+      const key = el.getAttribute('data-photo');
+      const at = { x: el.offsetLeft, y: el.offsetTop };
+      next.set(key, at);
+      const from = places.current.get(key);
+      if (still || !from || (from.x === at.x && from.y === at.y)) continue;
+      el.style.transition = 'none';
+      el.style.transform = `translate3d(${from.x - at.x}px, ${from.y - at.y}px, 0)`;
+      void el.offsetWidth; // the start of the slide is drawn before it is let go
+      el.style.transition = `transform ${SLIDE_MS}ms ${SLIDE_EASE}, opacity 120ms ease`;
+      el.style.transform = '';
+    }
+    places.current = next;
+  });
+  // The photo whose slot holds this point, by the slots' layout places: a tile that is still
+  // sliding is not where it is drawn, and reading the drawn one would move the photo back and forth.
+  const slotAt = (x, y) => {
+    const grid = gridRef.current; if (!grid) return null;
+    const g = grid.getBoundingClientRect();
+    for (const el of grid.querySelectorAll('[data-photo]')) {
+      const left = g.left + el.offsetLeft; const top = g.top + el.offsetTop;
+      if (x >= left && x < left + el.offsetWidth && y >= top && y < top + el.offsetHeight) return el.getAttribute('data-photo');
+    }
+    return null;
+  };
+
   // ── drag: a mouse drags after a few pixels, a finger after a hold. A copy of the photo follows
   // the pointer (transform only) and the grid reorders under it. ──
   const endPress = () => { const p = press.current; if (p && p.timer) clearTimeout(p.timer); press.current = null; };
   const begin = (p, x, y) => {
     const el = gridRef.current && gridRef.current.querySelector(`[data-photo="${p.key}"]`); if (!el) return;
-    const r = el.getBoundingClientRect(); const it = itemsRef.current.find((i) => i.key === p.key);
+    // Where the slot is, not where a slide may still be drawing it.
+    const g = gridRef.current.getBoundingClientRect(); const r = { left: g.left + el.offsetLeft, top: g.top + el.offsetTop, width: el.offsetWidth, height: el.offsetHeight };
+    const it = itemsRef.current.find((i) => i.key === p.key);
     p.dragging = true; p.moved = false; setMenu(null);
     setDrag({ key: p.key, x: r.left, y: r.top, w: r.width, h: r.height, dx: x - p.x, dy: y - p.y, url: it ? it.url : '' });
   };
@@ -186,8 +256,7 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
       if (!p.dragging) { if (p.touch) { if (far) endPress(); return; } if (!far) return; begin(p, e.clientX, e.clientY); }
       p.moved = true;
       setDrag((d) => (d ? { ...d, dx: e.clientX - p.x, dy: e.clientY - p.y } : d));
-      const under = document.elementsFromPoint(e.clientX, e.clientY).map((el) => el.closest && el.closest('[data-photo]')).find(Boolean);
-      const over = under ? under.getAttribute('data-photo') : null;
+      const over = slotAt(e.clientX, e.clientY);
       if (over && over !== p.key) { const keys = keysNow(); const next = byKeys(movePhoto(keys, p.key, keys.indexOf(over))); itemsRef.current = next; setItems(next); }
     };
     const up = (e) => {
@@ -214,7 +283,7 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
   if (off || !ready) return null;
   const full = items.length >= MAX_PHOTOS;
   return (
-    <div className="pg" data-photo-grid="">
+    <div className="pg" data-photo-grid="" data-dropping={dropping ? '' : undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="pg-head">
         <span className="pg-label" id="pg-label">Photos<span className="pg-opt"> (optional)</span></span>
         <span className="pg-count" data-photo-count="">{items.length} of {MAX_PHOTOS}</span>
@@ -260,20 +329,31 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
           </li>
         ) : null}
       </ul>
+ {/* The drop zone's words, over the grid while files are held over it. */}
+      {dropping ? <span className="pg-drop" role="status" data-photo-drop="">{full ? 'This listing already holds 15 photos' : 'Drop photos to add them'}</span> : null}
       <input ref={fileRef} className="pg-file" type="file" accept="image/*,.heic,.heif" multiple onChange={pick} tabIndex={-1} aria-hidden="true" data-photo-input="" />
       {note ? <p className="pg-note" role="alert" data-photo-note="">{note}</p> : null}
       {items.length > 1 ? <p className="pg-help">The first photo is the cover. Drag to reorder, or use a photo&rsquo;s menu.</p> : null}
+      {items.length <= 1 ? <p className="pg-help pg-help-desk" data-photo-drop-help="">Drag photos here from your computer, or press Add photos.</p> : null}
       {!listingId && items.length ? <p className="pg-help" data-photo-later="">Photos upload when you save the listing.</p> : null}
-      {drag ? <span className="pg-ghost" aria-hidden="true" style={{ left: drag.x, top: drag.y, width: drag.w, height: drag.h, backgroundImage: `url("${drag.url}")`, transform: `translate3d(${drag.dx}px, ${drag.dy}px, 0) scale(1.04)` }} /> : null}
+      {drag ? <span className="pg-ghost" aria-hidden="true" style={{ left: drag.x, top: drag.y, width: drag.w, height: drag.h, backgroundImage: `url("${drag.url}")`, transform: `translate3d(${drag.dx}px, ${drag.dy}px, 0) scale(1.06) rotate(-1.5deg)` }} data-photo-ghost="" /> : null}
       <style jsx>{`
-        .pg { margin-bottom: var(--s-4); }
+        .pg { position: relative; margin-bottom: var(--s-4); }
+        /* Files held over the grid: a dashed ink outline around it, a wash over the tiles, the words on top. */
+        .pg[data-dropping] .pg-grid { outline: 2px dashed ${C.ink}; outline-offset: 6px; border-radius: 12px; }
+        .pg[data-dropping] .pg-tile { opacity: 0.4; }
+        .pg-drop { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 4; padding: 10px 18px; border-radius: 999px; background: ${C.inkFill}; color: ${C.onInk}; font-size: var(--t-body-2); font-weight: 700; line-height: 1.3; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 8px rgba(var(--c-shadow-rgb), 0.12), 0 18px 40px rgba(var(--c-shadow-rgb), 0.24); }
+        .pg-help-desk { display: none; }
+        @media (hover: hover) and (pointer: fine) { .pg-help-desk { display: block; } }
         .pg-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-2); }
         .pg-label { font-size: var(--t-body-2); font-weight: 700; color: ${C.ink}; line-height: 1.3; }
         .pg-opt { font-weight: 500; color: ${C.inkMute}; }
         .pg-count { font-size: 13px; color: ${C.inkMute}; font-variant-numeric: tabular-nums; white-space: nowrap; }
-        .pg-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
+        .pg-grid { position: relative; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
         .pg-tile { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; background: ${C.paperDeep}; border: 1px solid ${C.rule}; overflow: visible; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; cursor: grab; }
-        .pg-tile[data-lifted] { opacity: 0.35; }
+        /* The slot of the photo being dragged: faint, outlined, so the place it will land in shows. */
+        .pg-tile[data-lifted] { opacity: 0.35; outline: 2px dashed ${C.ruleDark}; outline-offset: -2px; }
+        .pg-tile[data-lifted] .pg-menu-wrap, .pg-tile[data-lifted] .pg-cover { visibility: hidden; }
         .pg-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 11px; pointer-events: none; -webkit-user-drag: none; }
         .pg-cover { position: absolute; left: 6px; top: 6px; padding: 3px 8px; border-radius: 999px; background: ${C.inkFill}; color: ${C.onInk}; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.4; pointer-events: none; }
         .pg-state { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 8px; border-radius: 0 0 11px 11px; background: ${C.inkFill}; color: ${C.onInk}; opacity: 0.94; }
