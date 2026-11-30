@@ -353,7 +353,11 @@ test('db/030: one idempotent file, no dash, verified with its second run, and wr
   // One constraint is ever dropped: the offer's own check where an earlier copy of this file made it
   // 1 to 12, replaced in the same statement by 0 to 12 so that None (0) is kept.
   assert.deepEqual(sql.match(/DROP CONSTRAINT \w+/g), ['DROP CONSTRAINT applications_prepay_months_range']);
-  assert.match(sql, /ELSIF EXISTS \(SELECT 1 FROM pg_constraint WHERE conname = 'applications_prepay_months_range' AND conrelid = 'public\.applications'::regclass AND pg_get_constraintdef\(oid\) ~ 'prepay_months >= 1\\\)'\) THEN/);
+  // Whether the check found is the old one is decided by what it does (its own expression on the
+  // value 0), never by comparing its text.
+  assert.match(sql, /EXECUTE 'SELECT \(' \|\| held \|\| '\) IS NOT FALSE FROM \(SELECT 0::smallint AS prepay_months\) AS probe' INTO admits_none;/);
+  assert.match(sql, /IF admits_none IS FALSE THEN\s+(?:--[^\n]*\n\s+)*ALTER TABLE public\.applications\s+DROP CONSTRAINT applications_prepay_months_range,/);
+  assert.doesNotMatch(sql, /pg_get_constraintdef/, 'no comparison of the definition as text');
   assert.match(sql, /DROP CONSTRAINT applications_prepay_months_range,\s+ADD CONSTRAINT applications_prepay_months_range CHECK \(prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12\);/);
   assert.equal((sql.match(/BETWEEN 1 AND 12/g) || []).length, 0, 'no check of 1 to 12 is ever made');
   for (const name of ['listings_dens_check', 'listings_description_check', 'listings_parking_details_check', 'listings_square_feet_check', 'applications_prepay_months_range']) {

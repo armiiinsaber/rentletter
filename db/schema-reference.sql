@@ -393,7 +393,8 @@
 --     or 0 to 12. The months of rent the applicant offered to pay upfront on that application
 --     (lib/tenantProfile.js applicationPrepay). Their own offer: never required, never read by Fit,
 --     never copied to a referred application (lib/referredCopy.js UNSHARED_COLUMNS). 0: None. Null: not answered.
---     Where an earlier copy of db/030 made the check as 1 to 12, running the file again replaces it.
+--     Where a check of that name refuses 0 (an earlier copy of db/030 made it 1 to 12), running the
+--     file again replaces it; the file asks the check itself, and never compares its text.
 --     The named checks on public.applications are, before and after: applications_prefill_source_check,
 --     applications_prefill_profile_pair and applications_prefill_record_whole (db/014).
 --   tenant_profiles: no column is added. facts gains firstName and lastName beside fullName, split

@@ -27,9 +27,11 @@
 -- Run once in the Supabase SQL editor, after db/029-rent-to-income-default.sql.
 -- IDEMPOTENT: columns are ADD COLUMN IF NOT EXISTS, nullable, with no default; the table is IF NOT
 -- EXISTS; each constraint is added only when no constraint of that name is on its table (with one
--- replacement: an earlier copy of this file made applications_prepay_months_range as 1 to 12, and
--- where that definition is found it is dropped and added back as 0 to 12, which a further run
--- leaves alone because the definition no longer starts at 1); and the two
+-- replacement: an earlier copy of this file made applications_prepay_months_range as 1 to 12, which
+-- refuses None. The check that is found is asked whether it admits 0, by evaluating its own
+-- expression on the value 0 with no row read or written; only a check that refuses 0 is dropped and
+-- added back as 0 to 12, however it is written, and a further run finds a check that admits 0 and
+-- leaves it alone); and the two
 -- data changes select only rows that still hold the old shape (a bedroom value ending in "+den"; a
 -- full name with no first and no last name beside it), so a second run finds none, changes no row and
 -- records nothing. Where public.listings or the record table of db/028 is not there the file says so
@@ -109,6 +111,9 @@ END $$;
 
 -- 3. Applications: the months of rent the applicant offered to pay upfront (0: None, null: not answered).
 DO $$
+DECLARE
+  held text;
+  admits_none boolean;
 BEGIN
   IF to_regclass('public.applications') IS NULL THEN
     RAISE NOTICE 'db/030: public.applications is not there yet. Run the schema first, then this file again.';
@@ -118,14 +123,27 @@ BEGIN
   COMMENT ON COLUMN public.applications.prepay_months IS 'Months of rent the applicant offered to pay upfront, 1 to 12. 0: they chose None. Null: not answered. Their own offer, never required, never read by Fit.';
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'applications_prepay_months_range' AND conrelid = 'public.applications'::regclass) THEN
     ALTER TABLE public.applications ADD CONSTRAINT applications_prepay_months_range CHECK (prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12);
-  ELSIF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'applications_prepay_months_range' AND conrelid = 'public.applications'::regclass AND pg_get_constraintdef(oid) ~ 'prepay_months >= 1\)') THEN
-    -- An earlier copy of this file made the check as 1 to 12, which refuses None (0). Replaced in
-    -- one statement, so the column is never without its check. Every stored value is 1 to 12 or
-    -- null, so every row passes the wider check. A further run finds 0 to 12 and does nothing.
-    ALTER TABLE public.applications
-      DROP CONSTRAINT applications_prepay_months_range,
-      ADD CONSTRAINT applications_prepay_months_range CHECK (prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12);
-    RAISE NOTICE 'db/030: applications_prepay_months_range was 1 to 12 and is now 0 to 12.';
+  ELSE
+    -- A check of that name is there. An earlier copy of this file made it as 1 to 12, which refuses
+    -- None (0). Whether it is that one is decided by what it does, never by how it is written: its
+    -- own expression is evaluated on the value 0. A check passes a value unless its expression is
+    -- false. No row is read or written by the question.
+    SELECT pg_get_expr(conbin, conrelid) INTO held FROM pg_constraint
+    WHERE conname = 'applications_prepay_months_range' AND conrelid = 'public.applications'::regclass AND contype = 'c';
+    BEGIN
+      EXECUTE 'SELECT (' || held || ') IS NOT FALSE FROM (SELECT 0::smallint AS prepay_months) AS probe' INTO admits_none;
+    EXCEPTION WHEN OTHERS THEN
+      admits_none := NULL;
+      RAISE NOTICE 'db/030: applications_prepay_months_range could not be asked whether it admits 0 (%). It is left as it is.', SQLERRM;
+    END;
+    IF admits_none IS FALSE THEN
+      -- Replaced in one statement, so the column is never without its check. Every value the old
+      -- check kept is 1 to 12 or null, so every row passes the wider one.
+      ALTER TABLE public.applications
+        DROP CONSTRAINT applications_prepay_months_range,
+        ADD CONSTRAINT applications_prepay_months_range CHECK (prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12);
+      RAISE NOTICE 'db/030: applications_prepay_months_range refused None (0) and is now 0 to 12.';
+    END IF;
   END IF;
 END $$;
 

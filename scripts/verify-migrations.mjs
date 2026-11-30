@@ -1595,6 +1595,10 @@ async function run029(db, tag) {
 const NEW_030_COLUMNS = [['dens', 'smallint'], ['available_now', 'boolean'], ['description', 'text'], ['parking_details', 'text'], ['square_feet', 'integer']];
 const NEW_030_CHECKS = ['listings_dens_check', 'listings_description_check', 'listings_parking_details_check', 'listings_square_feet_check'];
 const PREPAY_CHECK = 'applications_prepay_months_range';
+// The check exactly as production held it on 2026-11-30, after an earlier copy of db/030 (1 to 12),
+// and as it reads since it was fixed by hand that day (0 to 12).
+const PREPAY_PRODUCTION = 'CHECK (((prepay_months IS NULL) OR ((prepay_months >= 1) AND (prepay_months <= 12))))';
+const PREPAY_BY_HAND = 'CHECK (((prepay_months IS NULL) OR ((prepay_months >= 0) AND (prepay_months <= 12))))';
 const state030 = async (db) => ({
   ...(await state028(db)),
   applications: await rows(db, 'SELECT * FROM public.applications ORDER BY id'),
@@ -1749,7 +1753,7 @@ async function run030(db, tag) {
   check(/>= 0\)/.test(fresh) && /<= 12\)/.test(fresh), `${tag}2: on a fresh database the check is 0 to 12`, fresh);
   await db.query(`ALTER TABLE public.applications DROP CONSTRAINT ${PREPAY_CHECK}, ADD CONSTRAINT ${PREPAY_CHECK} CHECK (prepay_months IS NULL OR prepay_months BETWEEN 1 AND 12)`);
   const older = await prepayDef();
-  check(/>= 1\)/.test(older), `${tag}3: the earlier check, 1 to 12, is in place`, older);
+  check(older === PREPAY_PRODUCTION, `${tag}3: the earlier check reads exactly as production held it on 2026-11-30`, older);
   check(/applications_prepay_months_range/.test(await refused(db, 'UPDATE public.applications SET prepay_months = 0 WHERE id = $1', [app]) || ''), `${tag}3: under the earlier check None (0) is refused, as in production`);
   const held3 = await state030(db);
   await step(db, `${tag}3 (030 over the 1 to 12 check)`, FILES.m030);
@@ -1765,6 +1769,38 @@ async function run030(db, tag) {
   const after4 = await state030(db);
   for (const k of Object.keys(held4)) check(same(after4[k], held4[k]), `${tag}4: a further run leaves the ${k} exactly as they were`);
   check((await prepayDef()) === fresh && (await constraintCount(db, PREPAY_CHECK)) === 1, `${tag}4: and the check is still 0 to 12, once`);
+
+  // The state production was left in by hand on 2026-11-30: the check dropped and added back as 0
+  // to 12 in one ALTER TABLE. The file changes nothing there, on one run or on two.
+  await db.query(`ALTER TABLE public.applications DROP CONSTRAINT ${PREPAY_CHECK}, ADD CONSTRAINT ${PREPAY_CHECK} CHECK (prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12)`);
+  check((await prepayDef()) === PREPAY_BY_HAND, `${tag}5: the check as it was fixed by hand reads as production now holds it`, await prepayDef());
+  const held5 = await state030(db);
+  for (const n of [1, 2]) { await step(db, `${tag}5 (030 over the check fixed by hand, run ${n})`, FILES.m030); const now5 = await state030(db); for (const k of Object.keys(held5)) check(same(now5[k], held5[k]), `${tag}5: run ${n} over the check fixed by hand leaves the ${k} exactly as they were`); }
+  check((await prepayDef()) === PREPAY_BY_HAND && (await constraintCount(db, PREPAY_CHECK)) === 1, `${tag}5: and the check is the one fixed by hand, once`);
+
+  // The decision is what the check does, never how it is written. Checks that refuse None, each
+  // written another way, are all replaced; checks that admit None, written another way, are left
+  // exactly as they are.
+  const setCheck = (expr) => db.query(`ALTER TABLE public.applications DROP CONSTRAINT ${PREPAY_CHECK}, ADD CONSTRAINT ${PREPAY_CHECK} CHECK (${expr})`);
+  await db.query('UPDATE public.applications SET prepay_months = 3 WHERE id = $1', [app]);
+  for (const expr of ['prepay_months > 0 AND prepay_months < 13', 'prepay_months IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)', 'prepay_months IS NULL OR (prepay_months <= 12 AND 1 <= prepay_months)', 'COALESCE(prepay_months, 1) BETWEEN 1 AND 12']) {
+    await setCheck(expr);
+    check(/applications_prepay_months_range/.test(await refused(db, 'UPDATE public.applications SET prepay_months = 0 WHERE id = $1', [app]) || ''), `${tag}6: "${expr}" refuses None`);
+    await step(db, `${tag}6 (030 over a check that refuses None)`, FILES.m030);
+    check((await prepayDef()) === fresh && (await constraintCount(db, PREPAY_CHECK)) === 1, `${tag}6: "${expr}" is replaced by 0 to 12`, await prepayDef());
+    check((await one(db, 'SELECT prepay_months FROM public.applications WHERE id = $1', [app])) === 3, `${tag}6: and the stored offer is kept`);
+  }
+  for (const expr of ['prepay_months >= 0 AND prepay_months < 13', 'prepay_months IS NULL OR prepay_months IN (0, 1, 2, 3, 4, 5, 6, 12)', 'COALESCE(prepay_months, 0) BETWEEN 0 AND 12']) {
+    await setCheck(expr);
+    const written = await prepayDef(); const held7 = await state030(db);
+    await step(db, `${tag}7 (030 over a check that admits None)`, FILES.m030);
+    const now7 = await state030(db);
+    check((await prepayDef()) === written, `${tag}7: "${expr}" admits None and is left exactly as written`, await prepayDef());
+    for (const k of Object.keys(held7)) check(same(now7[k], held7[k]), `${tag}7: and the ${k} are exactly as they were`);
+  }
+  // Back to the check the file makes, for whatever runs after.
+  await setCheck('prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12');
+  check((await prepayDef()) === fresh, `${tag}7: the check is 0 to 12 again`);
 
   // This check's own rows are undone.
   await db.query('UPDATE public.applications SET prepay_months = NULL WHERE id = $1', [app]);
