@@ -1742,6 +1742,30 @@ async function run030(db, tag) {
   check(same((await rows(db, "SELECT dens, square_feet, available_now FROM public.listings WHERE name = '030 studio'"))[0], { dens: 2, square_feet: 750, available_now: true }), `${tag}2: dens, a square footage and an availability set after the file are still there`);
   check(same((await rows(db, "SELECT facts->>'firstName' AS f, facts->>'lastName' AS l FROM public.tenant_profiles WHERE id = $1", [P(1)]))[0], { f: 'Maya', l: 'Lee Okafor' }), `${tag}2: a first and last name the tenant set after the file are not split again`);
 
+  // A database that ran the earlier copy of the file, whose check was 1 to 12 (production): the
+  // file replaces that check with 0 to 12, keeps every stored offer, and a further run changes nothing.
+  const prepayDef = () => one(db, "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = $1 AND conrelid = 'public.applications'::regclass", [PREPAY_CHECK]);
+  const fresh = await prepayDef();
+  check(/>= 0\)/.test(fresh) && /<= 12\)/.test(fresh), `${tag}2: on a fresh database the check is 0 to 12`, fresh);
+  await db.query(`ALTER TABLE public.applications DROP CONSTRAINT ${PREPAY_CHECK}, ADD CONSTRAINT ${PREPAY_CHECK} CHECK (prepay_months IS NULL OR prepay_months BETWEEN 1 AND 12)`);
+  const older = await prepayDef();
+  check(/>= 1\)/.test(older), `${tag}3: the earlier check, 1 to 12, is in place`, older);
+  check(/applications_prepay_months_range/.test(await refused(db, 'UPDATE public.applications SET prepay_months = 0 WHERE id = $1', [app]) || ''), `${tag}3: under the earlier check None (0) is refused, as in production`);
+  const held3 = await state030(db);
+  await step(db, `${tag}3 (030 over the 1 to 12 check)`, FILES.m030);
+  check((await prepayDef()) === fresh, `${tag}3: the 1 to 12 check is replaced by exactly the check a fresh database gets`, await prepayDef());
+  check((await constraintCount(db, PREPAY_CHECK)) === 1, `${tag}3: ${PREPAY_CHECK} exists once`);
+  check((await one(db, 'SELECT prepay_months FROM public.applications WHERE id = $1', [app])) === 3, `${tag}3: an offer stored before the replacement is kept`);
+  const after3 = await state030(db);
+  for (const k of Object.keys(held3)) check(same(JSON.parse(JSON.stringify(after3[k]).split(older).join(fresh)), JSON.parse(JSON.stringify(held3[k]).split(older).join(fresh))), `${tag}3: nothing else among the ${k} moved`);
+  for (const bad of [13, -1]) check(/applications_prepay_months_range/.test(await refused(db, 'UPDATE public.applications SET prepay_months = $2 WHERE id = $1', [app, bad]) || ''), `${tag}3: an offer of ${bad} months is still refused`);
+  for (const ok of [0, 1, 12, null, 3]) { await db.query('UPDATE public.applications SET prepay_months = $2 WHERE id = $1', [app, ok]); check((await one(db, 'SELECT prepay_months FROM public.applications WHERE id = $1', [app])) === ok, `${tag}3: ${ok === null ? 'no answer' : ok === 0 ? 'None, stored as 0,' : `an offer of ${ok} months`} is kept`); }
+  const held4 = await state030(db);
+  await step(db, `${tag}4 (030 once more)`, FILES.m030);
+  const after4 = await state030(db);
+  for (const k of Object.keys(held4)) check(same(after4[k], held4[k]), `${tag}4: a further run leaves the ${k} exactly as they were`);
+  check((await prepayDef()) === fresh && (await constraintCount(db, PREPAY_CHECK)) === 1, `${tag}4: and the check is still 0 to 12, once`);
+
   // This check's own rows are undone.
   await db.query('UPDATE public.applications SET prepay_months = NULL WHERE id = $1', [app]);
   await db.query('DELETE FROM public.listings WHERE name = ANY($1)', [names]);

@@ -26,7 +26,10 @@
 -- them, and every stored value stays where it is.
 -- Run once in the Supabase SQL editor, after db/029-rent-to-income-default.sql.
 -- IDEMPOTENT: columns are ADD COLUMN IF NOT EXISTS, nullable, with no default; the table is IF NOT
--- EXISTS; each constraint is added only when no constraint of that name is on its table; and the two
+-- EXISTS; each constraint is added only when no constraint of that name is on its table (with one
+-- replacement: an earlier copy of this file made applications_prepay_months_range as 1 to 12, and
+-- where that definition is found it is dropped and added back as 0 to 12, which a further run
+-- leaves alone because the definition no longer starts at 1); and the two
 -- data changes select only rows that still hold the old shape (a bedroom value ending in "+den"; a
 -- full name with no first and no last name beside it), so a second run finds none, changes no row and
 -- records nothing. Where public.listings or the record table of db/028 is not there the file says so
@@ -115,6 +118,14 @@ BEGIN
   COMMENT ON COLUMN public.applications.prepay_months IS 'Months of rent the applicant offered to pay upfront, 1 to 12. 0: they chose None. Null: not answered. Their own offer, never required, never read by Fit.';
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'applications_prepay_months_range' AND conrelid = 'public.applications'::regclass) THEN
     ALTER TABLE public.applications ADD CONSTRAINT applications_prepay_months_range CHECK (prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12);
+  ELSIF EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'applications_prepay_months_range' AND conrelid = 'public.applications'::regclass AND pg_get_constraintdef(oid) ~ 'prepay_months >= 1\)') THEN
+    -- An earlier copy of this file made the check as 1 to 12, which refuses None (0). Replaced in
+    -- one statement, so the column is never without its check. Every stored value is 1 to 12 or
+    -- null, so every row passes the wider check. A further run finds 0 to 12 and does nothing.
+    ALTER TABLE public.applications
+      DROP CONSTRAINT applications_prepay_months_range,
+      ADD CONSTRAINT applications_prepay_months_range CHECK (prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12);
+    RAISE NOTICE 'db/030: applications_prepay_months_range was 1 to 12 and is now 0 to 12.';
   END IF;
 END $$;
 

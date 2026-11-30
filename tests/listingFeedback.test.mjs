@@ -349,7 +349,13 @@ test('db/030: one idempotent file, no dash, verified with its second run, and wr
   assert.equal(/[—–]/.test(sql), false, 'no dash in the SQL');
   for (const c of ['dens smallint', 'available_now boolean', 'description text', 'parking_details text', 'square_feet integer']) assert.match(sql, new RegExp(`ALTER TABLE public\\.listings ADD COLUMN IF NOT EXISTS ${c};`), c);
   assert.match(sql, /ALTER TABLE public\.applications ADD COLUMN IF NOT EXISTS prepay_months smallint;/);
-  assert.doesNotMatch(sql, /ADD COLUMN IF NOT EXISTS parking_included|ALTER TABLE public\.tenant_profiles ADD COLUMN|DROP COLUMN|DROP CONSTRAINT|deposit_\w+ =/, 'parking_included is reused, tenant_profiles gains no column, nothing is dropped and no deposit is touched');
+  assert.doesNotMatch(sql, /ADD COLUMN IF NOT EXISTS parking_included|ALTER TABLE public\.tenant_profiles ADD COLUMN|DROP COLUMN|deposit_\w+ =/, 'parking_included is reused, tenant_profiles gains no column, no column is dropped and no deposit is touched');
+  // One constraint is ever dropped: the offer's own check where an earlier copy of this file made it
+  // 1 to 12, replaced in the same statement by 0 to 12 so that None (0) is kept.
+  assert.deepEqual(sql.match(/DROP CONSTRAINT \w+/g), ['DROP CONSTRAINT applications_prepay_months_range']);
+  assert.match(sql, /ELSIF EXISTS \(SELECT 1 FROM pg_constraint WHERE conname = 'applications_prepay_months_range' AND conrelid = 'public\.applications'::regclass AND pg_get_constraintdef\(oid\) ~ 'prepay_months >= 1\\\)'\) THEN/);
+  assert.match(sql, /DROP CONSTRAINT applications_prepay_months_range,\s+ADD CONSTRAINT applications_prepay_months_range CHECK \(prepay_months IS NULL OR prepay_months BETWEEN 0 AND 12\);/);
+  assert.equal((sql.match(/BETWEEN 1 AND 12/g) || []).length, 0, 'no check of 1 to 12 is ever made');
   for (const name of ['listings_dens_check', 'listings_description_check', 'listings_parking_details_check', 'listings_square_feet_check', 'applications_prepay_months_range']) {
     assert.match(sql, new RegExp(`IF NOT EXISTS \\(SELECT 1 FROM pg_constraint WHERE conname = '${name}' AND conrelid = 'public\\.(listings|applications)'::regclass\\) THEN\\s+ALTER TABLE public\\.(listings|applications) ADD CONSTRAINT ${name} CHECK`), `${name} is added only when absent by name`);
     assert.match(src('db/schema-reference.sql'), new RegExp(name), `db/schema-reference.sql documents ${name}`);
