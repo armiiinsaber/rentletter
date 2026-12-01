@@ -192,6 +192,9 @@ async function walk(browserType, launch, tag) {
       const session = { access_token: `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: 'u1', exp: now + 3600 })}.c2ln`, token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, refresh_token: 'r1', user: { id: 'u1', aud: 'authenticated', email: 'sarah@example.com', app_metadata: {}, user_metadata: {} } };
       await ctx.unroute(/supabase\.co\//);
       await ctx.route(/supabase\.co\//, (r) => (/auth\/v1\/token/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(session) }) : r.abort()));
+      // The page sends the password to our own sign in route now (pages/api/auth/sign-in.js): the
+      // stub answers as the route does for a realtor, after the same wait a slow sign in takes.
+      await page.route('**/api/auth/sign-in', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, next: '/dashboard', realtor: true, tenant: false }) }));
       await page.goto('/signin', { waitUntil: 'networkidle' });
       await page.locator('#email').fill('sarah@example.com'); await page.locator('#password').fill('password1');
       await startSampling(page);

@@ -40,6 +40,8 @@ const accountRoute = (await import('../../pages/api/tenant/auth/account.js')).de
 const profileRoute = (await import('../../pages/api/tenant/profile.js')).default;
 const sharesRoute = (await import('../../pages/api/tenant/shares.js')).default;
 const requestLink = (await import('../../pages/api/tenant/request-link.js')).default;
+const prefillRoute = (await import('../../pages/api/tenant/prefill.js')).default;
+const prefillTicketRoute = (await import('../../pages/api/tenant/prefill-ticket.js')).default;
 const verifyLink = (await import('../../pages/api/tenant/verify.js')).default;
 const verifyEmailChange = (await import('../../pages/api/tenant/verify-email-change.js')).default;
 
@@ -270,6 +272,56 @@ test('an unconfirmed account builds on a draft that nothing finds by its email, 
     assert.equal((await call(resendRoute, { cookies })).code, 200);
     assert.equal(stack.resend.sent.length, before + 1);
     assert.equal((await call(resendRoute, {})).code, 401);
+  } finally { stack.restore(); }
+});
+
+// ── applying with the profile waits for the confirmation, on the server ─────────────────────────
+test('the prefill route: an unconfirmed account gets nothing of its draft, a confirmed one gets its profile', async () => {
+  const stack = up();
+  try {
+    const r = await signUp(person(1)); const cookies = cookiesOf(r);
+    await call(profileRoute, { cookies, body: { action: 'update-facts', form: { firstName: 'Maya', lastName: 'Okafor', phone: '4165550142', employer: 'Northwind Clinic' } } });
+    const refused = await call(prefillRoute, { method: 'GET', cookies });
+    assert.equal(refused.code, 403);
+    assert.deepEqual(refused.body, { error: 'Confirm your email first. We sent you a link when you signed up.', code: 'unconfirmed' }, 'the answer is the refusal and nothing else');
+    assert.ok(!JSON.stringify(refused.body).includes('Northwind') && !('form' in refused.body) && !('email' in refused.body), 'no draft, not one fact of it');
+    assert.equal((await call(prefillRoute, { method: 'GET' })).code, 401, 'nobody signed in is still 401');
+    // Confirmed: the same session reads its profile, as any signed in tenant does.
+    await call(confirmRoute, { body: { t: confirmToken(stack, 'maya1@example.com') } });
+    const ok = await call(prefillRoute, { method: 'GET', cookies });
+    assert.equal(ok.code, 200); assert.equal(ok.body.ok, true); assert.equal(ok.body.email, 'maya1@example.com');
+    assert.equal(ok.body.form.fullName, 'Maya Okafor'); assert.equal(ok.body.form.employer, 'Northwind Clinic'); assert.equal(ok.body.form.phone, '4165550142');
+    // A profile with no account (the emailed link alone) reads its facts as it always did.
+    const plain = S.blankProfile('plain@example.com'); plain.facts = S.cleanFacts({ firstName: 'Plain', lastName: 'Tenant' }); await S.saveProfile(plain);
+    const token = await S.createSession(plain.id);
+    assert.equal((await call(prefillRoute, { method: 'GET', cookies: { rl_tenant: token } })).code, 200);
+  } finally { stack.restore(); }
+});
+
+test('the prefill ticket route: an unconfirmed account gets no ticket, a confirmed one gets a ticket for its profile', async () => {
+  const stack = up();
+  try {
+    const { sessionProof } = await import('../../lib/prefillRecord.js');
+    const r = await signUp(person(1)); const cookies = cookiesOf(r);
+    // The pointer from a profile's id to its key, as Upstash holds a string (quoted): the route's
+    // own session proof reads it.
+    const point = async () => { const row = stack.db.tables.tenant_profiles.find((p) => p.email === 'maya1@example.com'); stack.kv.values[`tprofile_id:${row.id}`] = JSON.stringify(row.email_key); return row; };
+    await point();
+    assert.ok(await sessionProof(req({ cookies })), 'the session itself is a good one: the refusal below is the account\'s, not the session\'s');
+    const refused = await call(prefillTicketRoute, { cookies, body: { source: 'profile' } });
+    assert.equal(refused.code, 200); assert.deepEqual(refused.body, { ok: false }, 'no ticket, and no reason, as the route answers every caller it cannot place');
+    assert.equal(Object.keys(stack.kv.values).filter((k) => /ticket/i.test(k) && !k.startsWith('trl:')).length, 0, 'nothing was minted (the rate limit count aside)');
+    assert.deepEqual((await call(prefillTicketRoute, { body: { source: 'profile' } })).body, { ok: false }, 'nobody signed in gets none either');
+    await call(confirmRoute, { body: { t: confirmToken(stack, 'maya1@example.com') } });
+    await point();
+    const ok = await call(prefillTicketRoute, { cookies, body: { source: 'profile' } });
+    assert.equal(ok.code, 200); assert.equal(ok.body.ok, true); assert.ok(typeof ok.body.ticket === 'string' && ok.body.ticket.length >= 20, 'a confirmed account gets its ticket');
+    assert.deepEqual(Object.keys(ok.body).sort(), ['ok', 'ticket'], 'and nothing else');
+    // The two other sources are untouched by the account: an owner token still proves a previous application.
+    const app = { applicationNumber: 'RL-2026-ABCD-EFGH', ownerToken: 'OWNERTOKENSECRETOWNERTOKENSECRET', email: 'else@example.com', fullName: 'Else Where', createdAt: new Date().toISOString() };
+    await stack.kv.fetch(`${process.env.KV_REST_API_URL}/set/app:${app.applicationNumber}`, { method: 'POST', body: JSON.stringify(app) });
+    const prev = await call(prefillTicketRoute, { body: { source: 'previous_application', applicationNumber: app.applicationNumber, ownerToken: app.ownerToken } });
+    assert.equal(prev.body.ok, true, 'an owner token link works exactly as before');
   } finally { stack.restore(); }
 });
 
@@ -599,7 +651,7 @@ test('after db/031 the profile route says accounts are there, and an owner token
   try {
     assert.equal(await S.accountsReady(), true);
     assert.equal((await me({})).body.accounts, true);
-    for (const p of ['pages/api/application/manage.js', 'pages/api/tenant/sync-application.js', 'pages/api/tenant/prefill-ticket.js', 'pages/api/party/manage.js', 'pages/my-application/[rl].js', 'lib/applicationIds.js']) {
+    for (const p of ['pages/api/application/manage.js', 'pages/api/tenant/sync-application.js', 'pages/api/party/manage.js', 'pages/api/upload/resolve.js', 'pages/my-application/[rl].js', 'lib/applicationIds.js']) {
       const { execFileSync } = await import('node:child_process');
       assert.equal(execFileSync('git', ['diff', 'main', '--stat', '--', p], { cwd: ROOT }).toString(), '', `${p} is as it is on main`);
     }
@@ -617,4 +669,7 @@ test('no new line of copy uses a dash as punctuation, and the tenant\'s cookie i
   }
   assert.match(src('lib/tenantProfileStore.js'), /return `\$\{COOKIE_NAME\}=\$\{val\}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\$\{maxAge\}\$\{secure\}`;/);
   assert.match(src('lib/tenantProfileStore.js'), /const secure = process\.env\.NODE_ENV === 'production' \? '; Secure' : '';/);
+  const was = process.env.NODE_ENV;
+  try { process.env.NODE_ENV = 'production'; assert.match(S.sessionCookie('abc'), /^rl_tenant=abc; Path=\/; HttpOnly; SameSite=Lax; Max-Age=2592000; Secure$/, 'in production the cookie is Secure too'); }
+  finally { process.env.NODE_ENV = was; }
 });

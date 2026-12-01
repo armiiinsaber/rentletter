@@ -195,6 +195,11 @@ async function officeTables(after) {
   return out;
 }
 http.createServer(async (req, res) => {
+  // TEST ONLY, with FAKE_AUTH=1. A production build marks the tenant's session cookie Secure, and
+  // WebKit keeps no Secure cookie from http://localhost, which is where a walk runs: the flag is
+  // taken off here, on the way out, and nowhere else (tests/routes/tenantAccounts.test.mjs holds
+  // that production sets it).
+  if (stack.auth) { const set = res.setHeader.bind(res); res.setHeader = (name, value) => set(name, String(name).toLowerCase() === 'set-cookie' ? (Array.isArray(value) ? value : [value]).map((v) => String(v).replace(/; Secure/i, '')) : value); }
   if (req.url.startsWith('/__fake/docreq')) {
     const q = new URL(req.url, 'http://localhost').searchParams;
     const link = String(q.get('link') || ''); const j = (t.listing_applicants || []).find((x) => x.id === link); const a = j && (t.applications || []).find((x) => x.id === j.application_id); const l = j && (t.listings || []).find((x) => x.id === j.listing_id);

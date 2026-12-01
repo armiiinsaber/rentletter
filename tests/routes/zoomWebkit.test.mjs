@@ -70,6 +70,9 @@ async function signIn(browserType, launch, tag) {
   const page = watchRequests(await ctx.newPage());
   const calls = [];
   await page.route('**/auth/v1/**', (route) => { const path = new URL(route.request().url()).pathname.replace('/auth/v1/', ''); calls.push(`${route.request().method()} ${path}`); ctx.__noSupabase.answered(route.request()); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(path === 'token' ? session() : USER) }); });
+  // The page sends the password to our own sign in route now (pages/api/auth/sign-in.js), which
+  // checks it on the server: the stub answers as the route does for a realtor.
+  await page.route('**/api/auth/sign-in', (route) => { calls.push(`${route.request().method()} sign-in ${JSON.parse(route.request().postData() || '{}').password ? 'with the password' : 'empty'}`); return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, next: '/dashboard', realtor: true, tenant: false }) }); });
   // The dashboard's server side read needs a real session; the sandbox dashboard renders the same components.
   await page.route('**/_next/data/**/dashboard.json*', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ pageProps: { __N_REDIRECT: '/demo/dashboard', __N_REDIRECT_STATUS: 307 }, __N_SSP: true }) }));
   try {
@@ -87,7 +90,7 @@ async function signIn(browserType, launch, tag) {
     await page.getByRole('button', { name: /Sign in/ }).tap();
     await page.waitForURL('**/demo/dashboard**', { timeout: 30000 });
     await page.locator('[data-listing-cards]').first().waitFor({ timeout: 20000 }); await atRest(page, { within: 600 });
-    assert.ok(calls.some((c) => /^POST token/.test(c)), `${tag}: the password was sent to the auth stub (${calls.join(', ')})`);
+    assert.ok(calls.some((c) => /^POST sign-in with the password$/.test(c)), `${tag}: the password was sent to the sign in route (${calls.join(', ')})`);
     const landed = await page.evaluate(() => {
       const iw = window.innerWidth; const right = (el) => (el ? Math.round(el.getBoundingClientRect().right) : null);
       return { scale: window.visualViewport ? window.visualViewport.scale : 1, vw: window.visualViewport ? Math.round(window.visualViewport.width) : iw, sw: document.documentElement.scrollWidth, iw, avatar: right(document.querySelector('.rl-hdr-bellwrap')), cards: [...document.querySelectorAll('[data-listing-card]')].map(right) };

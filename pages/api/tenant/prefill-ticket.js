@@ -4,7 +4,8 @@
 // db/014-prefill-record.sql). The server decides the source from what the caller can prove:
 //
 //   source 'profile'                the tenant session cookie: the ticket holds the signed in
-//                                   profile's id and revision and is bound to that session
+//                                   profile's id and revision and is bound to that session.
+//                                   Never for an account whose email is not confirmed yet
 //   source 'previous_application'   { applicationNumber, ownerToken }: the legacy device path, the
 //                                   owner token compared in constant time, as /api/application/manage does
 //   source 'pipeline_invite'        { token }: the Pipeline invite's prefill token, which must
@@ -15,7 +16,7 @@
 // fresh. Rate limited per IP. Nothing here is a realtor route and no realtor ever sees a ticket.
 import crypto from 'crypto';
 import { kvGet } from '../../../lib/kv';
-import { rateLimited, clientIp } from '../../../lib/tenantProfileStore';
+import { rateLimited, clientIp, isDraftProfile } from '../../../lib/tenantProfileStore';
 import { isApplicationNumber } from '../../../lib/applicationIds';
 import { isPrefillToken, claimedKey } from '../../../lib/pipeline';
 import { PREFILL_SOURCE, mintTicket, sessionProof } from '../../../lib/prefillRecord';
@@ -31,8 +32,10 @@ export default async function handler(req, res) {
     const { source, applicationNumber, ownerToken, token } = req.body || {};
     let payload = null;
     if (source === PREFILL_SOURCE.PROFILE) {
+      // An account whose email is not confirmed yet gets no ticket (lib/tenantAccount.js): its draft
+      // is not the email's profile, and no application is recorded as filled from it.
       const s = await sessionProof(req);
-      if (s) payload = { source, bound: 'session', profileId: s.profileId, revision: s.revision };
+      if (s && !(await isDraftProfile(s.profileId))) payload = { source, bound: 'session', profileId: s.profileId, revision: s.revision };
     } else if (source === PREFILL_SOURCE.PREVIOUS_APPLICATION) {
       const number = String(applicationNumber || '').trim().toUpperCase();
       const app = isApplicationNumber(number) ? await kvGet(`app:${number}`) : null;

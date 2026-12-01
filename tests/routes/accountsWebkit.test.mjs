@@ -412,7 +412,10 @@ async function wallWalk(tag) {
   assert.deepEqual(odd, [], `${tag}: no realtor route answers a tenant only session`);
   for (const path of ['/dashboard', '/profile', '/circle', '/billing', '/onboarding', '/listing/L1']) {
     const r = await fetch(`${BASE}${path}`, { headers: { Cookie: cookie }, redirect: 'manual' });
-    assert.ok([302, 307].includes(r.status) && /^\/signin/.test(r.headers.get('location') || ''), `${tag}: ${path} sends a tenant only session to sign in (${r.status} ${r.headers.get('location')})`);
+    // With billing off (a production build) /billing sends everyone to the dashboard, which is
+    // checked in this same list.
+    const to = r.headers.get('location') || '';
+    assert.ok([302, 307].includes(r.status) && (/^\/signin/.test(to) || (path === '/billing' && to === '/dashboard')), `${tag}: ${path} sends a tenant only session to sign in (${r.status} ${to})`);
   }
   assert.deepEqual({ listings: await rows('listings'), links: await rows('listing_applicants') }, before, `${tag}: and no row moved`);
   // The realtor's own session, the same way, is answered.

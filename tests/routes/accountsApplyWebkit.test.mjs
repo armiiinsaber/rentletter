@@ -120,8 +120,10 @@ async function signInAndApply(browser, tag, [w, h, phone], n) {
   const app = apps.filter((a) => a.email === email).pop();
   assert.ok(app && /Maximiliano/.test(app.full_name), `${who}: with the profile's name`);
   assert.ok((await rows('listing_applicants')).some((j) => j.application_id === app.id && j.listing_id === 'L1'), `${who}: on the realtor's listing`);
-  const profile = (await rows('tenant_profiles')).find((p) => p.email === email);
-  assert.ok(profile.applications.some((a) => a.applicationNumber === app.application_number), `${who}: and it joined the tenant's profile`);
+  // The page attaches the application to the profile right after the submission, on its own.
+  let joined = false;
+  for (let i = 0; i < 40 && !joined; i++) { const profile = (await rows('tenant_profiles')).find((p) => p.email === email); joined = profile.applications.some((a) => a.applicationNumber === app.application_number); if (!joined) await page.waitForTimeout(250); }
+  assert.ok(joined, `${who}: and it joined the tenant's profile`);
   assert.equal((await mails(email)).filter((m) => CONFIRM.test(m.html)).length, 1, `${who}: no confirmation was asked for again`);
   assert.deepEqual(errors, [], `${who}: no page error`);
   await ctx.close();
