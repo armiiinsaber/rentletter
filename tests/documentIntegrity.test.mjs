@@ -279,7 +279,7 @@ test('the replacement request is the existing route, behind the session, the ent
   assert.match(ui, /adapter\.fetch\('\/api\/applicants\/request-documents'/);
   assert.match(ui, /sendEmail: true, renew: true/);
   const route = src('pages/api/applicants/request-documents.js');
-  assert.match(route, /supabase\.auth\.getUser\(\)/); assert.match(route, /requireEntitlement\(req, res, supabase, user\)/); assert.match(route, /String\(ctx\.listing\.profile_id\) !== String\(user\.id\)/);
+  assert.match(route, /const user = await realtorUser\(supabase\);/); assert.match(route, /requireEntitlement\(req, res, supabase, user\)/); assert.match(route, /String\(ctx\.listing\.profile_id\) !== String\(user\.id\)/);
   assert.match(src('components/dashboard/ScreeningChecklist.js'), /title: 'Document checks', integrity: true/);
   assert.match(src('components/dashboard/ListingView.js'), /<IntegrityLine report=/);
   // A party's checks: under the party, in the party's checklist row, and the request to that party.

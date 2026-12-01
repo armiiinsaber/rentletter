@@ -42,7 +42,7 @@ const port = Number(process.argv[2] || 3150);
 const mode = process.argv[3] || 'dev';
 globalThis.__rlFakeLatencyMs = Number(process.argv[4] || 3);
 const { installFakeStack, ABOUT_FA, ABOUT_FA_EN } = await import('./fakeStack.mjs');
-const { tables, USER } = await import('../routes/fixture.mjs');
+const { tables, USER, OTHER } = await import('../routes/fixture.mjs');
 // The real tables have every column; the fixture leaves out one the listing page passes on, which
 // the database would send as null (Next refuses undefined in props).
 const lapsed = process.env.FAKE_PROFILE === 'lapsed';
@@ -94,7 +94,11 @@ t.tenant_profile_about_english = t.tenant_profiles;
 // The realtor circle and the brokerage record (db/021-realtor-circle.sql): empty until a walk
 // asks for a circle (GET /__fake/circle below).
 for (const name of ['circle_connections', 'brokerages', 'brokerage_members']) if (!t[name]) t[name] = [];
-const stack = installFakeStack({ tables: t, user: USER });
+// FAKE_AUTH=1 (the account walks): Supabase Auth stands behind the cookie client
+// (tests/helpers/fakeAuth.mjs), so nobody is signed in until a walk signs in. The fixture's
+// two realtors are users with a password; GET /__fake/auth (below) reads and moves the auth state.
+const REALTOR_PASSWORD = 'harbour-view-2026';
+const stack = installFakeStack({ tables: t, user: USER, ...(process.env.FAKE_AUTH === '1' ? { auth: { users: [{ id: USER.id, email: USER.email, password: REALTOR_PASSWORD }, { id: OTHER.id, email: OTHER.email, password: REALTOR_PASSWORD }] } } : {}) });
 await stack.db.storage.from('applicant-documents').upload('realtor-2/J9/d9.pdf', Buffer.from('%PDF-1.4 other realtor credit report'), { contentType: 'application/pdf' });
 const { mintRequest, kvSetJson } = await import('../../lib/docRequest.js');
 const { newOwnerToken } = await import('../../lib/applicationIds.js');
@@ -112,9 +116,14 @@ globalThis.__rlFakeStackFor = stack;
 // (PGRST204), so the application's own paths for a file that has not run are the ones walked.
 const FEEDBACK_COLUMNS = { listings: ['dens', 'available_now', 'description', 'parking_details', 'square_feet'], applications: ['prepay_months'] };
 globalThis.__rlFakeFeedback = false;
+// TEST ONLY. db/031-tenant-accounts.sql, the same way: until a walk says it has run (GET
+// /__fake/state?accounts=1) tenant_profiles has no auth_user_id, draft or sessions_valid_after, so there are no
+// accounts and tenants keep the emailed link.
+const ACCOUNT_COLUMNS = { tenant_profiles: ['auth_user_id', 'draft', 'sessions_valid_after'] };
+globalThis.__rlFakeAccounts = false;
 stack.db.failWhen = (q) => {
-  if (globalThis.__rlFakeFeedback) return null;
-  const cols = FEEDBACK_COLUMNS[q.table]; if (!cols) return null;
+  const cols = [...(globalThis.__rlFakeFeedback ? [] : FEEDBACK_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAccounts ? [] : ACCOUNT_COLUMNS[q.table] || [])];
+  if (!cols.length) return null;
   if (q.op === 'select') {
     const named = String(q.select).replace(/\w+:\w+\([^)]*\)/g, '').split(',').map((c) => c.trim()).find((c) => cols.includes(c));
     return named ? { code: '42703', message: `column ${q.table}.${named} does not exist` } : null;
@@ -138,7 +147,7 @@ const fakePicture = (w, h, [r, g, b]) => {
 };
 const FAKE_COLOURS = [[92, 110, 128], [150, 122, 96], [84, 120, 104], [128, 100, 120], [170, 150, 110], [70, 92, 120], [120, 130, 96], [142, 104, 92], [96, 96, 110], [160, 128, 128], [88, 124, 132], [134, 118, 84], [110, 96, 132], [150, 140, 120], [80, 104, 96]];
 // The founder office lists the auth users beside the profiles (lib/adminData.js listAuthUsers).
-stack.db.auth.admin = { listUsers: async () => ({ data: { users: t.profiles.map((p) => ({ id: p.id, email: p.email || null, created_at: p.created_at || null, last_sign_in_at: null, banned_until: null })) }, error: null }) };
+if (!stack.auth) stack.db.auth.admin = { listUsers: async () => ({ data: { users: t.profiles.map((p) => ({ id: p.id, email: p.email || null, created_at: p.created_at || null, last_sign_in_at: null, banned_until: null })) }, error: null }) };
 // The widest short code on the long listing's invite, the way pages/api/listings/invite.js writes
 // it (short:{code} holds the token; the record carries the code, kept on every reuse).
 if (long) {
@@ -341,6 +350,36 @@ http.createServer(async (req, res) => {
     // html=1 adds each message's HTML (the email template audit renders it at phone widths).
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(stack.resend.sent.filter((m) => !to || String(m.to).toLowerCase() === to).map((m) => ({ to: m.to, subject: m.subject, text: m.text, ...(q.get('html') === '1' ? { html: m.html } : {}) })))); return;
   }
+  // TEST ONLY, with FAKE_AUTH=1 (tests/helpers/fakeAuth.mjs). GET /__fake/auth answers the auth
+  // state: each user (id, email, whether confirmed, whether tenant only), the founder slots given
+  // and to whom, and how many Supabase sessions are open.
+  //   ?confirm=<email>   the click on Supabase's own confirmation link (a realtor's sign up)
+  //   ?leak=<password>   this auth server now refuses that password as leaked
+  //   ?token=<email>     opens a Supabase session for that user and answers its access token, the
+  //                      value of the session cookie: what a person holds who signs in to the auth
+  //                      server directly, with the public key and no page of ours
+  //   POST ?signup=1     { email, password, data }: the realtor's browser sign up, as the auth
+  //                      server takes it from pages/signup.js
+  //   ?clock=<seconds>   moves the KV clock forward (a link's expiry)
+  //   ?limits=clear      forgets every rate limit count
+  if (req.url.startsWith('/__fake/auth')) {
+    const q = new URL(req.url, 'http://localhost').searchParams; const a = stack.auth;
+    res.setHeader('content-type', 'application/json');
+    if (!a) { res.end(JSON.stringify({ error: 'start the server with FAKE_AUTH=1' })); return; }
+    if (q.get('confirm')) a.confirm(q.get('confirm'));
+    if (q.get('leak')) a.leaked.add(q.get('leak'));
+    if (q.get('clock')) stack.kv.clock.advance(Number(q.get('clock')));
+    // limits=clear forgets every rate limit count, so one walk can sign up more people than an hour allows.
+    if (q.get('limits') === 'clear') for (const k of Object.keys(stack.kv.values)) if (k.startsWith('trl:')) delete stack.kv.values[k];
+    let token = null; let signedUp = null;
+    if (q.get('token')) { const u = a.byEmail(q.get('token')); token = u ? a.open(u).access_token : null; }
+    if (q.get('signup') === '1' && req.method === 'POST') {
+      const chunks = []; for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString() || '{}');
+      signedUp = (await a.passwordClient().auth.signUp({ email: body.email, password: body.password, options: { data: body.data || {} } })).data.user;
+    }
+    res.end(JSON.stringify({ users: [...a.users.values()].map((u) => ({ id: u.id, email: u.email, confirmed: !!u.email_confirmed_at, tenantOnly: !!(u.app_metadata && u.app_metadata.account_kind === 'tenant') })), founderSlots: [...a.founderSlots], sessions: a.sessions.size, token, signedUp })); return;
+  }
   if (req.url.startsWith('/__fake/parties')) {
     const appId = String(new URL(req.url, 'http://localhost').searchParams.get('app') || '');
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify((t.application_parties || []).filter((p) => p.application_id === appId).map(({ party_token, ...p }) => p))); return;
@@ -515,11 +554,11 @@ http.createServer(async (req, res) => {
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ photos: [...t.listing_photos].sort((a, b) => a.position - b.position).map((r) => ({ ...r, base64: bucket[r.storage_path] ? bucket[r.storage_path].bytes.toString('base64') : null })), objects: Object.keys(bucket).length })); return;
   }
-  // TEST ONLY: GET /__fake/rows?table=listings|applications|listing_applicants|tenant_profiles
+  // TEST ONLY: GET /__fake/rows?table=listings|applications|listing_applicants|tenant_profiles|profiles|profile_shares
   // answers that table's rows as the database holds them, for a walk to read what a page saved.
   if (req.url.startsWith('/__fake/rows')) {
     const table = new URL(req.url, 'http://localhost').searchParams.get('table');
-    const rows = ['listings', 'applications', 'listing_applicants', 'tenant_profiles'].includes(table) ? (t[table] || []) : [];
+    const rows = ['listings', 'applications', 'listing_applicants', 'tenant_profiles', 'profiles', 'profile_shares'].includes(table) ? (t[table] || []) : [];
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ rows })); return;
   }
   if (req.url.startsWith('/__fake/state')) {
@@ -551,6 +590,8 @@ http.createServer(async (req, res) => {
     // footage (null), every application its months of rent offered upfront (null), and the
     // database takes them. feedback=0 takes them away again (the app before the file).
     // set=<JSON>&listing=<id> writes those values on that listing, as they are.
+    if (q.get('accounts') === '1') globalThis.__rlFakeAccounts = true;
+    if (q.get('accounts') === '0') globalThis.__rlFakeAccounts = false;
     if (q.get('feedback') === '1') {
       globalThis.__rlFakeFeedback = true;
       for (const l of t.listings) { for (const c of ['property_type', 'bathrooms', 'pets_note', ...FEEDBACK_COLUMNS.listings]) if (!(c in l)) l[c] = null; }

@@ -247,9 +247,11 @@ export default function Home() {
             <nav className="lh-nav" style={{ display: 'flex', alignItems: 'center', gap: 'clamp(18px, 2.4vw, 30px)' }}>
               <a href="/faq" style={{ color: C.inkSoft, textDecoration: 'none', fontSize: 14, fontWeight: 500 }}>FAQ</a>
             </nav>
-            {/* RIGHT, the account link. The hero carries the page's one button pair. */}
-            <div className="lh-right">
-              <a href="/signin" style={{ color: C.ink, textDecoration: 'underline', fontSize: 14, fontWeight: 700, display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>Sign in</a>
+            {/* RIGHT, the two sign ins side by side: the tenant's, then the realtor's. The hero
+                carries the page's one button pair, and under it the way to a tenant account. */}
+            <div className="lh-right" style={{ display: 'flex', alignItems: 'center', gap: 'clamp(12px, 2.4vw, 24px)' }}>
+              <a href="/tenant/signin" data-tenant-signin="" style={{ color: C.ink, textDecoration: 'underline', fontSize: 14, fontWeight: 700, display: 'inline-flex', alignItems: 'center', minHeight: 44, whiteSpace: 'nowrap' }}>Tenant sign in</a>
+              <a href="/signin" data-realtor-signin="" style={{ color: C.ink, textDecoration: 'underline', fontSize: 14, fontWeight: 700, display: 'inline-flex', alignItems: 'center', minHeight: 44, whiteSpace: 'nowrap' }} aria-label="Realtor sign in"><span className="lh-long">Realtor sign in</span><span className="lh-short">Sign in</span></a>
             </div>
           </ScrollHeader>
 
@@ -301,6 +303,10 @@ export default function Home() {
                       Book a 15 min demo
                     </a>
                   </div>
+                  {/* The tenant's way in, under the realtor's buttons: near the top on a phone. */}
+                  <p className="lp-renting" data-tenant-entry="" style={{ margin: '0 0 18px', fontSize: 14, lineHeight: 'var(--lh-body)', color: C.inkSoft }}>
+                    Renting? <a href="/tenant/signup" data-tenant-signup="" style={{ color: C.ink, fontWeight: 700, textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: 44, whiteSpace: 'nowrap' }}>Create your tenant account</a>
+                  </p>
                   {/* Three facts, each with the red tick on ink text, as everywhere in the product. */}
                   <div className="lp-facts" style={{ display: 'flex', alignItems: 'center', gap: '8px 16px', flexWrap: 'wrap' }}>
                     {['No credit card', 'Free for applicants', 'Your name on every report'].map((t) => (
@@ -634,6 +640,10 @@ export default function Home() {
            that never scrolls, so a sticky header inside never stuck; clip holds the same sideways
            edge without making one (as components/dashboard/DashShell.js does). */
         :global(body:has(.lp-shell)), :global(#__next:has(.lp-shell)) { overflow-x: clip !important; }
+        /* The two sign ins. Under 380px the row holds the wordmark and both links only if the
+           realtor's reads Sign in, as it always did; the tenant's keeps its name. */
+        .lp-shell :global(.lh-short) { display: none; }
+        @media (max-width: 379.98px) { .lp-shell :global(.lh-long) { display: none; } .lp-shell :global(.lh-short) { display: inline; } }
         /* Small screens: collapse the secondary nav (still in the footer) so the top bar is a single
            tidy row, wordmark + primary CTA, with no wrap or overflow at 360/390. */
         @media (max-width: 599px) {

@@ -91,7 +91,9 @@ test('the page talks to the routes it always used, and nothing in it is new to a
   for (const f of files) for (const m of src(f).matchAll(/['"`](\/api\/[a-z0-9/_-]+)/gi)) routes.add(m[1]);
   // The same list as before this layout: the tenant routes, the party route (PartiesCard) and the
   // three upload routes (DocumentUploader).
-  assert.deepEqual([...routes].sort(), ['/api/party/manage', '/api/tenant/export', '/api/tenant/personal', '/api/tenant/profile', '/api/tenant/request-link', '/api/tenant/shares', '/api/tenant/vault', '/api/upload/analyze-file', '/api/upload/finalize', '/api/upload/remove-file']);
+  // With accounts (db/031), four more, all the tenant's own: the sign in both doors share, the
+  // sign up, the confirmation email sent again, and the account's settings.
+  assert.deepEqual([...routes].sort(), ['/api/auth/sign-in', '/api/party/manage', '/api/tenant/auth/account', '/api/tenant/auth/resend', '/api/tenant/auth/sign-up', '/api/tenant/export', '/api/tenant/personal', '/api/tenant/profile', '/api/tenant/request-link', '/api/tenant/shares', '/api/tenant/vault', '/api/upload/analyze-file', '/api/upload/finalize', '/api/upload/remove-file']);
   // The strength is read on the tenant's own page alone.
   // Nothing that writes to a share, a party or an upload reads it.
   for (const f of ['ProfileVault', 'ShareWithAgent', 'PartiesCard', 'DocumentUploader', 'ProfileFacts']) assert.doesNotMatch(src(`components/tenant/${f}.js`).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''), /strength/i, f);

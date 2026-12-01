@@ -13,7 +13,8 @@ const ROOT = new URL('../', import.meta.url);
 const walk = (dir, out = []) => { for (const f of readdirSync(new URL(dir, ROOT))) { const rel = `${dir}${f}`; if (/node_modules|\.next/.test(rel)) continue; if (statSync(new URL(rel, ROOT)).isDirectory()) walk(`${rel}/`, out); else out.push(rel); } return out; };
 const CODE = ['components/', 'pages/', 'lib/'].flatMap((d) => walk(d)).filter((p) => /\.(js|mjs|cjs|jsx|css)$/.test(p));
 // A realtor's own brand colours are theirs: the logo generator's prompt may name any colour, and the rule covers Rentletter's interface.
-const COLOUR_CODE = CODE.filter((p) => p !== 'pages/api/branding/generate-logo.js');
+// lib/commonPasswords.js is a list of passwords people use, some of them colour words; it is data a password is compared with, and no surface draws anything from it.
+const COLOUR_CODE = CODE.filter((p) => p !== 'pages/api/branding/generate-logo.js' && p !== 'lib/commonPasswords.js');
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8');
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 

@@ -10,6 +10,7 @@ import { ownedApplicant, realtorName } from '../../../lib/ownApplicant';
 import { recordEvent } from '../../../lib/events';
 import { logServerError } from '../../../lib/serverLog';
 import { purgeStoredDocuments } from '../../../lib/documentStore';
+import { realtorUser } from '../../../lib/realtorSession';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -17,7 +18,7 @@ export default async function handler(req, res) {
   if (!isSupabaseConfigured() || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({ error: 'Service temporarily unavailable.' });
 
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
   // Write path: needs an unlocked plan (lib/entitlements.js), 402 otherwise.
   const gate = await requireEntitlement(req, res, supabase, user); if (!gate) return;

@@ -1,7 +1,14 @@
 // pages/my-application.js
 // The UNIFIED tenant profile — one portable rental identity, keyed by email.
 //
-//   SIGN-IN   email → magic link (no password, no account step). Enumeration-safe copy.
+//   SIGN-IN   an account: email and password, or the emailed sign in link for a tenant who
+//             prefers it, and Create your tenant account (components/tenant/TenantAuthForm.js,
+//             lib/tenantAccount.js). Before db/031-tenant-accounts.sql has run there are no
+//             accounts and the entry is the emailed link alone, as it always was. An account whose
+//             email is not confirmed yet sees one calm card saying so, with Resend email
+//             (components/tenant/ConfirmBanner.js); a profile that belongs to a login has its
+//             password and Sign out everywhere under the sign in email
+//             (components/tenant/AccountSettings.js).
 //   PROFILE   the tenant's home, laid out to be filled in (components/tenant/ProfileLayout.js):
 //             at 1024px and wider three columns, a section menu at the window's left edge (each
 //             section marked done, started or empty, the current one marked as the page scrolls),
@@ -55,6 +62,9 @@ import { isApplicationNumber, isOwnerToken } from '../lib/applicationIds';
 import { Pending, ScreenLoader } from '../components/brand/Loader';
 import ThemeChoice from '../components/ThemeChoice';
 import FloatLayer from '../components/FloatLayer';
+import TenantAuthForm from '../components/tenant/TenantAuthForm';
+import ConfirmBanner from '../components/tenant/ConfirmBanner';
+import AccountSettings from '../components/tenant/AccountSettings';
 
 const LS_APP = 'rentletter_app_number';
 const LS_TOKEN = 'rentletter_owner_token';
@@ -72,10 +82,14 @@ export default function MyProfile() {
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [legacyApp, setLegacyApp] = useState('');
   const [legacyKey, setLegacyKey] = useState('');
+  // Whether accounts can be used (db/031 has run): the answer of the profile route to a request
+  // with no session. Until it says yes the entry is the emailed link alone.
+  const [accounts, setAccounts] = useState(false);
 
   const loadProfile = async () => {
     const r = await fetch('/api/tenant/profile');
     if (r.ok) { setProfile(await r.json()); setPhase('profile'); return true; }
+    try { const j = await r.json(); setAccounts(!!(j && j.accounts)); } catch (e) { /* the emailed link alone */ }
     return false;
   };
 
@@ -88,8 +102,9 @@ export default function MyProfile() {
       link: { expired: ['warn', 'That link has expired or was already used. Request a fresh one below.'], error: ['warn', 'We couldn’t open that link. Request a fresh one below.'], unavailable: ['warn', 'Sign in is temporarily unavailable. Please try again shortly.'] },
       email: { changed: ['ok', 'Your email is updated, that address is now how you sign in.'], expired: ['warn', 'That confirmation link expired. Request the email change again.'], taken: ['warn', 'That email already has its own profile. Sign in with it instead, merging profiles isn’t available yet.'], error: ['warn', 'We couldn’t complete the email change. Try again.'] },
     };
-    for (const k of ['link', 'email']) if (q[k] && flags[k][q[k]]) { const [tone, text] = flags[k][q[k]]; setNotice({ tone, text }); }
-    if (q.link || q.email) router.replace('/my-application', undefined, { shallow: true });
+    flags.account = { confirmed: ['ok', 'Your email is confirmed. You can apply with your profile and share it now.'], expired: ['warn', 'That confirmation link expired or was already used. Sign in and send yourself a new one.'], error: ['warn', 'We couldn’t confirm your email just now. Please try the link again.'], unavailable: ['warn', 'Confirming is temporarily unavailable. Please try again shortly.'] };
+    for (const k of ['link', 'email', 'account']) if (q[k] && flags[k][q[k]]) { const [tone, text] = flags[k][q[k]]; setNotice({ tone, text }); }
+    if (q.link || q.email || q.account) router.replace('/my-application', undefined, { shallow: true });
     (async () => { if (!(await loadProfile())) setPhase('entry'); })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.isReady]);
@@ -121,7 +136,15 @@ export default function MyProfile() {
     router.push(`/my-application/${rl}`);
   };
 
-  const signOut = async () => { try { await post({ action: 'sign-out' }); } catch (e) { /* ignore */ } setProfile(null); setPhase('entry'); };
+  // After the sign out the profile route is asked once more: its answer says which entry to show.
+  // Whether accounts are there is asked first (a request with no session cookie is answered with
+  // it), so the entry that follows the sign out is the right one from its first frame.
+  const signOut = async () => {
+    try { await post({ action: 'sign-out' }); } catch (e) { /* ignore */ }
+    let on = accounts;
+    try { const r = await fetch('/api/tenant/profile'); if (!r.ok) { const j = await r.json(); on = !!(j && j.accounts); } } catch (e) { /* as it was */ }
+    setAccounts(on); setProfile(null); setPhase('entry');
+  };
 
   const header = (right) => <TenantBar>{right}</TenantBar>;
   const noticeEl = notice && <p role="status" className={notice.tone === 'ok' ? 'mp-note' : 'mp-alert'}>{noWidow(notice.text)}</p>;
@@ -136,6 +159,34 @@ export default function MyProfile() {
   if (phase === 'boot') return shell('My profile · Rentletter', null, <ScreenLoader label="Opening your profile" />);
 
   // ── the entry page: one card, the email, the link; the legacy pair on a second card ──
+  // With accounts: the sign in, with its way to the emailed link and to a new account. A person
+  // whose email is also a realtor's is sent on to the page that asks which one to open.
+  if (phase === 'entry' && accounts) {
+    return shell('Tenant sign in · Rentletter', <a href="/" className="mp-link">Home</a>, (
+      <div className="mp-stack">
+        <div className="rl-card mp-card" data-account-entry="">
+          <Eyebrow>Tenant profile</Eyebrow>
+          <h1 className="mp-h1" style={{ marginTop: 'var(--gap-line)' }}>{noWidow('Welcome back.')}</h1>
+          <p className="mp-p" style={{ marginTop: 'var(--gap-line)' }}>{noWidow('Sign in to open your rental profile and your applications.')}</p>
+          {noticeEl && <div style={{ marginTop: 'var(--gap-card)' }}>{noticeEl}</div>}
+          <TenantAuthForm start="signin" signUpHref="/tenant/signup" onDone={async ({ next }) => { if (next && next !== '/my-application') { window.location.assign(next); return; } setNotice(null); if (!(await loadProfile())) window.location.assign('/my-application'); }} />
+        </div>
+        <div className="rl-card mp-card">
+          <button type="button" onClick={() => setLegacyOpen((v) => !v)} aria-expanded={legacyOpen} className="mp-link" style={{ width: '100%', justifyContent: 'space-between', textDecoration: 'none', gap: 'var(--s-2)' }}>
+            <span>{noWidow('Have an application number and owner key instead?')}</span><Chevron open={legacyOpen} />
+          </button>
+          {legacyOpen && (
+            <form onSubmit={openLegacy} className="mp-form">
+              <input className="mp-input mp-mono" value={legacyApp} onChange={(e) => setLegacyApp(e.target.value.toUpperCase())} placeholder="RL-2026-XXXX-XXXX" spellCheck={false} aria-label="Application number" />
+              <input className="mp-input mp-mono" type="password" value={legacyKey} onChange={(e) => setLegacyKey(e.target.value)} placeholder="32 character owner key" spellCheck={false} aria-label="Owner key" />
+              {entryErr && <p role="alert" className="mp-alert">{noWidow(entryErr)}</p>}
+              <button type="submit" className="mp-btn">Open that application</button>
+            </form>
+          )}
+        </div>
+      </div>
+    ));
+  }
   if (phase === 'entry' || phase === 'sent') {
     return shell('Tenant profile · Rentletter', <a href="/" className="mp-link">Home</a>, (
       <div className="mp-stack">
@@ -454,6 +505,8 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
                 {applyBox('side')}
               </aside>
               <main className="tp-main">
+                {/* An account whose email is not confirmed yet: the one calm card that says so. */}
+                {profile.account && !profile.account.confirmed && <ConfirmBanner email={profile.email} />}
                 {mode === 'preview' && (
                   <section className="rl-card mp-card tp-preview" data-preview="" aria-label="Your profile as a realtor reads it">
                     <SharedProfileView state={preview} />
@@ -487,6 +540,8 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
                         {emailMsg && <p role="status" className="mp-note" style={{ marginTop: 'var(--gap-card)' }}>{noWidow(emailMsg)}</p>}
                         <p className="mp-note" style={{ marginTop: 'var(--gap-card)' }}>{noWidow(`Documents you add to your profile are kept until the date beside each one. Anything you upload for one realtor’s request is held for that realtor only for ${RETENTION_DAYS} days, then deleted.`)}</p>
                       </div>
+                      {/* A profile that belongs to a login: its password, and Sign out everywhere. */}
+                      {profile.account && <AccountSettings onSignedOut={signOut} />}
                       {/* Appearance: Automatic, Light or Dark, kept on this device (components/ThemeChoice.js). */}
                       <ThemeChoice variant="tenant" />
                     </div>

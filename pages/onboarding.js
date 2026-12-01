@@ -13,12 +13,13 @@ import { getSupabaseServerClient, isSupabaseConfigured } from '../lib/supabase/s
 import { isOnboarded } from '../lib/onboarding';
 import { isStandalone } from '../lib/standalone';
 import { IdentityStep, OnboardingStyles } from '../components/onboarding/OnboardingFlow';
+import { realtorUser } from '../lib/realtorSession';
 
 export async function getServerSideProps(ctx) {
   ctx.res.setHeader('Cache-Control', 'no-store');
   if (!isSupabaseConfigured()) return { redirect: { destination: '/signin?error=Sign-in%20is%20temporarily%20unavailable.', permanent: false } };
   const supabase = getSupabaseServerClient(ctx.req, ctx.res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return { redirect: { destination: '/signin?next=/onboarding', permanent: false } };
   const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
   const p = profile || { id: user.id, email: user.email };

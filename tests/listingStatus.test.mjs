@@ -14,7 +14,7 @@ const NOW = new Date('2026-09-04T15:00:00Z');
 
 test('status route: session, entitlement and the explicit ownership check are in the source', () => {
   const src = readFileSync(new URL('../pages/api/listings/status.js', import.meta.url), 'utf8');
-  assert.match(src, /supabase\.auth\.getUser\(\)/);
+  assert.match(src, /const user = await realtorUser\(supabase\);/); // the session, and never a tenant only login's (lib/realtorSession.js)
   assert.match(src, /requireEntitlement\(req, res, supabase, user\)/);
   assert.match(src, /ownedListing\(admin, listingId, user\.id\)/);
   assert.match(src, /getSupabaseAdminClient\(\)/);

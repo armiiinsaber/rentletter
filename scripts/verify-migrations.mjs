@@ -12,7 +12,7 @@
 //
 //   Path A  fresh setup   baseline, 001, 002, 003, 004, 004 again, 001 again, then every combination
 //                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
-//                         and on to 027 (before and after db/crm.sql), 028, 029 and 030
+//                         and on to 027 (before and after db/crm.sql), 028, 029, 030 and 031
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
@@ -67,6 +67,7 @@ const FILES = {
   m028: 'db/028-listing-details-photos.sql',
   m029: 'db/029-rent-to-income-default.sql',
   m030: 'db/030-listing-feedback.sql',
+  m031: 'db/031-tenant-accounts.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
 };
@@ -1856,7 +1857,211 @@ async function pathA() {
   await run028(db, 'A24');
   await run029(db, 'A25');
   await run030(db, 'A26');
+  await run031(db, 'A27');
   await db.close();
+}
+
+// ── db/031-tenant-accounts.sql ─────────────────────────────────────────────────────────────
+// Tenant accounts. The file runs first on a database with no auth.users, no sign up trigger and
+// no auth.jwt() (the baseline): the columns, the one profile a login rule and the email rule
+// among live profiles are made, and each missing part is skipped. Then production's auth is put
+// in place as production holds it (auth.users, handle_new_user and handle_user_confirmed word
+// for word as they read on 2026-12-01, their two triggers, a founder slot counter standing in
+// for assign_founder_slot, auth.jwt() from the request's claims) and the file runs twice.
+//   a realtor sign up still gets the profiles row, the 7 day trial and, on confirming, exactly
+//     one founder slot; a user confirmed as it is made gets its slot at once;
+//   a tenant sign up (account_kind 'tenant' in app metadata) gets none of the three, before and
+//     after confirming, whatever it writes in its own user metadata: a tenant never takes a slot;
+//   before the file, the same tenant sign up DID get all three (the reason for the file);
+//   a tenant only session reads, inserts, updates and deletes no row of the seven tables a
+//     browser role reads, even with a realtor's id in its claims, while a realtor's session
+//     reads its own rows as before; every earlier policy is as it was;
+//   a draft may carry the email a live profile holds; two live profiles may not share one; two
+//     profiles may not share a login; deleting the login leaves the profile, unlinked;
+//   and a second run changes nothing.
+const POLICY_TABLES_031 = ['listings', 'listing_applicants', 'profiles', 'events', 'event_reads', 'closings', 'application_events'];
+const NEW_031_COLUMNS = [['auth_user_id', 'uuid', 'YES'], ['draft', 'boolean', 'NO'], ['sessions_valid_after', 'timestamp with time zone', 'YES']];
+const PRODUCTION_AUTH_031 = `
+CREATE TABLE auth.users (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), email text, email_confirmed_at timestamptz, raw_app_meta_data jsonb, raw_user_meta_data jsonb, created_at timestamptz DEFAULT now());
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $f$ SELECT coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $f$;
+CREATE TABLE public.founder_slots_given (profile_id uuid NOT NULL, given_at timestamptz NOT NULL DEFAULT now());
+CREATE FUNCTION public.assign_founder_slot(p uuid) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f$ BEGIN INSERT INTO public.founder_slots_given (profile_id) VALUES (p); END $f$;
+CREATE FUNCTION public.handle_new_user() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f$
+begin
+  insert into public.profiles (id, email, subscription_status)
+  values (new.id, new.email, 'pending')
+  on conflict (id) do nothing;
+  if new.email_confirmed_at is not null then
+    perform public.assign_founder_slot(new.id);
+  end if;
+  return new;
+end
+$f$;
+CREATE FUNCTION public.handle_user_confirmed() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $f$
+begin
+  if old.email_confirmed_at is null and new.email_confirmed_at is not null then
+    perform public.assign_founder_slot(new.id);
+  end if;
+  return new;
+end
+$f$;
+CREATE TRIGGER on_auth_user_created AFTER INSERT ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+CREATE TRIGGER on_auth_user_confirmed AFTER UPDATE ON auth.users FOR EACH ROW EXECUTE FUNCTION public.handle_user_confirmed();
+`;
+const state031 = async (db) => ({
+  columns: await publicColumns(db), constraints: await publicConstraints(db),
+  indexes: await rows(db, "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' ORDER BY 1"),
+  policies: await rows(db, "SELECT tablename, policyname, permissive, roles::text AS roles, cmd, qual, with_check FROM pg_policies WHERE schemaname = 'public' ORDER BY 1, 2"),
+  functions: await rows(db, "SELECT p.proname, p.prosrc, p.prosecdef, p.proconfig::text AS config FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname IN ('handle_new_user', 'handle_user_confirmed', 'assign_founder_slot', 'profiles_start_trial') ORDER BY 1"),
+  triggers: await rows(db, "SELECT tgrelid::regclass::text AS tbl, tgname, pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE NOT tgisinternal ORDER BY 1, 2"),
+  tenants: await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id'),
+  profiles: await rows(db, 'SELECT * FROM public.profiles ORDER BY id'),
+  slots: (await hasTable(db, 'founder_slots_given')) ? await rows(db, 'SELECT profile_id FROM public.founder_slots_given ORDER BY given_at, profile_id') : null,
+});
+async function run031(db, tag) {
+  const T = (n) => `eeeeeeee-0000-4000-8000-0000000310${String(n).padStart(2, '0')}`;
+  const U = (n) => `ffffffff-0000-4000-8000-0000000310${String(n).padStart(2, '0')}`;
+  const tenant = { provider: 'email', providers: ['email'], account_kind: 'tenant' };
+  const realtor = { provider: 'email', providers: ['email'] };
+  const profileOf = (id) => rows(db, 'SELECT id, email, subscription_status, plan, trial_ends_at FROM public.profiles WHERE id = $1', [id]);
+  const slotsOf = (id) => one(db, 'SELECT count(*)::int FROM public.founder_slots_given WHERE profile_id = $1', [id]);
+  const slots = () => one(db, 'SELECT count(*)::int FROM public.founder_slots_given');
+  const addUser = (id, email, meta, confirmed = false, userMeta = {}) => db.query('INSERT INTO auth.users (id, email, email_confirmed_at, raw_app_meta_data, raw_user_meta_data) VALUES ($1, $2, $3, $4, $5)', [id, email, confirmed ? new Date().toISOString() : null, JSON.stringify(meta), JSON.stringify(userMeta)]);
+  const confirm = (id) => db.query('UPDATE auth.users SET email_confirmed_at = now() WHERE id = $1', [id]);
+
+  // ── 0. Before the file ──
+  const before = await state031(db);
+  const emailUnique = before.constraints.filter((c) => c.tbl === 'tenant_profiles' && /^UNIQUE \(email\)$/.test(c.def));
+  check(emailUnique.length === 1, `${tag}0: tenant_profiles holds one plain UNIQUE (email) before the file`, emailUnique.map((c) => c.conname).join(', '));
+  for (const [c] of NEW_031_COLUMNS) check(!(await hasColumn(db, 'tenant_profiles', c)), `${tag}0: tenant_profiles.${c} is not there before the file`);
+  await db.query("INSERT INTO public.tenant_profiles (id, email, email_key, facts) VALUES ($1, 'held@mail.ca', 'k031held', '{\"fullName\": \"Held Before\"}')", [T(1)]);
+  check(/duplicate key/.test(await refused(db, "INSERT INTO public.tenant_profiles (id, email, email_key) VALUES ($1, 'held@mail.ca', 'k031other')", [T(2)])), `${tag}0: two profiles cannot share an email before the file`);
+  const held0 = await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id');
+
+  // ── 1. The file where auth.users, the sign up functions and auth.jwt() are not there ──
+  await step(db, `${tag}1 (no auth.users yet)`, FILES.m031);
+  for (const [c, type, nullable] of NEW_031_COLUMNS) {
+    const col = (await rows(db, "SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tenant_profiles' AND column_name = $1", [c]))[0];
+    check(col && col.data_type === type && col.is_nullable === nullable, `${tag}1: tenant_profiles.${c} is ${type}${nullable === 'NO' ? ' NOT NULL' : ', nullable'}`, JSON.stringify(col));
+  }
+  check((await one(db, "SELECT column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tenant_profiles' AND column_name = 'draft'")) === 'false', `${tag}1: draft defaults to false`);
+  check(same((await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id')).map(({ auth_user_id, draft, sessions_valid_after, ...r }) => r), held0), `${tag}1: every stored profile is as it was, column for column`);
+  check((await rows(db, 'SELECT auth_user_id, draft, sessions_valid_after FROM public.tenant_profiles')).every((r) => r.auth_user_id === null && r.draft === false && r.sessions_valid_after === null), `${tag}1: and each one reads no login, not a draft, no sign out moment`);
+  check((await constraintCount(db, 'tenant_profiles_auth_user_id_key')) === 1, `${tag}1: tenant_profiles_auth_user_id_key exists`);
+  check((await constraintCount(db, 'tenant_profiles_auth_user_id_fkey')) === 0, `${tag}1: the foreign key waits for auth.users`);
+  check((await one(db, "SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND policyname LIKE '%_not_tenant_only'")) === 0, `${tag}1: no policy is added while auth.jwt() is not there`);
+  const c1 = await publicConstraints(db);
+  check(c1.filter((c) => c.tbl === 'tenant_profiles' && /^UNIQUE \(email\)$/.test(c.def)).length === 0, `${tag}1: the plain UNIQUE (email) is gone`);
+  const others1 = c1.filter((c) => c.conname !== 'tenant_profiles_auth_user_id_key'); const others0 = before.constraints.filter((c) => c.conname !== emailUnique[0].conname);
+  const moved1 = [...others1.filter((c) => !others0.some((o) => same(o, c))), ...others0.filter((c) => !others1.some((o) => same(o, c)))];
+  check(same(moved1.map((c) => `${c.conname}: ${c.def}`), ['tenant_profiles_draft_not_null: NOT NULL draft']), `${tag}1: beside them the only constraint that moved is draft's own NOT NULL; every other constraint in the database is as it was, word for word: the primary key, UNIQUE (email_key) and the seven named checks of tenant_profiles among them`);
+  const live = (await rows(db, "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'tenant_profiles_email_live_key'"))[0];
+  check(live && /UNIQUE INDEX/.test(live.indexdef) && /\(email\)/.test(live.indexdef) && /WHERE \(NOT draft\)/.test(live.indexdef), `${tag}1: tenant_profiles_email_live_key is unique on (email) where the profile is not a draft`, live && live.indexdef);
+  check(same((await state031(db)).policies, before.policies) && same((await state031(db)).triggers, before.triggers), `${tag}1: no policy and no trigger moved`);
+
+  // The email rule and the login rule.
+  check(/duplicate key/.test(await refused(db, "INSERT INTO public.tenant_profiles (id, email, email_key) VALUES ($1, 'held@mail.ca', 'k031other')", [T(2)])), `${tag}1: two live profiles still cannot share an email`);
+  await db.query("INSERT INTO public.tenant_profiles (id, email, email_key, draft, auth_user_id) VALUES ($1, 'held@mail.ca', 'k031draft', true, $2)", [T(3), U(9)]);
+  check((await one(db, "SELECT count(*)::int FROM public.tenant_profiles WHERE email = 'held@mail.ca'")) === 2, `${tag}1: a draft may carry the email a live profile holds`);
+  check(/duplicate key/.test(await refused(db, 'UPDATE public.tenant_profiles SET draft = false WHERE id = $1', [T(3)])), `${tag}1: and cannot become a live profile while another holds that email`);
+  check(/duplicate key/.test(await refused(db, 'UPDATE public.tenant_profiles SET auth_user_id = $2 WHERE id = $1', [T(1), U(9)])), `${tag}1: two profiles cannot belong to one login`);
+  check(/duplicate key/.test(await refused(db, "INSERT INTO public.tenant_profiles (id, email, email_key) VALUES ($1, 'fresh@mail.ca', 'k031held')", [T(4)])), `${tag}1: email_key is still unique`);
+  await db.query('DELETE FROM public.tenant_profiles WHERE id = $1', [T(3)]);
+
+  // ── 2. Production's auth, as it stands today, and what it does before the file ──
+  await db.exec(PRODUCTION_AUTH_031);
+  const profiles0 = await one(db, 'SELECT count(*)::int FROM public.profiles');
+  await addUser(U(1), 'tenant.before@mail.ca', tenant);
+  await confirm(U(1));
+  const was = (await profileOf(U(1)))[0];
+  check(was && was.subscription_status === 'pending' && was.plan === 'trial' && was.trial_ends_at != null && (await slotsOf(U(1))) === 1, `${tag}2: before the file a tenant sign up gets a realtor's profiles row, a trial and a founder slot on confirming (the reason for the file)`);
+  await db.exec(`DELETE FROM public.founder_slots_given; DELETE FROM public.profiles WHERE id = '${U(1)}'; DELETE FROM auth.users;`);
+  check((await one(db, 'SELECT count(*)::int FROM public.profiles')) === profiles0, `${tag}2: and that row is taken away again before the file runs`);
+  const auth0 = await state031(db);
+
+  // ── 3. The file, where production's auth is there ──
+  await step(db, `${tag}3`, FILES.m031);
+  const s3 = await state031(db);
+  check((await constraintCount(db, 'tenant_profiles_auth_user_id_fkey')) === 1, `${tag}3: tenant_profiles_auth_user_id_fkey exists`);
+  check(/REFERENCES auth\.users\(id\) ON DELETE SET NULL/.test(s3.constraints.find((c) => c.conname === 'tenant_profiles_auth_user_id_fkey').def), `${tag}3: it points at auth.users and sets the profile's login to null when the login goes`);
+  check(same(s3.constraints.filter((c) => c.conname !== 'tenant_profiles_auth_user_id_fkey'), auth0.constraints) && same(s3.columns, auth0.columns) && same(s3.indexes, auth0.indexes), `${tag}3: nothing else about any table moved`);
+  check(same(s3.triggers, auth0.triggers), `${tag}3: every trigger is as it was: on_auth_user_created, on_auth_user_confirmed and profiles_start_trial among them`);
+  const fn = (state, name) => state.functions.find((f) => f.proname === name);
+  for (const name of ['handle_new_user', 'handle_user_confirmed']) {
+    const now = fn(s3, name); const old = fn(auth0, name);
+    check(now.prosecdef === true && now.config === old.config && /search_path=public/.test(now.config), `${tag}3: ${name} is still SECURITY DEFINER with search_path public`, now.config);
+    const guard = "\n  if coalesce(new.raw_app_meta_data ->> 'account_kind', '') = 'tenant' then\n    return new;\n  end if;";
+    check(now.prosrc.replace(guard, '') === old.prosrc && now.prosrc !== old.prosrc, `${tag}3: ${name} is the function production held with one thing added, the return for a tenant only user; every other character is the same`);
+  }
+  for (const name of ['assign_founder_slot', 'profiles_start_trial']) check(same(fn(s3, name), fn(auth0, name)), `${tag}3: ${name} is untouched`);
+
+  // A realtor sign up, exactly as before.
+  await addUser(U(2), 'realtor.new@mail.ca', realtor);
+  const r2 = (await profileOf(U(2)))[0];
+  check(r2 && r2.email === 'realtor.new@mail.ca' && r2.subscription_status === 'pending', `${tag}3: a realtor sign up gets its profiles row (id, email, subscription_status pending)`);
+  check(r2.plan === 'trial' && Math.abs(new Date(r2.trial_ends_at).getTime() - (Date.now() + 7 * 86400000)) < 3600000, `${tag}3: on a 7 day trial`, `${r2.plan} ${r2.trial_ends_at}`);
+  check((await slotsOf(U(2))) === 0, `${tag}3: with no founder slot before confirming`);
+  await confirm(U(2));
+  check((await slotsOf(U(2))) === 1, `${tag}3: and exactly one founder slot on confirming`);
+  await db.query("UPDATE auth.users SET raw_user_meta_data = '{\"full_name\": \"New Realtor\"}' WHERE id = $1", [U(2)]);
+  check((await slotsOf(U(2))) === 1, `${tag}3: a later change to the user gives no second slot`);
+  await addUser(U(3), 'realtor.confirmed@mail.ca', realtor, true);
+  check((await profileOf(U(3))).length === 1 && (await slotsOf(U(3))) === 1, `${tag}3: a realtor confirmed as it is made gets the row and the slot at once`);
+  await db.query('INSERT INTO auth.users (id, email) VALUES ($1, $2)', [U(4), 'realtor.nometa@mail.ca']);
+  check((await profileOf(U(4))).length === 1, `${tag}3: a user with no app metadata at all is a realtor, as before`);
+  await addUser(U(5), 'says.tenant@mail.ca', realtor, false, { account_kind: 'tenant' });
+  check((await profileOf(U(5))).length === 1, `${tag}3: user metadata is not the mark: a user who only says tenant there is a realtor`);
+
+  // A tenant sign up: none of the three, ever.
+  const realtorSlots = await slots(); const realtorProfiles = await one(db, 'SELECT count(*)::int FROM public.profiles');
+  await addUser(U(6), 'tenant.new@mail.ca', tenant, false, { first_name: 'Maya', last_name: 'Okafor' });
+  check((await profileOf(U(6))).length === 0 && (await slotsOf(U(6))) === 0, `${tag}3: a tenant sign up gets no profiles row, so no trial, and no founder slot`);
+  await confirm(U(6));
+  check((await profileOf(U(6))).length === 0 && (await slotsOf(U(6))) === 0, `${tag}3: nor on confirming`);
+  await db.query("UPDATE auth.users SET raw_user_meta_data = '{\"account_kind\": \"realtor\", \"plan\": \"founding\"}' WHERE id = $1", [U(6)]);
+  await db.query('UPDATE auth.users SET email_confirmed_at = NULL WHERE id = $1', [U(6)]); await confirm(U(6));
+  check((await profileOf(U(6))).length === 0 && (await slotsOf(U(6))) === 0, `${tag}3: nor by anything it writes in its own user metadata, nor by confirming a second time`);
+  await addUser(U(7), 'tenant.confirmed@mail.ca', tenant, true);
+  check((await profileOf(U(7))).length === 0 && (await slotsOf(U(7))) === 0, `${tag}3: nor when it is confirmed as it is made`);
+  for (let k = 0; k < 25; k++) { const id = `ffffffff-0000-4000-8000-00000003${String(1100 + k)}`; await addUser(id, `tenant.many${k}@mail.ca`, tenant, k % 2 === 0); await confirm(id); }
+  check((await slots()) === realtorSlots && (await one(db, 'SELECT count(*)::int FROM public.profiles')) === realtorProfiles, `${tag}3: 27 tenant sign ups later the founder slots given and the profiles rows are exactly the realtors': a tenant never takes a founder slot`);
+
+  // The profile and its login.
+  await db.query('UPDATE public.tenant_profiles SET auth_user_id = $2 WHERE id = $1', [T(1), U(6)]);
+  check(/violates foreign key/.test(await refused(db, 'UPDATE public.tenant_profiles SET auth_user_id = $2 WHERE id = $1', [T(1), U(99)])), `${tag}3: a profile cannot belong to a login that does not exist`);
+  await db.query('DELETE FROM auth.users WHERE id = $1', [U(6)]);
+  check(same(await rows(db, 'SELECT auth_user_id, email FROM public.tenant_profiles WHERE id = $1', [T(1)]), [{ auth_user_id: null, email: 'held@mail.ca' }]), `${tag}3: deleting the login leaves the profile, unlinked`);
+
+  // Row level security.
+  const made = s3.policies.filter((p) => /_not_tenant_only$/.test(p.policyname));
+  const there = []; for (const t of POLICY_TABLES_031) if (await hasTable(db, t)) there.push(t);
+  check(same(made.map((p) => p.tablename).sort(), [...there].sort()) && there.includes('listings') && there.includes('listing_applicants') && there.includes('profiles'), `${tag}3: one new policy on each of ${there.join(', ')}`);
+  check(made.every((p) => p.policyname === `${p.tablename}_not_tenant_only` && p.permissive === 'RESTRICTIVE' && p.roles === '{authenticated}' && p.cmd === 'ALL' && /account_kind/.test(p.qual) && /account_kind/.test(p.with_check)), `${tag}3: each restrictive, for all commands, to authenticated, on the session's own app metadata`);
+  check(same(s3.policies.filter((p) => !/_not_tenant_only$/.test(p.policyname)), auth0.policies), `${tag}3: every earlier policy is as it was, word for word`);
+  check((await one(db, "SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND tablename = 'tenant_profiles'")) === 0 && (await one(db, "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.tenant_profiles'::regclass")) === true, `${tag}3: tenant_profiles still has row level security on and no policy`);
+  const session = async (uid, claims, fn) => { await db.exec(`SET request.jwt.claim.sub = '${uid}'; SET request.jwt.claims = '${JSON.stringify(claims)}'; SET ROLE authenticated`); try { return await fn(); } finally { await db.exec('RESET ROLE; RESET request.jwt.claim.sub; RESET request.jwt.claims'); } };
+  const count = (t) => one(db, `SELECT count(*)::int FROM public.${t}`);
+  const mine = await session(ID.me, { sub: ID.me, role: 'authenticated', app_metadata: realtor }, async () => ({ listings: await count('listings'), profiles: await count('profiles'), links: await count('listing_applicants') }));
+  check(mine.listings === (await one(db, 'SELECT count(*)::int FROM public.listings WHERE profile_id = $1', [ID.me])) && mine.listings > 0 && mine.profiles === 1 && mine.links > 0, `${tag}3: a realtor's session reads its own listings, applicants and profile as before`, JSON.stringify(mine));
+  // The worst case: a tenant only session that carries a realtor's own id.
+  const asTenant = (fn) => session(ID.me, { sub: ID.me, role: 'authenticated', app_metadata: tenant }, fn);
+  for (const t of there) check((await asTenant(() => count(t))) === 0, `${tag}3: a tenant only session reads no row of ${t}`);
+  check(/row-level security/.test(await asTenant(() => refused(db, "INSERT INTO public.listings (profile_id, name, monthly_rent) VALUES ($1, 'a tenant made this', 1)", [ID.me]))), `${tag}3: it cannot add a listing`);
+  const listings3 = await rows(db, 'SELECT id, name FROM public.listings ORDER BY id');
+  await asTenant(async () => { await db.query("UPDATE public.listings SET name = 'changed by a tenant'"); await db.query('DELETE FROM public.listings'); await db.query("UPDATE public.profiles SET full_name = 'changed by a tenant'"); });
+  check(same(await rows(db, 'SELECT id, name FROM public.listings ORDER BY id'), listings3) && (await one(db, "SELECT count(*)::int FROM public.profiles WHERE full_name = 'changed by a tenant'")) === 0, `${tag}3: and its update and its delete change no row`);
+
+  // ── 4. A second run changes nothing ──
+  const held = await state031(db);
+  await step(db, `${tag}4 (031 again)`, FILES.m031);
+  const again = await state031(db);
+  for (const k of Object.keys(held)) check(same(again[k], held[k]), `${tag}4: a second run leaves the ${k} exactly as they were`);
+  for (const n of ['tenant_profiles_auth_user_id_key', 'tenant_profiles_auth_user_id_fkey']) check((await constraintCount(db, n)) === 1, `${tag}4: ${n} exists once`);
+  check(again.policies.filter((p) => /_not_tenant_only$/.test(p.policyname)).length === there.length, `${tag}4: one policy a table, still`);
+  // And the two sign ups still behave.
+  await addUser(U(20), 'realtor.after@mail.ca', realtor); await confirm(U(20));
+  await addUser(U(21), 'tenant.after@mail.ca', tenant); await confirm(U(21));
+  check((await profileOf(U(20))).length === 1 && (await slotsOf(U(20))) === 1 && (await profileOf(U(21))).length === 0 && (await slotsOf(U(21))) === 0, `${tag}4: after it a realtor sign up gets the row and the slot, a tenant sign up neither`);
 }
 
 // ── db/016-drop-application-defaults.sql ────────────────────────────────────────────────────

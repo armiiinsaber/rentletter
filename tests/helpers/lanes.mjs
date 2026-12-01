@@ -18,7 +18,8 @@
 // Chrome, so the reconsider walk (about 20s an engine) moved to lane a (edge-swipe-flake). The
 // document viewer's zoom (document-zoom) joined lane b, the shorter one by 6 to 23s. The two walks of
 // the listing feedback work (listing-feedback: the realtor's side, and the tenant's) joined lane b,
-// where a new walk file goes.
+// where a new walk file goes. The two walks of the tenant accounts (tenant-accounts: the account
+// from sign up to sign out everywhere with the realtor's side, and the apply page) joined lane b.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
@@ -29,7 +30,7 @@ export const LANES = Object.freeze({
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
     'mlsWebkit', 'docsFirstWebkit', 'brandKitWebkit', 'logoWebkit', 'profileCircleWebkit', 'fitWebkit',
     'doorWebkit', 'integrityWebkit', 'billingOffWebkit', 'officeWebkit', 'partiesWebkit', 'creditWebkit', 'dashboardWebkit',
-    'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit',
+    'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'accountsWebkit', 'accountsApplyWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

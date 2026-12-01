@@ -16,6 +16,7 @@ import { getSupabaseServerClient, isSupabaseConfigured } from '../../lib/supabas
 import { getSupabaseAdminClient } from '../../lib/supabase/admin';
 import { requireEntitlement } from '../../lib/requireEntitlement';
 import { notificationsFor, EMPTY_FEED } from '../../lib/notificationsFeed';
+import { realtorUser } from '../../lib/realtorSession';
 
 export default async function handler(req, res) {
   // Degrade quietly when Supabase isn't configured — the bell just shows nothing.
@@ -25,7 +26,7 @@ export default async function handler(req, res) {
   }
 
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
 
   if (req.method === 'POST') {

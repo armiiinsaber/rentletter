@@ -12,13 +12,14 @@ import { buildSnapshot } from '../../../lib/reportSnapshot';
 import { reportText } from '../../../lib/reportText';
 import { latestSnapshots } from '../../../lib/reportSnapshotStore';
 import { logServerError } from '../../../lib/serverLog';
+import { realtorUser } from '../../../lib/realtorSession';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!isSupabaseConfigured() || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({ error: 'Service temporarily unavailable.' });
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
   // Write path: needs an unlocked plan (lib/entitlements.js), 402 otherwise.
   if (!(await requireEntitlement(req, res, supabase, user))) return;

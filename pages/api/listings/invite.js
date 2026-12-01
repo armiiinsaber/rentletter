@@ -13,6 +13,7 @@ import { normalizeProvince } from '../../../lib/provinces';
 import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { newShortCode, isShortCode, shortKey, shortUrl, INVITE_TTL } from '../../../lib/shortLink';
 import { displayAddress, displayLabel } from '../../../lib/listingAddress';
+import { realtorUser } from '../../../lib/realtorSession';
 
 function kvBase() {
   return (process.env.KV_REST_API_URL || '').replace(/\/+$/, '');
@@ -23,8 +24,8 @@ export default async function handler(req, res) {
   if (!isSupabaseConfigured()) return res.status(503).json({ error: 'Service temporarily unavailable.' });
 
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user }, error: userErr } = await supabase.auth.getUser();
-  if (userErr || !user) return res.status(401).json({ error: 'Not signed in.' });
+  const user = await realtorUser(supabase);
+  if (!user) return res.status(401).json({ error: 'Not signed in.' });
   // Write path: needs an unlocked plan (lib/entitlements.js) → 402 otherwise.
   if (!(await requireEntitlement(req, res, supabase, user))) return;
 

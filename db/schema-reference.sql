@@ -411,3 +411,34 @@
 --     tenant_profile_id  uuid        not null              no foreign key: a row outlives its profile
 --     full_name, first_name, last_name   text              as they were when the row was written
 --     split_at           timestamptz not null  default now()
+--
+-- ── tenant accounts (db/031-tenant-accounts.sql) ──────────────────────────────────────────────
+--   tenant_profiles.auth_user_id          uuid, nullable: the login (auth.users) the profile belongs
+--                                         to. UNIQUE tenant_profiles_auth_user_id_key (one profile
+--                                         a login); FOREIGN KEY tenant_profiles_auth_user_id_fkey
+--                                         REFERENCES auth.users(id) ON DELETE SET NULL.
+--   tenant_profiles.draft                 boolean NOT NULL DEFAULT false: the profile an account
+--                                         builds on before its email is confirmed
+--                                         (lib/tenantProfileStore.js createDraft). Its email_key is
+--                                         made from the account's id, never from its email.
+--   tenant_profiles.sessions_valid_after  timestamptz, nullable: sign out everywhere.
+--   tenant_profiles.email                 no longer a plain UNIQUE (email): unique among the
+--                                         profiles that are not drafts, by the partial unique
+--                                         index tenant_profiles_email_live_key (email) WHERE NOT
+--                                         draft. email_key keeps its own UNIQUE.
+--     The seven named checks on public.tenant_profiles are untouched (the list under db/030).
+--   public.handle_new_user(), public.handle_user_confirmed()   the two trigger functions on
+--                                         auth.users (on insert: the profiles row and, for a user
+--                                         confirmed as it is made, a founder slot; on confirming:
+--                                         a founder slot), each returning at once for a user whose
+--                                         raw_app_meta_data says account_kind 'tenant'. SECURITY
+--                                         DEFINER, search_path public, as they were. Their triggers,
+--                                         public.assign_founder_slot and profiles_start_trial are
+--                                         not in the repository and are not touched.
+--   Row level security: one RESTRICTIVE policy a table, FOR ALL TO authenticated, named
+--     listings_not_tenant_only, listing_applicants_not_tenant_only, profiles_not_tenant_only,
+--     events_not_tenant_only, event_reads_not_tenant_only, closings_not_tenant_only and
+--     application_events_not_tenant_only:
+--       coalesce(auth.jwt() -> 'app_metadata' ->> 'account_kind', '') <> 'tenant'
+--     in USING and in WITH CHECK. Every earlier policy is as it was. tenant_profiles keeps row
+--     level security on with no policy: service role only.

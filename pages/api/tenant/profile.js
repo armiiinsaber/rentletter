@@ -1,4 +1,6 @@
-// /api/tenant/profile: session-cookie authenticated (the magic link set it).
+// /api/tenant/profile: session-cookie authenticated (the magic link set it, or a sign in with
+// the account's password: lib/tenantAccount.js). With no session the answer says whether
+// accounts can be used yet (db/031-tenant-accounts.sql), so the entry page shows the right door.
 //
 //   GET                      → the profile: durable facts + applications (with listing/realtor
 //                              and a tenant-safe status, when Supabase has them) + pending email.
@@ -15,8 +17,9 @@ import { timingSafeEqual } from 'crypto';
 import { kvGet } from '../../../lib/kv';
 import {
   sessionProfile, saveProfile, cleanFacts, attachApplication, clientProfile, isEmail, normalizeEmail,
-  createEmailChange, rateLimited, clientIp, destroySession, readCookie, setSessionCookie,
+  createEmailChange, rateLimited, clientIp, destroySession, readCookie, setSessionCookie, accountsReady,
 } from '../../../lib/tenantProfileStore';
+import { COPY as ACCOUNT_COPY } from '../../../lib/tenantAccount';
 import { emailChangeEmail } from '../../../lib/tenantEmails';
 import { getSupabaseAdminClient } from '../../../lib/supabase/admin';
 import { isSupabaseConfigured } from '../../../lib/supabase/server';
@@ -85,7 +88,7 @@ async function enrich(apps) {
 
 export default async function handler(req, res) {
   const p = await sessionProfile(req);
-  if (!p) return res.status(401).json({ error: 'Not signed in.', code: 'no_session' });
+  if (!p) { let accounts = false; try { accounts = await accountsReady(); } catch (e) { accounts = false; } return res.status(401).json({ error: 'Not signed in.', code: 'no_session', accounts }); }
 
   if (req.method === 'GET') {
     const view = clientProfile(p);
@@ -125,6 +128,8 @@ export default async function handler(req, res) {
       const newEmail = normalizeEmail(req.body?.newEmail);
       if (!isEmail(newEmail)) return res.status(400).json({ error: 'Enter a valid email address.' });
       if (newEmail === p.email) return res.status(400).json({ error: 'That’s already your email.' });
+      // An account that has not confirmed its first address cannot move to another one yet.
+      if (p.draft) return res.status(403).json({ error: ACCOUNT_COPY.needConfirmed, code: 'unconfirmed' });
       if (await rateLimited('emailchange', p.id, 3, 3600) || await rateLimited('emailchange:ip', clientIp(req), 10, 3600)) {
         return res.status(429).json({ error: 'Too many attempts. Try again in an hour.' });
       }

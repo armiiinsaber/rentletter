@@ -57,6 +57,9 @@ export default async function handler(req, res) {
       return res.status(200).json({ available: list.available, shares, preview: { facts: preview.facts, checks: preview.checks }, documents: (vault.documents || []).map((d) => ({ id: d.id, kind: d.kind })), agents: { available: invited.available, units, invites: invited.invites } });
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+    // An account whose email is not confirmed yet shares nothing, with anyone, by any action
+    // (lib/tenantAccount.js): its draft is not the email's profile until the address is proved.
+    if (p.draft) return res.status(403).json({ error: 'Confirm your email first. We sent you a link when you signed up.', code: 'unconfirmed' });
     const { action } = req.body || {};
     if (!admin) return res.status(503).json({ error: 'Service temporarily unavailable.' });
 

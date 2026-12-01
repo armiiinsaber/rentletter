@@ -12,6 +12,7 @@ import { recordEvent } from '../../../lib/events';
 import { ownedApplicant, realtorName } from '../../../lib/ownApplicant';
 import { logServerError } from '../../../lib/serverLog';
 import { isPartyConfirmKey } from '../../../lib/parties';
+import { realtorUser } from '../../../lib/realtorSession';
 
 // The four facts, plus a party's employer: party:<id>:employer (lib/parties.js). The tap records
 // that the realtor called that employer, so the party reads employer confirmed, never that the
@@ -25,7 +26,7 @@ export default async function handler(req, res) {
   if (!isSupabaseConfigured() || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({ error: 'Service temporarily unavailable.' });
 
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
   // Write path: needs an unlocked plan (lib/entitlements.js), 402 otherwise.
   const gate = await requireEntitlement(req, res, supabase, user); if (!gate) return;

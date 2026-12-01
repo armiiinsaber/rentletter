@@ -1,10 +1,11 @@
 // pages/signin.js
-// Realtor sign in (email + password) via Supabase Auth. Replaces the old custom
-// magic-link sign-in UI. On success, the session is stored in cookies and the
-// realtor is sent to the dashboard.
+// Realtor sign in (email + password). The password is checked by our own route
+// (pages/api/auth/sign-in.js, door 'realtor'), which rate limits per email and per IP and sets
+// the realtor's session cookies, the same ones the browser client wrote here before; the realtor
+// is sent to the dashboard. One login per email: a person whose email also has a tenant profile
+// is asked which one to open (pages/choose.js), and a tenant only account is told so.
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
-import { getSupabaseBrowserClient } from '../lib/supabase/client';
 import { isValidEmail } from '../lib/validation';
 import AuthShell, { authInputStyle, authButtonStyle, authErrorStyle, authLabelStyle } from '../components/auth/AuthShell';
 import { C } from '../components/theme';
@@ -32,22 +33,16 @@ export default function SignIn() {
     setLoading(true);
     setError('');
     try {
-      const supabase = getSupabaseBrowserClient();
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (signInError) {
-        const msg = /email not confirmed/i.test(signInError.message)
-          ? 'Please confirm your email first, check your inbox for the confirmation link.'
-          : /invalid login credentials/i.test(signInError.message)
-            ? 'Incorrect email or password.'
-            : signInError.message;
-        setError(msg);
+      const r = await fetch('/api/auth/sign-in', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), password, door: 'realtor' }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) {
+        setError(j.error || 'Something went wrong. Please try again.');
         setLoading(false);
         return;
       }
-      const next = typeof router.query.next === 'string' && router.query.next.startsWith('/')
+      // Both a realtor and a tenant: the page that asks which one to open. Otherwise where the
+      // realtor was going, or the dashboard.
+      const next = j.next === '/choose' ? '/choose' : typeof router.query.next === 'string' && router.query.next.startsWith('/')
         ? router.query.next : '/dashboard';
       // The opening screen carries the button's door on until the next screen is ready
       // (components/brand/AppStart.js holdOpening): one door from the tap to the finished screen.

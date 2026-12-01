@@ -9,6 +9,7 @@ import { kvIncr, kvExpire } from '../../../lib/kv';
 import { validateLogoSvg } from '../../../lib/svgSanitize';
 import { describeAiError } from '../../../lib/aiErrors';
 import { requireEntitlement } from '../../../lib/requireEntitlement';
+import { realtorUser } from '../../../lib/realtorSession';
 
 // Three full SVG concepts take well over the platform default (10s Hobby / 15s Pro).
 // Without this, the function was killed mid-generation and the client saw a generic error.
@@ -143,7 +144,7 @@ export default async function handler(req, res) {
   if (!process.env.ANTHROPIC_API_KEY) return res.status(503).json({ error: 'AI service not configured.' });
 
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
   // Write path: needs an unlocked plan (lib/entitlements.js) → 402 otherwise.
   if (!(await requireEntitlement(req, res, supabase, user))) return;

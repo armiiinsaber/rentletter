@@ -28,6 +28,7 @@ import { displayLabel } from '../../../lib/listingAddress';
 import { partyRecipients } from '../../../lib/partyStore';
 import { ACTOR_TYPE, LISTING_STATE, APPLICATION_STATE, isLegacyRented, isLegacyActive, listingStateFromLegacy, listingStateOf, applicationStateOf, rentedCascade, reopenCascade, isTransitionError } from '../../../lib/application-state';
 import { transitionListing, transitionApplications, refusal, listingRefusal } from '../../../lib/applicationTransitions';
+import { realtorUser } from '../../../lib/realtorSession';
 
 const siteBase = () => (process.env.NEXT_PUBLIC_SITE_URL || 'https://rentletter.ca').replace(/\/+$/, '');
 
@@ -37,7 +38,7 @@ export default async function handler(req, res) {
   if (!isSupabaseConfigured() || !process.env.SUPABASE_SERVICE_ROLE_KEY) return res.status(503).json({ error: 'Service temporarily unavailable.' });
 
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
   // Write path: needs an unlocked plan (lib/entitlements.js), 402 otherwise.
   const gate = await requireEntitlement(req, res, supabase, user); if (!gate) return;

@@ -12,7 +12,9 @@ import { join, relative, dirname, resolve } from 'node:path';
 import { ROOT, walk, exportedFunctions } from '../helpers/stateRoutes.mjs';
 
 const src = (p) => readFileSync(join(ROOT, p), 'utf8');
-const SESSION = /withRealtor\(|requireRealtor\(|auth\.getUser\(\)/;
+// The session is read through lib/realtorSession.js realtorUser (a tenant only login is refused
+// there), by the route itself or by withRealtor and requireRealtor.
+const SESSION = /withRealtor\(|requireRealtor\(|realtorUser\(/;
 const ENTITLEMENT = /withRealtor\(|requireEntitlement\(/;
 const WRITE = /\.(insert|update|upsert|delete)\(|\.rpc\(|\bkv(Set|SetJson|Sadd|Srem|Del|Incr|Lpush|Rpush)\(|storage\.from\([^)]*\)\.(upload|remove)|\.emails\.send\(|mintRequest\(|transition(Application|Applications|Listing|ApplicationIfAllowed)\(/;
 // The forms an ownership check takes in this codebase: the helper that refuses another realtor's

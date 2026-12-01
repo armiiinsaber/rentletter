@@ -21,7 +21,10 @@ hero. They have no page or link of their own: they are reached through two
 sections of the FAQ (`pages/faq.js`: For landlords renting it yourself, For
 property managers), which the homepage links to as FAQ. Tenants have a
 profile page, a document vault, their applications and sharing controls, as
-well as the application form.
+well as the application form. A tenant can have an account: an email and a
+password, created from the home page (Tenant sign in, Create your tenant
+account), with the emailed sign in link kept beside it; applying as a guest
+through an invite link needs no account.
 
 ## Stack rules (hard constraints)
 
@@ -101,6 +104,19 @@ well as the application form.
 - `lib/tenantProfileStore.js` is the only file that touches `tenant_profiles`
   (the founder office's count in `lib/adminData.js` reads no row), and
   `lib/profileShareStore.js` is the only realtor reader of a profile.
+- One login per email serves a realtor and a tenant (`lib/tenantAccount.js`,
+  `db/031-tenant-accounts.sql`). A tenant only login carries account_kind
+  tenant in app metadata, written by the server as the user is made: it gets
+  no realtor profile, no trial and no founder slot, and every realtor route
+  and page reads its user through `lib/realtorSession.js` realtorUser
+  (directly, or through withRealtor and requireRealtor), which refuses it
+  (`tests/routes/tenantAccounts.test.mjs`). A tenant's session is the tenant's
+  own http only cookie, never a Supabase cookie.
+- A tenant profile is never linked to an unconfirmed email. An account that
+  has not confirmed builds on a draft keyed by the account
+  (`lib/tenantProfileStore.js` createDraft); `lib/tenantAccount.js`
+  confirmAccount is the only place a draft becomes the email's profile or an
+  existing profile is taken over, and only after the address was proved.
 - Never loosen a test or raise a timeout.
 - No em dash, en dash or hyphen as punctuation, in copy, comments or commit
   messages.

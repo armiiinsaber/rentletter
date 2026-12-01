@@ -12,6 +12,7 @@ import { needsOnboarding } from '../lib/onboarding';
 import { loadSignals } from '../lib/dashboardSignals';
 import { logServerError } from '../lib/serverLog';
 import { backfillProvince } from '../lib/profileBackfill';
+import { realtorUser } from '../lib/realtorSession';
 
 // The profile read, with failure and absence kept apart. A FAILED read (RLS with an access token
 // mid refresh is the usual cause) is retried once; if it fails again the request goes back to
@@ -35,7 +36,7 @@ export async function getServerSideProps(ctx) {
     return { redirect: { destination: '/signin?error=Sign-in%20is%20temporarily%20unavailable.', permanent: false } };
   }
   const supabase = getSupabaseServerClient(ctx.req, ctx.res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) {
     return { redirect: { destination: '/signin?next=/dashboard', permanent: false } };
   }

@@ -32,6 +32,8 @@ import { youLine } from '../../components/tenant/ProfileVault';
 import { SOURCE } from '../../lib/profileFacts';
 import { checkText, KIND_LABEL } from '../../lib/tenantVaultRules';
 import PartiesCard from '../../components/tenant/PartiesCard';
+import TenantAuthForm from '../../components/tenant/TenantAuthForm';
+import ConfirmBanner from '../../components/tenant/ConfirmBanner';
 import { RETENTION_DAYS } from '../../lib/documentRetention';
 import { rowToForm } from '../../lib/pipelinePrefill';
 import { ageRuleFor, AGE_ROLE, ageStepValid, ageForSubmit, withdrawnForSubmit, ageReviewLine, ageHint, ageProblem, asksWithdrawn, startStep, WITHDRAWN_QUESTION } from '../../lib/applyAge';
@@ -177,19 +179,38 @@ export default function ApplyPage({ invited = null, archived = false }) {
 
   const update = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
-  // Unified profile first (httpOnly session cookie set by the magic link — works on any device
-  // the tenant signed in on); device-stored owner token as the legacy fallback.
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    (async () => {
-      try {
+  // Accounts (lib/tenantAccount.js). account: null while nobody is signed in; { email, confirmed }
+  // for a signed in tenant whose profile belongs to a login. accountsOn: whether Sign in and
+  // Create account can be offered here (db/031 has run). authOpen: '' | 'signin' | 'signup', the
+  // form open inline. An account whose email is not confirmed yet never applies with its profile:
+  // it sees the line that says so, and the form below stays the guest's, exactly as it was.
+  const [account, setAccount] = useState(null);
+  const [accountsOn, setAccountsOn] = useState(false);
+  const [authOpen, setAuthOpen] = useState('');
+
+  // Unified profile first (httpOnly session cookie: the emailed link, or a sign in with the
+  // account's password — works on any device the tenant signed in on); device-stored owner token
+  // as the legacy fallback.
+  const findProfile = async () => {
+    try {
+      const who = await fetch('/api/tenant/profile');
+      const me = await who.json().catch(() => ({}));
+      if (who.ok) {
+        const mine = me && me.account ? { email: me.email, confirmed: !!me.account.confirmed } : null;
+        setAccount(mine);
+        if (mine && !mine.confirmed) { setSaved(null); return; }
         const r = await fetch('/api/tenant/prefill');
         if (r.ok) { const j = await r.json(); setSaved({ source: 'profile', email: j.email, app: j.lastApplicationNumber, form: j.form, lastAddress: j.lastListingAddress }); return; }
-      } catch (e) { /* fall through */ }
-      const app = localStorage.getItem('rentletter_app_number');
-      const tok = localStorage.getItem('rentletter_owner_token');
-      if (app && tok) setSaved({ source: 'device', app, token: tok });
-    })();
+      } else { setAccount(null); setAccountsOn(!!(me && me.accounts)); }
+    } catch (e) { /* fall through */ }
+    const app = localStorage.getItem('rentletter_app_number');
+    const tok = localStorage.getItem('rentletter_owner_token');
+    if (app && tok) setSaved({ source: 'device', app, token: tok });
+  };
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    findProfile();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const applySavedProfile = async () => {
@@ -952,6 +973,26 @@ export default function ApplyPage({ invited = null, archived = false }) {
               <div className="mp-stack">
                 {/* Saved profile offer: the apply in seconds entry point, when this device or session holds
                     one. It unmounts the moment a choice is made; an error brings it back with the message. */}
+                {/* An account whose email is not confirmed yet: applying with the profile waits for
+                    the confirmation; the form below is the guest's, as for anyone. */}
+                {account && !account.confirmed && <ConfirmBanner email={account.email} where="apply" />}
+                {/* Signed out: Sign in and Create account, inline. A sign in continues here with the
+                    profile filled in; nothing is sent by email for it. */}
+                {accountsOn && !account && !(saved && saved.source === 'profile') && (prefill.state === 'idle' || prefill.state === 'error') && (
+                  <div className="rl-card mp-card mp-enter" data-apply-account="">
+                    <Eyebrow>Your account</Eyebrow>
+                    <h2 className="mp-h2" style={{ marginTop: 'var(--gap-line)' }}>{noWidow(authOpen === 'signup' ? 'Create your tenant account' : authOpen === 'signin' ? 'Sign in to apply with your profile' : 'Apply with your Rentletter profile')}</h2>
+                    <p className="mp-p" style={{ marginTop: 'var(--gap-line)' }}>{noWidow(authOpen === 'signup' ? 'Your name, your email and a password. Then carry on with this application.' : authOpen === 'signin' ? 'Your profile fills this application, and you check it before anything is sent.' : 'Sign in and your profile fills this application. New here? Create an account, or just fill in the form below.')}</p>
+                    {authOpen
+                      ? <TenantAuthForm key={authOpen} start={authOpen} onView={(v) => { if (v === 'signin' || v === 'signup') setAuthOpen(v); }} onDone={async () => { setAuthOpen(''); await findProfile(); }} />
+                      : (
+                        <div className="mp-actions">
+                          <button type="button" className="mp-btn" data-apply-signin="" onClick={() => setAuthOpen('signin')}>Sign in</button>
+                          <button type="button" className="mp-btn" data-apply-signup="" onClick={() => setAuthOpen('signup')}>Create account</button>
+                        </div>
+                      )}
+                  </div>
+                )}
                 {/* One tap apply: a signed in tenant's own profile. */}
                 {saved && saved.source === 'profile' && !invited && (prefill.state === 'idle' || prefill.state === 'error') && !prefill.dismissed && (
                   <div className="rl-card mp-card mp-enter" data-one-tap="">

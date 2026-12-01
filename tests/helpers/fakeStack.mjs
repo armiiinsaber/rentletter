@@ -11,11 +11,15 @@
 //       lrange, sadd, srem, smembers. clock.advance(seconds) moves time.
 //   fakeResend()                        records every send.
 //   fakeAnthropic(extractionFor)        answers the document analysis with fixed extracted fields.
+//   fakeAuth (tests/helpers/fakeAuth.mjs)  Supabase Auth: users, passwords, sessions and the sign up
+//       triggers. Installed only when a test asks (installFakeStack({ auth: { users } })): the
+//       cookie client then finds its user from the session cookie, never from `user`.
 //   installFakeStack({ ... })           wires them all behind the real modules through
 //       tests/helpers/fakeStackHook.mjs (register it before importing anything under pages).
 //
 // tests/helpers/fakeSupabase.mjs re exports fakeDb as fakeSupabase and fakeKvStore's fetch as
 // fakeKv, so the older tests keep running on the same code.
+import { fakeAuth } from './fakeAuth.mjs';
 export const LATENCY = 3;
 // One round trip: LATENCY, or what a harness sets (tests/helpers/fakeNextServer.mjs sets a real
 // world figure so a page's sequential reads cost what they would against the database).
@@ -222,7 +226,7 @@ export function fakeAnthropic(extractionFor = defaultExtraction) {
 //   are resolved to fakes by tests/helpers/fakeStackHook.mjs; those fakes read globalThis.__rlStack
 //   at call time, so a test can install a fresh stack per case. The RLS client sees only the
 //   signed in realtor's rows for listings and profiles (the policies the reference SQL names).
-export function installFakeStack({ tables = {}, absentColumns = [], user = null, kv = null, extraction = defaultExtraction, env = {} } = {}) {
+export function installFakeStack({ tables = {}, absentColumns = [], user = null, kv = null, extraction = defaultExtraction, env = {}, auth = null } = {}) {
   const db = fakeDb(tables, { absentColumns });
   const rls = rlsView(db, user);
   const store = kv || fakeKvStore();
@@ -236,7 +240,11 @@ export function installFakeStack({ tables = {}, absentColumns = [], user = null,
   process.env.RESEND_API_KEY = 're_fake';
   process.env.SEND_SECRET = 'send-secret-fake';
   for (const [k, v] of Object.entries(env)) { if (v == null) delete process.env[k]; else process.env[k] = String(v); }
-  const stack = { db, rls, kv: store, resend, anthropic, user, cookies: {}, restore() { restoreKv(); if (globalThis.__rlStack === stack) delete globalThis.__rlStack; } };
+  // Supabase Auth, when asked for: the service role client's auth.admin, and rlsFor(user) for the
+  // cookie client of each request (tests/helpers/fakeModules/ssr.mjs).
+  const authFake = auth ? fakeAuth(db, auth === true ? {} : auth) : null;
+  if (authFake) db.auth = { ...db.auth, admin: authFake.admin };
+  const stack = { db, rls, kv: store, resend, anthropic, user, cookies: {}, auth: authFake, rlsFor: (u) => rlsView(db, u), restore() { restoreKv(); if (globalThis.__rlStack === stack) delete globalThis.__rlStack; } };
   globalThis.__rlStack = stack;
   return stack;
 }

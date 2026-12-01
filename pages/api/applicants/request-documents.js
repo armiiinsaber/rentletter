@@ -25,6 +25,7 @@ import { emailLogoHtml } from '../../../lib/brand/emailLogo';
 import { notSelectedFrom } from '../../../lib/listingState';
 import { APPLICATION_STATE, ACTOR_TYPE } from '../../../lib/application-state';
 import { transitionApplicationIfAllowed } from '../../../lib/applicationTransitions';
+import { realtorUser } from '../../../lib/realtorSession';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -36,7 +37,7 @@ export default async function handler(req, res) {
   if (!kvReady()) return res.status(503).json({ error: 'Document request service unavailable.' });
 
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
   // Write path: needs an unlocked plan (lib/entitlements.js) → 402 otherwise.
   if (!(await requireEntitlement(req, res, supabase, user))) return;

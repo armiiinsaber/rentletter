@@ -15,6 +15,7 @@ import { logServerError } from '../../../lib/serverLog';
 import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { buildSnapshot } from '../../../lib/reportSnapshot';
 import { insertSnapshot, snapshotMeta } from '../../../lib/reportSnapshotStore';
+import { realtorUser } from '../../../lib/realtorSession';
 
 let lastSentWarned = false;
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -56,7 +57,7 @@ export default async function handler(req, res) {
   if (!process.env.RESEND_API_KEY) return res.status(503).json({ error: 'Email service not configured.' });
 
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
   // Write path: needs an unlocked plan (lib/entitlements.js), 402 otherwise.
   if (!(await requireEntitlement(req, res, supabase, user))) return;

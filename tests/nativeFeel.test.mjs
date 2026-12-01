@@ -61,7 +61,7 @@ test('a tap back to the dashboard: the checks and the entitlement, the signals l
 
 test('the applicants route the page reads checks the session and the ownership itself', () => {
   const route = src('pages/api/listings/applicants.js');
-  assert.match(route, /auth\.getUser\(\)/); assert.match(route, /status\(401\)/);
+  assert.match(route, /const user = await realtorUser\(supabase\);/); assert.match(route, /status\(401\)/);
   assert.match(route, /from\('listings'\)[\s\S]{0,80}\.eq\('id', listingId\)/); assert.match(route, /status\(404\)/);
   assert.match(src('components/nav/routes.js'), /export const applicantsUrl = \(listingId\) => `\/api\/listings\/applicants\?listingId=/);
 });

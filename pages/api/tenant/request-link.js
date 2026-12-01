@@ -4,7 +4,8 @@
 // work). Rate-limited per email (3 / 15 min) and per IP (10 / 15 min). The token is never
 // logged; only its hash is stored (15-min TTL, single-use).
 import { Resend } from 'resend';
-import { isEmail, normalizeEmail, kvReady, ensureProfileForEmail, createMagicLink, rateLimited, clientIp } from '../../../lib/tenantProfileStore';
+import { isEmail, normalizeEmail, kvReady, ensureProfileForEmail, findDraftByEmail, createMagicLink, rateLimited, clientIp } from '../../../lib/tenantProfileStore';
+import { checkAuthLimit } from '../../../lib/authLimits';
 import { magicLinkEmail } from '../../../lib/tenantEmails';
 
 const GENERIC = { ok: true, message: 'If that email has an application with us, we’ve sent a link. It works once and expires in 15 minutes.' };
@@ -16,12 +17,14 @@ export default async function handler(req, res) {
   if (!kvReady()) return res.status(503).json({ error: 'Service temporarily unavailable.' });
 
   // Rate limits: the generic response is returned even when limited (no signal either way).
-  const [byEmail, byIp] = await Promise.all([rateLimited('link:email', email, 3, 900), rateLimited('link:ip', clientIp(req), 10, 900)]);
-  if (byEmail || byIp) return res.status(200).json(GENERIC);
+  const limit = await checkAuthLimit(rateLimited, 'link', { email, ip: clientIp(req) }); // lib/authLimits.js: 3 an email, 10 an IP, in 15 minutes
+  if (!limit.ok) return res.status(200).json(GENERIC);
 
   try {
     // Lazy backfill: any application we can find for this email becomes (part of) its profile.
-    const profile = await ensureProfileForEmail(email);
+    // An account that signed up with this email and has not confirmed it yet gets the link too:
+    // using it proves the address (pages/api/tenant/verify.js).
+    const profile = (await ensureProfileForEmail(email)) || (await findDraftByEmail(email));
     if (profile) {
       const token = await createMagicLink(email);
       const site = process.env.NEXT_PUBLIC_SITE_URL || 'https://rentletter.ca';

@@ -8,6 +8,7 @@ import { invalidateSignals } from '../../../lib/signalsCache';
 import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { kvReady, kvGetJson, kvSetJson } from '../../../lib/docRequest';
 import { logServerError } from '../../../lib/serverLog';
+import { realtorUser } from '../../../lib/realtorSession';
 
 const TTL = 90 * 24 * 60 * 60;
 const keyFor = (profileId) => `assistant:${profileId}`;
@@ -18,7 +19,7 @@ export default async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
   if (!isSupabaseConfigured()) return res.status(503).json({ error: 'Service temporarily unavailable.' });
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
   // Both directions sit behind the plan gate (lib/entitlements.js), 402 otherwise.
   const gate = await requireEntitlement(req, res, supabase, user); if (!gate) return;

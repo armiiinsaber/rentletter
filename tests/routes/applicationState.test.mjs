@@ -93,7 +93,7 @@ test('the routes that change a state, found from the source, and the one writer 
   // Session, entitlement and explicit ownership are still on every realtor route found.
   for (const r of EXPECTED_ROUTES.filter((p) => !/upload\/finalize|applications\/mirror|party\/self/.test(p))) {
     const text = src(r);
-    assert.ok(/withRealtor\(/.test(text) || (/(auth\.getUser\(\)|requireRealtor\()/.test(text) && /requireEntitlement\(/.test(text)), `${r}: session and entitlement`);
+    assert.ok(/withRealtor\(/.test(text) || (/(realtorUser\(supabase\)|requireRealtor\()/.test(text) && /requireEntitlement\(/.test(text)), `${r}: session and entitlement`);
   }
   assert.match(src('pages/api/applicants/request-documents.js'), /String\(ctx\.listing\.profile_id\) !== String\(user\.id\)/, 'explicit ownership on the document request');
   assert.ok(stateChangingFunctions().has('decideApplicant') && stateChangingFunctions().has('withdrawApplicant'));

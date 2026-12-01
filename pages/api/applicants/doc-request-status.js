@@ -6,6 +6,7 @@ import { getSupabaseServerClient, isSupabaseConfigured } from '../../../lib/supa
 import { getSupabaseAdminClient } from '../../../lib/supabase/admin';
 import { authorizeApplicant } from '../../../lib/applicantAnalysis';
 import { kvReady, kvGetJson, appKey, isDocReqToken } from '../../../lib/docRequest';
+import { realtorUser } from '../../../lib/realtorSession';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
@@ -14,7 +15,7 @@ export default async function handler(req, res) {
   }
 
   const supabase = getSupabaseServerClient(req, res);
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await realtorUser(supabase);
   if (!user) return res.status(401).json({ error: 'Not signed in.' });
 
   const listingId = String(req.query.listingId || '');
