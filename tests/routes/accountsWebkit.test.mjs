@@ -91,6 +91,10 @@ const api = (page, url, body, method = 'POST') => page.evaluate(async ([u, b, m]
 // so a walk that leaves the page next cancels none of them (WebKit reports a cancelled read as a
 // page error).
 const profileUp = async (page) => { await page.locator('[data-tp-shell]').waitFor({ timeout: 60000 }); await page.waitForLoadState('networkidle', { timeout: 30000 }); };
+// The realtor's dashboard (or the first run), landed and at rest the same way: its own first reads
+// (the covers, the Circle, the shares, the assistant) have answered before the walk leaves it, so
+// leaving cancels none of them. Nothing is filtered from the page errors.
+const dashboardUp = async (page, listing = null) => { if (listing) await page.getByText(listing).first().waitFor({ timeout: 60000 }); await page.waitForLoadState('networkidle', { timeout: 30000 }); };
 const entryUp = (page) => page.locator('[data-tenant-auth="signin"]').waitFor({ timeout: 60000 });
 const fillSignIn = async (page, email, password) => { const f = page.locator('[data-tenant-auth="signin"]'); await f.locator('input[type="email"]').fill(email); await f.locator('input[name="password"]').fill(password); await f.getByRole('button', { name: 'Sign in', exact: true }).click(); };
 const NEW_BLOCKS = /mp-h1|mp-h2|mp-p|mp-note|mp-alert|lp-renting|ch-line/;
@@ -314,7 +318,7 @@ async function realtorWalk(browser, tag, [w, h, phone], REALTOR, LISTING) {
   await page.getByText('Email or password is not right.').waitFor({ timeout: 15000 });
   await realtorIn(page, REALTOR.email, REALTOR_PASSWORD);
   await page.waitForURL(/\/dashboard/, { timeout: 60000, waitUntil: 'commit' });
-  await page.getByText(LISTING).first().waitFor({ timeout: 60000 });
+  await dashboardUp(page, LISTING);
   assert.equal((await ctx.cookies()).some((c) => c.name === 'rl_tenant'), false, `${who}: a realtor's sign in sets no tenant cookie`);
   assert.equal((await api(page, '/api/notifications', null, 'GET')).status, 200, `${who}: and the realtor's routes answer the session`);
   assert.equal((await api(page, `/api/listings/applicants?listingId=${REALTOR.id === USER.id ? 'L1' : 'L9'}`, null, 'GET')).status, 200);
@@ -347,6 +351,7 @@ async function realtorWalk(browser, tag, [w, h, phone], REALTOR, LISTING) {
   assert.equal(auth.founderSlots.filter((id) => id === made.id).length, 1, `${who}: one founder slot on confirming`);
   await realtorIn(page, email, 'realtor-pass-123');
   await page.waitForURL(/\/(dashboard|onboarding)/, { timeout: 60000, waitUntil: 'commit' });
+  await page.waitForLoadState('load'); await dashboardUp(page);
   await ctx.clearCookies();
 
   // A tenant at the realtor's door.
@@ -374,7 +379,7 @@ async function realtorWalk(browser, tag, [w, h, phone], REALTOR, LISTING) {
   await open(page, '/choose');
   await page.locator('[data-choose-realtor]').click();
   await page.waitForURL(/\/dashboard/, { timeout: 60000, waitUntil: 'commit' });
-  await page.getByText(LISTING).first().waitFor({ timeout: 60000 });
+  await dashboardUp(page, LISTING);
   // From then on the realtor's own door asks too.
   await ctx.clearCookies(); await open(page, '/signin'); await realtorIn(page, REALTOR.email, REALTOR_PASSWORD);
   await page.waitForURL(/\/choose$/, { timeout: 60000, waitUntil: 'commit' });

@@ -3,8 +3,10 @@
 // adminServer.mjs: a made up password, an in memory store) that also serves the sandbox pages:
 //   1. A pending button keeps exactly its resting size: its label stays in place unseen and the
 //      door turns in the middle of the pill, at 28px or more, role status, named for what is
-//      loading. Checked on a tenant outline pill (my application, Email me a link) and the auth
-//      pill (forgot password), with the request held open by the test (nothing leaves the machine).
+//      loading. Checked on the tenant's Email me a link (my application: behind Email me a sign in
+//      link once tenant accounts are on, the page's own field before) and the auth pill (forgot
+//      password), with the request held open by the test (nothing leaves the machine); then the
+//      tenant's link is asked for the email typed and the page says it is on its way.
 //   2. App start never delays a ready screen: in the installed app (navigator.standalone), sign in
 //      is ready the moment it hydrates, and the opening screen is gone by then, with no fade. It
 //      shows once a session. Slow first screen (the admin CRM with its request held 2.5s): the door
@@ -73,14 +75,26 @@ const box = (page, sel) => page.locator(sel).evaluate((el) => { const r = el.get
 // 1. A pending button keeps its size.
 async function pending(browser, tag) {
   const { ctx, page, errors } = await context(browser);
+  // The tenant's emailed sign in link, from /my-application with no session. Once db/031 has run
+  // (tenant accounts) the page is the sign in, and the link is behind Email me a sign in link
+  // (components/tenant/TenantAuthForm.js); before it, the page's own email field. Which one the page
+  // shows is the profile route's answer to no session ({ accounts }): answered here in the browser,
+  // as that route answers, so the page never asks this server's store. Each case checks the pending
+  // pill, that the request carries the email typed, and that the page then says the link is on its
+  // way. That the link signs the tenant in is walked on the fake stack, with the link from the fake
+  // mail: tests/routes/accountsWebkit.test.mjs (the emailed link).
+  const noSession = (accounts) => ({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: 'Not signed in.', code: 'no_session', accounts }) });
   const cases = [
-    { url: '/my-application', route: '**/api/tenant/request-link', fill: async () => { await page.locator('#tp-email').fill('priya@example.com'); }, button: 'form button[type=submit]', label: 'Sending your link' },
+    { url: '/my-application', what: 'with accounts', accounts: true, route: '**/api/tenant/request-link', fill: async () => { await page.locator('[data-tenant-auth="signin"]').waitFor({ timeout: 30000 }); await page.locator('[data-want-link]').click(); const form = page.locator('[data-tenant-auth="link"]'); await form.waitFor({ timeout: 15000 }); await form.locator('input[type="email"]').fill('priya@example.com'); }, button: '[data-tenant-auth="link"] button[type=submit]', label: 'Sending your link', sent: '[data-tenant-auth="sent"]', email: 'priya@example.com' },
+    { url: '/my-application', what: 'before accounts', accounts: false, route: '**/api/tenant/request-link', fill: async () => { await page.locator('#tp-email').fill('priya@example.com'); }, button: 'form button[type=submit]', label: 'Sending your link', sent: 'h1:has-text("Check your inbox.")', email: 'priya@example.com' },
     { url: '/forgot-password', route: '**/auth/v1/recover**', fill: async () => { await page.locator('input[type=email]').fill('priya@example.com'); }, button: 'form button[type=submit]', label: 'Sending your reset link' },
   ];
   const out = [];
   for (const c of cases) {
     let release = null; const held = new Promise((r) => { release = r; });
-    await ctx.route(c.route, async (r) => { await held; await r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+    let asked = null;
+    await ctx.route(c.route, async (r) => { try { asked = r.request().postDataJSON(); } catch (e) { asked = null; } await held; await r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });
+    if ('accounts' in c) await ctx.route('**/api/tenant/profile', (r) => r.fulfill(noSession(c.accounts)));
     await page.goto(c.url, { waitUntil: 'networkidle' }); await c.fill();
     const rest = await box(page, c.button);
     await page.locator(c.button).click();
@@ -93,7 +107,14 @@ async function pending(browser, tag) {
       return { role: el.getAttribute('role'), name: el.getAttribute('aria-label'), w: r.width, h: r.height, inside: r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom, labelOpacity: getComputedStyle(label).opacity, labelText: label.textContent.trim(), turning: !!el.querySelector('svg[data-door-live]') };
     });
     release(); await page.waitForTimeout(400); await ctx.unroute(c.route);
-    const where = `${tag} ${c.url}`;
+    const where = `${tag} ${c.url}${c.what ? ` ${c.what}` : ''}`;
+    // The link is asked for, for the email typed, and the page says it is on its way.
+    if (c.sent) {
+      await page.locator(c.sent).first().waitFor({ timeout: 15000 });
+      assert.ok(/Check your inbox\./.test(await page.locator(c.sent).first().innerText()), `${where}: the page says the link is on its way`);
+      assert.equal(asked && asked.email, c.email, `${where}: the link is asked for the email typed`);
+    }
+    if ('accounts' in c) await ctx.unroute('**/api/tenant/profile');
     assert.deepEqual([busy.x, busy.y, busy.w, busy.h], [rest.x, rest.y, rest.w, rest.h], `${where}: the pending button keeps exactly its resting size and place`);
     assert.equal(busy.opacity, '1', `${where}: pending, the pill keeps its full colour`);
     assert.equal(loader.role, 'status'); assert.equal(loader.name, c.label, `${where}: the loader is named for what is loading`);
@@ -101,7 +122,7 @@ async function pending(browser, tag) {
     assert.ok(loader.inside, `${where}: the door inside the pill`);
     assert.equal(loader.labelOpacity, '0', `${where}: the label hidden from sight`); assert.ok(loader.labelText.length > 0, `${where}: the label kept for screen readers`);
     assert.ok(loader.turning, `${where}: the door is turning`);
-    out.push(`${c.url} ${Math.round(rest.w)} by ${Math.round(rest.h)}`);
+    out.push(`${c.url}${c.what ? ` ${c.what}` : ''} ${Math.round(rest.w)} by ${Math.round(rest.h)}`);
   }
   assert.deepEqual(errors, []);
   await ctx.close();
