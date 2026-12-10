@@ -224,6 +224,8 @@ async function formWalk(browser, tag) {
   const a = await page.locator('[data-photo]').nth(0).boundingBox(); const c = await page.locator('[data-photo]').nth(2).boundingBox();
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2 + 12); await page.mouse.down();
   await page.mouse.move(a.x + a.width / 2 + 20, a.y + a.height / 2 + 12, { steps: 3 }); await page.mouse.move(c.x + c.width / 2, c.y + c.height / 2 + 12, { steps: 8 });
+  // The copy is drawn on a render after the moves: wait for it, the mouse still down, then count.
+  await page.locator('.pg-ghost').waitFor({ state: 'attached' }).catch(() => {});
   assert.equal(await page.locator('.pg-ghost').count(), 1, `${tag}: a copy of the photo follows the pointer`);
   await page.mouse.up(); await page.waitForTimeout(350);
   assert.deepEqual(await order(), [ids[2], ids[0], ids[1]], `${tag}: a drag reorders, stored`);
@@ -285,8 +287,11 @@ async function phoneWalk(browser, tag) {
     t[0].dispatchEvent(ev('pointerdown', ax, ay));
     await new Promise((r) => setTimeout(r, ms));
     window.dispatchEvent(ev('pointermove', ax + 14, ay)); window.dispatchEvent(ev('pointermove', bx, ay));
-    const ghost = !!document.querySelector('.pg-ghost');
-    await new Promise((r) => setTimeout(r, 60));
+    // The copy is drawn on a render, not at once: look for it again until the 60ms before the finger
+    // lifts are up, giving the render its turn between looks. The finger lifts when it always did.
+    const t0 = performance.now(); let ghost = !!document.querySelector('.pg-ghost');
+    while (!ghost && performance.now() - t0 < 60) { await new Promise((r) => setTimeout(r, 4)); ghost = !!document.querySelector('.pg-ghost'); }
+    await new Promise((r) => setTimeout(r, Math.max(0, 60 - (performance.now() - t0))));
     window.dispatchEvent(ev('pointerup', bx, ay));
     return ghost;
   }, hold);

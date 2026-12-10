@@ -524,10 +524,13 @@ async function pullWalk(browser) {
     await page.evaluate(() => { window.__samePage = true; window.__phases = []; const mo = new MutationObserver(() => { const el = document.querySelector('[data-pull-refresh]'); const ph = el && el.getAttribute('data-pull-refresh'); if (ph && window.__phases[window.__phases.length - 1] !== ph) window.__phases.push(ph); }); mo.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-pull-refresh'] }); });
     assert.equal(await page.evaluate(() => document.querySelector('[data-pull-refresh]')?.getAttribute('data-pull-refresh')), 'idle', `${view}: the spinner waits, unseen`);
     const cdp = await ctx.newCDPSession(page);
-    const pull = async (dy) => {
+    const pull = async (dy, want) => {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: 260 }] });
       for (let y = 20; y <= dy; y += 20) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195, y: 260 + y }] }); await page.waitForTimeout(16); }
       await page.waitForTimeout(80);
+      // The phase is set on a frame after the moves and drawn by a render after that: wait for the
+      // phase this pull should reach, the finger still down, then read it.
+      await page.waitForFunction((w) => document.querySelector('[data-pull-refresh]').getAttribute('data-pull-refresh') === w, want).catch(() => {});
       const at = await page.evaluate(() => ({ phase: document.querySelector('[data-pull-refresh]').getAttribute('data-pull-refresh'), y: window.scrollY }));
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       return at;
@@ -544,12 +547,12 @@ async function pullWalk(browser) {
     assert.deepEqual(await plain(), { cached: true, people: was }, `${view}: a plain read inside the minute answers the cache, the Pipeline as it was`);
     // A short pull: shown, not armed, and nothing read.
     const before = reads; const dataBefore = data;
-    let at = await pull(60);
+    let at = await pull(60, 'pulling');
     assert.equal(at.phase, 'pulling', `${view}: a short pull shows the circle on its way (${JSON.stringify(at)})`);
     await page.waitForTimeout(800);
     assert.deepEqual([reads, data], [before, dataBefore], `${view}: a short pull reads nothing`);
     // Past the mark: armed, then the read, the spinner, and it leaves.
-    at = await pull(240);
+    at = await pull(240, 'armed');
     assert.deepEqual(at, { phase: 'armed', y: 0 }, `${view}: past the mark, armed, the page at its top`);
     await page.waitForFunction(() => document.querySelector('[data-pull-refresh]').getAttribute('data-pull-refresh') === 'idle', null, { timeout: 15000 });
     const phases = await page.evaluate(() => window.__phases);

@@ -351,14 +351,19 @@ async function photoWalk(browser, tag) {
   const files = [['living-room.png', 'image/png', png(900, 600, [150, 120, 90]).toString('base64')], ['notes.txt', 'text/plain', Buffer.from('not a photo').toString('base64')], ['balcony.png', 'image/png', png(800, 600, [90, 130, 110]).toString('base64')]];
   const transfer = await page.evaluateHandle((list) => { const dt = new DataTransfer(); for (const [name, type, b64] of list) { const bin = atob(b64); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); dt.items.add(new File([bytes], name, { type })); } return dt; }, files);
   const grid = page.locator('[data-photo-grid]');
+  // The drop zone is state a drag event sets, and React draws it on a render after the event (drag
+  // events are not drawn at once): wait for that render, then check, so a loaded run never reads early.
+  const dropping = (want) => page.waitForFunction((w) => document.querySelector('[data-photo-grid]').getAttribute('data-dropping') === w, want).catch(() => {});
   assert.equal(await grid.getAttribute('data-dropping'), null, `${tag}: no drop zone until files are over the grid`);
   await grid.dispatchEvent('dragenter', { dataTransfer: transfer });
   await grid.dispatchEvent('dragover', { dataTransfer: transfer });
+  await dropping('');
   assert.equal(await grid.getAttribute('data-dropping'), '', `${tag}: files held over the grid mark it as the drop zone`);
   assert.equal(await page.locator('[data-photo-drop]').textContent(), 'Drop photos to add them', `${tag}: and it says what a drop does`);
   assert.equal(await page.locator('.pg-grid').evaluate((el) => getComputedStyle(el).outlineStyle), 'dashed', `${tag}: with a dashed outline around the grid`);
   await shot(page, `${tag}-1280-photo-drop-zone`);
   await grid.dispatchEvent('dragleave', { dataTransfer: transfer });
+  await dropping(null);
   assert.equal(await grid.getAttribute('data-dropping'), null, `${tag}: leaving takes the drop zone away`);
   await grid.dispatchEvent('dragenter', { dataTransfer: transfer });
   await grid.dispatchEvent('drop', { dataTransfer: transfer });
@@ -388,6 +393,8 @@ async function photoWalk(browser, tag) {
   assert.equal(await page.locator(`[data-photo="${k0[4]}"]`).getAttribute('data-lifted'), '', `${tag}: and its place in the grid is marked`);
   await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
   // Mid drag: the order has already changed under the pointer and a displaced photo is sliding.
+  // The new order is state the moves set, drawn on a render after them: wait for it, the mouse still down.
+  await page.waitForFunction((k) => { const t = document.querySelector('[data-photo]'); return !!t && t.dataset.photo === k; }, k0[4]).catch(() => {});
   const mid = await keys();
   assert.equal(mid[0], k0[4], `${tag}: the grid reorders in real time, before the photo is let go`);
   const sliding = await page.locator('[data-photo]').evaluateAll((els) => els.filter((el) => /transform/.test(el.style.transition)).length);
