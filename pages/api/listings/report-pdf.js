@@ -12,6 +12,7 @@ import { logServerError } from '../../../lib/serverLog';
 import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { displayLabel } from '../../../lib/listingAddress';
 import { realtorUser } from '../../../lib/realtorSession';
+import { formatListingDate, ISO_DAY } from '../../../lib/dates';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
@@ -39,7 +40,8 @@ export default async function handler(req, res) {
     const payload = buildSnapshot({ listing: ctx.listing, applicants: ctx.active, profile: { ...ctx.profile, email: ctx.profile?.email || user.email } });
     const bytes = await buildLandlordReportPdf({ payload });
     const slug = String(displayLabel(ctx.listing, 'listing')).replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40);
-    const filename = `shortlist-${slug}-${new Date().toISOString().slice(0, 10)}.pdf`;
+    // Named for the day it was made, on the listing's clock (lib/dates.js), as its Prepared line reads.
+    const filename = `shortlist-${slug}-${formatListingDate(payload.generatedAt, payload.realtor && payload.realtor.province, ISO_DAY)}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.setHeader('Content-Length', bytes.length);

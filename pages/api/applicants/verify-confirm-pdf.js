@@ -12,6 +12,7 @@ import { loadPairingFonts } from '../../../lib/pdfFonts';
 import { logServerError } from '../../../lib/serverLog';
 import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { realtorUser } from '../../../lib/realtorSession';
+import { formatListingDate, ISO_DAY } from '../../../lib/dates';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -36,17 +37,20 @@ export default async function handler(req, res) {
 
     fontPairingForLog = loaded.profile?.brand_fonts?.id || null;
     const fonts = loadPairingFonts(loaded.profile?.brand_fonts);
+    // One moment for the Prepared line and the file's name, both on the listing's clock (lib/dates.js).
+    const now = new Date();
     const bytes = await buildVerificationPdf({
       profile: loaded.profile,
       listing: loaded.listing,
       applicantName: loaded.applicantName,
       verification: loaded.verification,
       fonts,
+      now,
     });
 
     const slug = String(loaded.applicantName || 'applicant').replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="documents-${slug}-${new Date().toISOString().slice(0, 10)}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="documents-${slug}-${formatListingDate(now, loaded.profile?.province, ISO_DAY)}.pdf"`);
     res.setHeader('Content-Length', bytes.length);
     return res.status(200).send(Buffer.from(bytes));
   } catch (e) {

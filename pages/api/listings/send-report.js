@@ -16,6 +16,7 @@ import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { buildSnapshot } from '../../../lib/reportSnapshot';
 import { insertSnapshot, snapshotMeta } from '../../../lib/reportSnapshotStore';
 import { realtorUser } from '../../../lib/realtorSession';
+import { formatListingDate, ISO_DAY } from '../../../lib/dates';
 
 let lastSentWarned = false;
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -85,7 +86,8 @@ export default async function handler(req, res) {
     const result = await resend.emails.send({
       from: reportFrom(payload.realtor.name), to: landlordEmail, reply_to: user.email,
       subject: mail.subject, html: mail.html, text: mail.text,
-      attachments: [{ filename: `applicants-${new Date().toISOString().slice(0, 10)}.pdf`, content: Buffer.from(bytes) }],
+      // The file named for the day the report froze, on the listing's clock (lib/dates.js), as its Prepared line reads.
+      attachments: [{ filename: `applicants-${formatListingDate(payload.generatedAt, payload.realtor && payload.realtor.province, ISO_DAY)}.pdf`, content: Buffer.from(bytes) }],
     });
     if (result?.error) { console.error('[send-report] Resend error:', result.error); return res.status(500).json({ error: 'Email send failed. Try again.' }); }
 

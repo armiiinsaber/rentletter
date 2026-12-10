@@ -38,6 +38,7 @@ export default async function handler(req, res) {
       unitName: displayLabel(loaded.listing),
       applicantName: loaded.applicantName,
       verification: loaded.verification,
+      province: loaded.profile?.province || null, // the listing's province, its realtor's: the day prepared on its clock
     });
     return res.status(200).json({ text });
   } catch (e) {

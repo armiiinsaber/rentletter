@@ -60,8 +60,8 @@ test('the landlord page prints the same line, beside the Fit lines, only for the
   const page = read('pages/r/[token].js');
   assert.match(page, /a\.fit\.label !== 'verified'\) return null;/);
   assert.ok(page.includes('return `Verified means the realtor confirmed the employer by phone${on}.`;'), 'the same words as the PDF');
-  assert.match(page, /const on = at && !Number\.isNaN\(new Date\(at\)\.getTime\(\)\) \? ` on \$\{shortDate\(at\)\}` : '';/);
-  assert.match(page, /\{verifiedMeaning\(a\) \? <div data-verified-meaning=""/);
+  assert.match(page, /const on = at && !Number\.isNaN\(new Date\(at\)\.getTime\(\)\) \? ` on \$\{shortDate\(at, province\)\}` : '';/);
+  assert.match(page, /\{verifiedMeaning\(a, province\) \? <div data-verified-meaning=""/);
   // The line reads the frozen snapshot only: the page adds nothing to the report's data.
   assert.doesNotMatch(read('lib/reportSnapshot.js'), /verifiedMeaning|Verified means/);
 });

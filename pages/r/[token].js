@@ -17,6 +17,7 @@ import { Pending } from '../../components/brand/Loader';
 import ReportBrand from '../../components/ReportBrand';
 import AboutText from '../../components/AboutText';
 import { translatedLabel, writtenLabel } from '../../lib/aboutTranslation';
+import { formatListingDate, LONG_DATE } from '../../lib/dates';
 
 
 export async function getServerSideProps(ctx) {
@@ -51,7 +52,10 @@ export async function getServerSideProps(ctx) {
 
 const demoKey = (token) => `rl_demo_report:${token.slice(5)}`;
 const money = (n) => (n != null ? `$${Number(n).toLocaleString('en-CA')}` : null);
-const longDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' }) : '');
+// Every date on the page reads on the listing's own clock (lib/dates.js), in the province the report
+// froze (realtor.province), never the server's or the landlord's: the server and the landlord's
+// browser, wherever the landlord is, draw the same day.
+const longDate = (iso, province) => (iso ? formatListingDate(iso, province, LONG_DATE) : '');
 const card = { padding: 'var(--card-pad)', marginBottom: 'var(--gap-card)' };
 const eyebrow = { fontSize: 'var(--t-eyebrow)', color: C.inkMute, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase' };
 // The tenant's own words, and the line that says which language they are in and whether the
@@ -61,10 +65,10 @@ const tenantLabel = { fontSize: 12, color: C.inkMute, lineHeight: 'var(--lh-body
 // Beside the Fit word verified, one small line saying what it means, with the date of the call
 // when the report froze it (confirmations.employer.at). The PDF prints the same line
 // (lib/landlordReportPdf.js reportLines).
-const verifiedMeaning = (a) => {
+const verifiedMeaning = (a, province) => {
   if (!a || !a.fit || a.fit.score == null || a.fit.label !== 'verified') return null;
   const at = a.confirmations && a.confirmations.employer ? a.confirmations.employer.at : null;
-  const on = at && !Number.isNaN(new Date(at).getTime()) ? ` on ${shortDate(at)}` : '';
+  const on = at && !Number.isNaN(new Date(at).getTime()) ? ` on ${shortDate(at, province)}` : '';
   return `Verified means the realtor confirmed the employer by phone${on}.`;
 };
 
@@ -129,6 +133,7 @@ export default function ReportPage({ token, payload, answers: initial, state, sa
     );
   }
   const { listing, realtor, applicants } = payload;
+  const province = realtor && realtor.province;
   return shell(
     <>
       {/* Header card: the realtor's branding, the address in the display face. */}
@@ -137,8 +142,8 @@ export default function ReportPage({ token, payload, answers: initial, state, sa
         <ReportBrand realtor={realtor} />
         <h1 className="t-d1 rr-addr" style={{ color: C.ink, margin: 0, overflowWrap: 'anywhere', textWrap: 'balance' }}>{listing.address}</h1>
         <StatusPills label="The unit" items={[listing.rent != null ? `${money(listing.rent)} per month` : null, listing.bedroomsLabel || null, ...(Array.isArray(listing.unitFacts) ? listing.unitFacts : [])]} style={{ marginTop: 'var(--s-3)' }} />
-        <div style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, marginTop: 'var(--s-2)', textWrap: 'balance' }}>
-          Prepared {longDate(payload.generatedAt)}{listing.landlordName ? ` for ${listing.landlordName}` : ''}
+        <div data-prepared="" style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, marginTop: 'var(--s-2)', textWrap: 'balance' }}>
+          Prepared {longDate(payload.generatedAt, province)}{listing.landlordName ? ` for ${listing.landlordName}` : ''}
         </div>
       </section>
 
@@ -161,7 +166,7 @@ export default function ReportPage({ token, payload, answers: initial, state, sa
             </div>
             {/* Fit v2 (docs/fit-v2.md): what was assessed, then the facts the number rests on. A report frozen before v2 has neither. */}
             {fitLines(a.fit).map((line) => <div key={line} data-fit-line="" style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, marginTop: 'var(--s-1)', textWrap: 'balance' }}>{noWidow(line)}</div>)}
-            {verifiedMeaning(a) ? <div data-verified-meaning="" style={{ fontSize: 12, color: C.inkMute, lineHeight: 'var(--lh-body)', marginTop: 'var(--s-1)', textWrap: 'balance' }}>{noWidow(verifiedMeaning(a))}</div> : null}
+            {verifiedMeaning(a, province) ? <div data-verified-meaning="" style={{ fontSize: 12, color: C.inkMute, lineHeight: 'var(--lh-body)', marginTop: 'var(--s-1)', textWrap: 'balance' }}>{noWidow(verifiedMeaning(a, province))}</div> : null}
             {a.sentence ? <p style={{ fontSize: 'var(--t-body)', color: C.ink, lineHeight: 'var(--lh-body)', margin: 'var(--s-3) 0 0', textWrap: 'balance' }}>{a.sentence}</p> : null}
             {/* What the tenant chose to say (lib/reportSnapshot.js tenant): their own words and their own offer to prepay rent. Shown, never scored.
                 Written in another language: the English version the tenant approved first, its label, then their original under it; not approved

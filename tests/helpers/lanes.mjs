@@ -21,11 +21,13 @@
 // where a new walk file goes. The two walks of the tenant accounts (tenant-accounts: the account
 // from sign up to sign out everywhere with the realtor's side, and the apply page) joined lane b.
 // The listing form's photos first walk (photos-first) joined lane b, where a new walk file goes.
+// That left lane b the longer one by about 260s (974s to 711s in WebKit on 2026-12-10), so the
+// landlord page's dates wherever the landlord is (report-dates, a short walk) joined lane a.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
     'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'photosWebkit', 'touchWebkit',
-    'reconsiderWebkit',
+    'reconsiderWebkit', 'reportDatesWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',

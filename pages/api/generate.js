@@ -205,8 +205,10 @@ export default async function handler(req, res) {
   const age = submittedAge(formData, ageRuleFor(province, AGE_ROLE.APPLICANT));
   if (!age.ok) return res.status(400).json({ error: age.error });
 
+  // The move in date is a day with no time (YYYY-MM-DD), which Date reads as midnight UTC: it is
+  // written in UTC too, so it reads as the day the tenant chose on a machine in any zone.
   const moveDate = moveInDate
-    ? new Date(moveInDate).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })
+    ? new Date(moveInDate).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
     : 'as soon as possible';
 
   // Pre-calculate financial metrics so the AI doesn't have to do math

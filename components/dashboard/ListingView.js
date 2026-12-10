@@ -1482,10 +1482,11 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                 <button type="button" onClick={downloadPdf} disabled={pdfBusy} className="ds-btn ds-btn-quiet"><Pending busy={pdfBusy} label="Building the report PDF">Download PDF</Pending></button>
                 <button type="button" onClick={copyText} disabled={textBusy} className="ds-btn ds-btn-quiet"><Pending busy={textBusy} label="Writing the report text">{textCopied ? 'Copied' : 'Copy text'}</Pending></button>
               </div>
-              {/* The latest frozen report: when it went, how often it was opened, how many want to meet. */}
-              {l.snapshot && sentPills(l.snapshot) && (
+              {/* The latest frozen report: when it went, how often it was opened, how many want to meet. The
+                  day it went reads on the listing's clock, in its province (the realtor's, lib/dates.js). */}
+              {l.snapshot && sentPills(l.snapshot, profile?.province) && (
                 <div style={{ marginTop: 'var(--s-2)', display: 'flex', alignItems: 'center', gap: 'var(--s-2) var(--s-3)', flexWrap: 'wrap' }}>
-                  <StatusPills label="The report" items={sentPills(l.snapshot)} />
+                  <StatusPills label="The report" items={sentPills(l.snapshot, profile?.province)} />
                   <a href={`https://rentletter.ca/r/${l.snapshot.token}`} target="_blank" rel="noopener" onClick={() => setBrandHint(true)} className="ds-btn ds-btn-line" data-press="">View as landlord</a>
                 </div>
               )}
