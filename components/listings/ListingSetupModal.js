@@ -2,11 +2,12 @@
 // Create or edit a listing. Maps 1:1 to the Supabase `listings` columns, and what it saves is
 // exactly what it always saved (buildPayload below is unchanged); only how each answer is asked
 // changed. What it collects:
+//   the photos   up to 15 (PhotoGrid.js), the first thing on the form, on a new listing and an edit;
 //   the unit     address, unit or suite, monthly rent, when it is available (now, or from a date:
 //                available_now and possession_date), the property type with the bedrooms, dens and
 //                bathrooms that follow it (lib/unitType.js), parking with a short line of details,
-//                the square footage, a short description, up to 15 photos (PhotoGrid.js), pets
-//                (allowed, or allowed with restrictions and a note), smoking;
+//                the square footage, a short description, pets (allowed, or allowed with
+//                restrictions and a note), smoking;
 //   the landlord client   name, email, phone;
 //   Advanced settings, closed, at the end: rent to income (25 to 50 in steps of 5, 40 by default),
 //                a landlord reference, employer verification, the credit report ask, a guarantor
@@ -18,14 +19,21 @@
 //   and once, at the first listing, the realtor's province (written to the profile, never here).
 // Required: the province when asked, the address, the rent, the bedrooms, the landlord's name and
 // email (five, six with the province, so no grouping is needed on a desktop).
-// How it asks: address first, then the rent and the basics, then the landlord client; everything
-// optional sits behind one Add details link, with its defaults set. Taps before typing: the
+// How it asks: the photos first, as a marketplace listing starts: one large drop zone, then the grid
+// once there are photos, with a quiet Skip photos for now that goes straight to the details. On a
+// new listing nothing is uploaded before the save: the photos wait in this browser as previews, can
+// be reordered and a cover made, and upload once the listing is saved, in the grid's order, the
+// form showing only them with each one's progress (and Retry on one that failed); leaving without
+// saving stores none. Then the address, then the rent and the basics, then the landlord client;
+// everything optional sits behind one Add details link, with its defaults set. Taps before typing: the
 // province, the availability, the bedrooms, the dens, pets, smoking and parking are chips; the rent is
 // one large field with the $ shown, and every amount and count is formatted as it is typed
 // (lib/numberFormat.js, components/ui.js NumberInput). Labels sit above the fields, one column. An
 // error shows beside its field once the realtor leaves it, in plain words; nothing typed is lost.
-// On a phone (under 1024px) a new listing is three screens, one step each, with a thin progress
-// line at the top, Back that keeps every answer, and Continue lifted above the keyboard
+// On a phone (under 1024px) a new listing is three screens, one step each (the first reads the
+// photos, then its title, Where is it?, then the address; the others keep their title in the top
+// bar), with a thin progress line at the top, Back that keeps every answer, and Continue
+// lifted above the keyboard
 // (visualViewport). From 1024px it is one panel at the window's right edge (components/Sheet.js
 // desktop="side"), over the Listings view: the form in one column
 // about 520px wide on the left, what tenants see on the right; Enter moves to the next field,
@@ -367,6 +375,9 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   useEffect(() => { setToday(todayIso(new Date())); }, []);
   const [otherDate, setOtherDate] = useState(false);
   const [restored, setRestored] = useState(false);
+  // The new listing is saved and its photos are uploading: the form shows only them, each with its
+  // progress, until the apply link (or, where one failed, Retry and Continue).
+  const [sending, setSending] = useState(false);
   // The move in chips are dated from the client's clock, after mount.
   const [choices, setChoices] = useState([]);
   useEffect(() => { setChoices(moveInChoices(new Date())); }, []);
@@ -396,7 +407,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
     } else {
       setForm(seed); setProvince(''); setStep(0); setDetailsOpen(mode !== 'create'); setRestored(false);
     }
-    setConfirming(false); setTouched({}); setBoardOpen(false); setAdvancedOpen(false);
+    setConfirming(false); setTouched({}); setBoardOpen(false); setAdvancedOpen(false); setSending(false);
     if (initial && mode !== 'create') { setExtras(Object.prototype.hasOwnProperty.call(initial, 'property_type')); setFeedback(Object.prototype.hasOwnProperty.call(initial, 'dens')); }
     const bed = draft ? draft.form.bedrooms : seed.bedrooms;
     setMoreBeds(BEDS_MORE.some(([v]) => v === bed));
@@ -495,6 +506,16 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
     focusFirst();
   };
   const back = () => { setStep((s) => Math.max(0, s - 1)); const sc = rootRef.current && rootRef.current.querySelector('.lf-scroll'); if (sc) sc.scrollTop = 0; };
+  // Skip photos for now: straight to the details, the first of them focused (the province where it is
+  // asked, else the address). Focused in the tap itself, so a phone opens its keyboard; the zone folds
+  // to its tile right after, and the field is then brought into view if it is not.
+  const skipPhotos = () => {
+    const root = rootRef.current; if (!root) return;
+    const el = root.querySelector('[data-sec="1"] [role=radio], [data-sec="1"] input');
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    requestAnimationFrame(() => { if (el.isConnected) el.scrollIntoView({ block: 'nearest' }); });
+  };
   const startOver = () => { if (draftKey) clearListingDraft(draftKey); setForm(JSON.parse(seedRef.current)); setProvince(''); setStep(0); setTouched({}); setRestored(false); setDetailsOpen(false); };
 
   // Enter moves to the next field (the last one saves, or continues on a phone); Tab stays inside.
@@ -503,7 +524,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
     const visible = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) && !el.disabled;
     if (e.key === 'Enter' && !e.shiftKey && e.target.matches('input:not([type=checkbox]):not([type=radio])')) {
       e.preventDefault();
-      const fields = [...root.querySelectorAll('input:not([type=checkbox]):not([type=radio]), select, textarea')].filter(visible);
+      const fields = [...root.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea')].filter(visible);
       const i = fields.indexOf(e.target);
       if (i >= 0 && i < fields.length - 1) { fields[i + 1].focus(); return; }
       if (stepped && step < STEPS.length - 1) next(); else if (canSave) handleSaveClick();
@@ -512,7 +533,10 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
     // Tab moves through every control in the panel and wraps at its ends; the form moves the focus
     // itself, so it holds where the browser's own Tab skips buttons (Safari's default).
     if (e.key === 'Tab') {
+      // The photos' file input is drawn 1px and taken out of the order (tabindex -1): the zone and the
+      // Add photos tile open it.
       const all = [...root.querySelectorAll('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')].filter(visible)
+        .filter((el) => el.getAttribute('tabindex') !== '-1')
         .filter((el) => !(el.getAttribute('role') === 'radio' && el.getAttribute('aria-checked') !== 'true' && el.parentElement.querySelector('[aria-checked="true"]')));
       if (!all.length) return;
       e.preventDefault();
@@ -670,11 +694,15 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
           ) : null}
         </div>
       )}
-      {/* The photos (db/028): nothing is drawn where they are not available. On a new listing the
-          grid also answers whether the type and the bathrooms are (the same file adds them). */}
-      <div data-photos-field="">
-        <PhotoGrid ref={photosRef} listingId={afterCreate ? afterCreate.id : (!creating && initial && initial.id) || null} available={creating ? null : extras} onAvailable={creating ? onPhotosAvailable : null} />
-      </div>
+    </div>
+  );
+  // The photos (db/028), the first section, on a new listing and an edit: nothing is drawn where they
+  // are not available, and the empty section takes no room. On a new listing the grid also answers
+  // whether the type and the bathrooms are (the same file adds them), and tells the form when its
+  // photos start to upload after the save.
+  const photosSec = (
+    <div className="lf-sec lf-sec-photos" data-sec="photos" data-photos-field="">
+      <PhotoGrid ref={photosRef} listingId={afterCreate ? afterCreate.id : (!creating && initial && initial.id) || null} available={creating ? null : extras} onAvailable={creating ? onPhotosAvailable : null} onSkip={skipPhotos} onUploadStart={() => setSending(true)} />
     </div>
   );
   const stepLandlord = (
@@ -837,6 +865,8 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   );
 
   const title = creating ? 'New listing' : 'Listing setup';
+  // The listing is saved and its photos are what is left: uploading, or one failed (afterCreate).
+  const photosOnly = !!afterCreate || sending;
   const onLast = !stepped || step === STEPS.length - 1;
   const primary = (
     <button type="button" onClick={onLast ? handleSaveClick : next} disabled={onLast ? !canSave : !stepValid[step]} className="lf-btn lf-btn-red" data-lf-primary="">
@@ -844,20 +874,24 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
     </button>
   );
   const body = done ? <DoneScreen done={done} onClose={onCancel} /> : (
-    <div className={`lf${stepped ? ' lf-stepped' : ''}`} ref={rootRef} onKeyDown={onKeyDown} data-step-now={afterCreate ? 2 : step + 1} data-listing-form="" data-after-create={afterCreate ? '' : undefined}>
+    <div className={`lf${stepped ? ' lf-stepped' : ''}`} ref={rootRef} onKeyDown={onKeyDown} data-step-now={photosOnly ? 1 : step + 1} data-listing-form="" data-after-create={afterCreate ? '' : undefined} data-photos-only={photosOnly ? '' : undefined}>
       <div className="lf-top" data-sheet-drag={inline ? undefined : ''}>
-        {stepped ? <div className="lf-progress" role="progressbar" aria-label="Steps" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1}><span style={{ transform: `scaleX(${(step + 1) / STEPS.length})` }} /></div> : null}
+        {/* The steps are done once the listing is saved: no progress line or step over its photos. */}
+        {stepped && !photosOnly ? <div className="lf-progress" role="progressbar" aria-label="Steps" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1}><span style={{ transform: `scaleX(${(step + 1) / STEPS.length})` }} /></div> : null}
         <div className="lf-title-row">
           <h3 className="lf-title">{title}</h3>
-          {stepped ? <span className="lf-stepof">Step {step + 1} of {STEPS.length}</span> : null}
+          {stepped && !photosOnly ? <span className="lf-stepof">Step {step + 1} of {STEPS.length}</span> : null}
         </div>
-        {stepped ? <div className="lf-step-title" aria-live="polite">{STEPS[step].title}</div> : null}
+        {/* Step 1's title is not up here: it sits under the photos, over the address (data-sec 1). */}
+        {stepped && !photosOnly && step > 0 ? <div className="lf-step-title" aria-live="polite">{STEPS[step].title}</div> : null}
         {restored ? <p className="lf-restored" data-draft-restored=""><span>Your draft is back.</span><button type="button" className="lf-link" onClick={startOver}>Start over</button></p> : null}
       </div>
       <div className="lf-cols">
         <div className="lf-col">
           <div className="lf-scroll">
-            <div className="lf-sec" data-sec="1"><div className="lf-sec-h">Where is it?</div>{stepWhere}</div>
+            {photosSec}
+            {/* On a phone's steps this is step 1's title, under the photos: photos, Where is it?, the address. */}
+            <div className="lf-sec" data-sec="1"><div className={`lf-sec-h${stepped ? ' lf-sec-h-step' : ''}`} data-step-heading={stepped ? '' : undefined}>Where is it?</div>{stepWhere}</div>
             <div className="lf-sec" data-sec="2"><div className="lf-sec-h">Rent and basics</div>{stepBasics}</div>
             <div className="lf-sec" data-sec="3"><div className="lf-sec-h">Your landlord client</div>{stepLandlord}{details}{advanced}</div>
             <div className="lf-preview-under"><ListingPreview form={form} realtor={realtor} feedback={feedback} /></div>
@@ -865,7 +899,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
           <div className="lf-foot">
             {afterCreate ? (
               <p className="lf-after" role="status" data-after-create-note="">The listing is saved. Some photos did not upload: press Retry on each, or Continue to go on without them.</p>
-            ) : stepped && step > 0 ? (
+            ) : stepped && step > 0 && !sending ? (
               <button type="button" onClick={back} className="lf-btn lf-btn-line lf-back" data-lf-back=""><span style={{ transform: 'rotate(180deg)', display: 'inline-flex' }}><Icon name="arrow" size={16} /></span> Back</button>
             ) : (
               <button type="button" onClick={onCancel} className="lf-btn lf-btn-line">Cancel</button>
@@ -931,6 +965,10 @@ const LF_CSS = css.global`
   .lf-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; padding: var(--s-4) clamp(20px, 4vw, 28px) var(--s-5); }
   .lf-aside { display: none; }
   .lf-sec + .lf-sec { margin-top: var(--s-6); }
+  /* The photos, the first section: empty where they are not available, and then it takes no room. */
+  .lf-sec-photos:empty { display: none; }
+  .lf-sec-photos:empty + .lf-sec { margin-top: 0; }
+  .lf .lf-sec-photos .pg { margin-bottom: 0; }
   .lf-sec-h { font-size: var(--t-eyebrow); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: ${C.inkMute}; margin-bottom: var(--s-3); }
   .lf-field { display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-4); }
   .lf-label { display: block; font-size: var(--t-body-2); font-weight: 700; color: ${C.ink}; line-height: 1.3; }
@@ -974,7 +1012,7 @@ const LF_CSS = css.global`
   .lf-advanced { margin-top: 0; }
   .lf-advanced-body > .lf-notice:first-child { margin-top: 0; margin-bottom: var(--s-4); }
   .lf-after { flex: 1 1 100%; margin: 0; font-size: var(--t-body-2); color: ${C.inkSoft}; line-height: 1.5; text-wrap: balance; }
-  .lf[data-after-create] .lf-sec:not([data-sec='2']), .lf[data-after-create] .lf-sec-h, .lf[data-after-create] .lf-step > :not([data-photos-field]), .lf[data-after-create] .lf-preview-under, .lf[data-after-create] .lf-aside { display: none; }
+  .lf[data-photos-only] .lf-sec:not([data-sec='photos']), .lf[data-photos-only] .lf-preview-under, .lf[data-photos-only] .lf-aside { display: none; }
   .lf[data-after-create] .lf-foot { flex-wrap: wrap; }
   .lf-sub { margin-top: var(--s-2); }
   .lf-details { margin-top: var(--s-2); }
@@ -1009,10 +1047,12 @@ const LF_CSS = css.global`
   .lf-pcard-by { font-size: var(--t-body-2); color: ${C.inkSoft}; margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid ${C.rule}; text-wrap: balance; }
   /* A phone, a new listing: one step at a time, Continue lifted above the keyboard. */
   @media (max-width: 1023.98px) {
-    .lf-stepped[data-step-now='1'] .lf-sec:not([data-sec='1']),
+    .lf-stepped[data-step-now='1'] .lf-sec:not([data-sec='1']):not([data-sec='photos']),
     .lf-stepped[data-step-now='2'] .lf-sec:not([data-sec='2']),
     .lf-stepped[data-step-now='3'] .lf-sec:not([data-sec='3']) { display: none; }
-    .lf-stepped .lf-sec-h { display: none; }
+    .lf-stepped .lf-sec-h:not(.lf-sec-h-step) { display: none; }
+    /* Step 1's title, in the form under the photos, as the step titles read in the top bar. */
+    .lf-stepped .lf-sec-h-step { font-size: var(--t-body); font-weight: 700; letter-spacing: 0; text-transform: none; line-height: 1.3; color: ${C.ink}; }
     .rl-sh-root .rl-sh-panel.lf-panel:not(.lf-panel-done) { margin-bottom: var(--rl-kb, 0px); height: calc(100dvh - max(24px, env(safe-area-inset-top, 0px)) - var(--rl-kb, 0px)); }
   }
   /* A laptop and wider: no steps, the form in one column of about 520px, what tenants see beside it. */

@@ -20,6 +20,7 @@
 // the listing feedback work (listing-feedback: the realtor's side, and the tenant's) joined lane b,
 // where a new walk file goes. The two walks of the tenant accounts (tenant-accounts: the account
 // from sign up to sign out everywhere with the realtor's side, and the apply page) joined lane b.
+// The listing form's photos first walk (photos-first) joined lane b, where a new walk file goes.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
@@ -31,6 +32,7 @@ export const LANES = Object.freeze({
     'mlsWebkit', 'docsFirstWebkit', 'brandKitWebkit', 'logoWebkit', 'profileCircleWebkit', 'fitWebkit',
     'doorWebkit', 'integrityWebkit', 'billingOffWebkit', 'officeWebkit', 'partiesWebkit', 'creditWebkit', 'dashboardWebkit',
     'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'accountsWebkit', 'accountsApplyWebkit',
+    'photosFirstWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

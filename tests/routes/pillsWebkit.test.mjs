@@ -209,7 +209,9 @@ async function uprightWalk(browserType, launch, tag) {
     await open(page, DEMO);
     const add = page.getByRole('button', { name: /New listing|Add your first listing/ }).first(); await add.scrollIntoViewIfNeeded(); await add.click();
     const modal = page.locator('.rl-modal').last(); await modal.waitFor({ timeout: 10000 });
-    const field = modal.locator('input:not([type=checkbox]):not([type=radio])').first();
+    // The first field typed in: the address. The photos come first on the form, and their file input
+    // is opened by the drop zone, never typed in (as touchWebkit's field lists leave it out).
+    const field = modal.locator('input:not([type=checkbox]):not([type=radio]):not([type=file])').first();
     await field.fill('88 Harbour St');
     await page.evaluate(() => { window.__rlSameDocument = 'kept'; });
     const url = page.url();

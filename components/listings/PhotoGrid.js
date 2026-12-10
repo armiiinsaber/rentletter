@@ -1,15 +1,21 @@
 // components/listings/PhotoGrid.js
-// The photos of a listing on the listing form: a grid of thumbnails with the cover marked, an Add
-// photos tile, and each photo's own upload state. Up to 15 (lib/listingPhotos.js MAX_PHOTOS).
+// The photos of a listing, the first thing on the listing form. With none yet: one large drop zone
+// the width of the form (Add photos), with a quiet Skip photos for now under it. Once there are
+// photos: a grid of thumbnails with the cover marked, an Add photos tile, and each photo's own upload
+// state. Up to 15 (lib/listingPhotos.js MAX_PHOTOS). Skip photos for now (onSkip) folds the zone to
+// the Add photos tile and the form takes the focus to its first detail; photos stay optional, and
+// nothing is said against skipping them. While an edit reads the stored photos the zone's place is
+// held by a quiet block of its size, so the form under it does not jump when they arrive.
 //
 // Before a photo leaves the browser it is drawn onto a canvas no longer than 2400px on its long
 // edge and re encoded as JPEG at about 0.85. A canvas holds pixels only, so the file that is sent
 // has no EXIF block and no GPS position; the server cleans the bytes again (cleanJpeg). A file over
 // 20 MB is refused before any of that, with a plain line.
 //
-// Adding: the Add photos tile opens the file picker, and image files dragged from the computer can
-// be dropped anywhere on the grid, which shows a dashed outline and "Drop photos to add them" while
-// files are over it. Both go through the same checks and the same resize.
+// Adding: the drop zone or the Add photos tile opens the file picker, and image files dragged from
+// the computer can be dropped anywhere on the photos: the grid shows a dashed outline (the zone a
+// solid one) and "Drop photos to add them" while files are over it. Both go through the same checks
+// and the same resize.
 //
 // The order: drag a photo with a mouse; on a phone press and hold, then drag. The photo being
 // dragged lifts (a copy of it follows the pointer, a little larger, with a shadow) and the others
@@ -20,8 +26,12 @@
 // Every change of order is saved at once.
 //
 // On a listing that exists (listingId) a photo uploads as soon as it is picked. On a new listing
-// the photos wait in the grid and upload once the listing is saved: the parent calls
-// ref.current.uploadTo(listingId). A failed upload shows Retry on that photo and nowhere else.
+// nothing leaves the browser before the save: the photos wait in the grid as previews, with no
+// upload state drawn on them, and can be reordered and a cover made; once the listing is saved the
+// parent calls ref.current.uploadTo(listingId) (onUploadStart says it has begun) and they upload one
+// after another in the grid's order, each with its progress. Leaving without saving sends nothing.
+// A failed upload shows Retry on that photo and nowhere else; once a retried photo is stored the
+// grid's order is saved again, so it keeps the place the realtor gave it.
 // Where db/028 has not run the grid draws nothing at all.
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { C, LIGHT } from '../theme';
@@ -79,10 +89,13 @@ const post = async (body) => {
 };
 
 let keySeq = 0;
-const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = null, onChange = null, onAvailable = null }, ref) {
+const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = null, onChange = null, onAvailable = null, onSkip = null, onUploadStart = null }, ref) {
   // available: true or false when the parent knows whether db/028 has run; null asks the server.
   const [ready, setReady] = useState(false);
   const [off, setOff] = useState(available === false);
+  const [skipped, setSkipped] = useState(false); // Skip photos for now: the zone folded to the tile
+  // The new listing the waiting photos were sent to (uploadTo), before the parent names it listingId.
+  const [sentTo, setSentTo] = useState(null);
   // item: { key, id, url, status: 'waiting' | 'sending' | 'done' | 'failed', progress, blob }
   const [items, setItems] = useState([]);
   const [note, setNote] = useState('');
@@ -93,15 +106,23 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
   // Where each tile sat when the grid was last drawn, by key: what a tile slides from.
   const places = useRef(new Map());
   const itemsRef = useRef(items); itemsRef.current = items;
-  const idRef = useRef(listingId); idRef.current = listingId;
+  const idRef = useRef(listingId); idRef.current = listingId || sentTo;
   const fileRef = useRef(null); const gridRef = useRef(null); const press = useRef(null);
   const queue = useRef(Promise.resolve());
-  const patch = (key, p) => setItems((list) => list.map((it) => (it.key === key ? { ...it, ...p } : it)));
+  // A photo's state, in the ref at once as well as for the next draw: what runs right after an upload
+  // (the order saved after a Retry) reads it before React has drawn it.
+  const patch = (key, p) => {
+    const one = (list) => list.map((it) => (it.key === key ? { ...it, ...p } : it));
+    itemsRef.current = one(itemsRef.current); setItems(one);
+  };
 
   // What the listing already holds, or whether photos are on at all.
   useEffect(() => {
     let live = true;
     if (available === false) { setOff(true); return undefined; }
+    // The new listing these photos were just sent to: what is on screen is what it holds, in the
+    // realtor's order, a failed one in its place with Retry.
+    if (listingId && listingId === sentTo) { setReady(true); return undefined; }
     (async () => {
       const r = await post(listingId ? { listingId, action: 'list' } : { action: 'probe' });
       if (!live) return;
@@ -141,7 +162,8 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
   };
   // Every waiting photo, one after another, in the grid's order; then the order is saved.
   const uploadAll = async (id = idRef.current) => {
-    idRef.current = id;
+    idRef.current = id; setSentTo(id);
+    if (onUploadStart) onUploadStart();
     let failed = 0;
     for (const key of keysNow()) { const it = itemsRef.current.find((x) => x.key === key); if (it && (it.status === 'waiting' || it.status === 'failed')) { if (!(await upload(key, id))) failed += 1; } }
     await new Promise((r) => setTimeout(r, 0));
@@ -149,6 +171,14 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
     return { failed, count: itemsRef.current.length };
   };
   useImperativeHandle(ref, () => ({ uploadTo: uploadAll, count: () => itemsRef.current.length, waiting: () => itemsRef.current.filter((it) => it.status !== 'done').length }));
+  // Retry: that one photo again. Once it is stored, and nothing else is on its way, the grid's order
+  // is saved, so a photo that failed keeps its place instead of going last.
+  const retry = async (key) => {
+    if (!idRef.current || !(await upload(key))) return;
+    await new Promise((r) => setTimeout(r, 0));
+    if (!itemsRef.current.some((it) => it.status === 'sending' || it.status === 'waiting')) await saveOrder(itemsRef.current);
+  };
+  const skip = () => { if (onSkip) onSkip(); setSkipped(true); };
 
   // Files picked in the dialog, or dropped on the grid: the same checks, the same resize.
   const pick = (e) => { const files = [...(e.target.files || [])]; e.target.value = ''; return addFiles(files); };
@@ -203,6 +233,9 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
   // copy under the pointer is separate). Nothing slides under reduced motion. ──
   useLayoutEffect(() => {
     const grid = gridRef.current; if (!grid) return;
+    // Not drawn (the form is on another step): no place is read, so none is taken for 0,0 and slid
+    // from when the photos are shown again.
+    if (!grid.getClientRects().length) return;
     const still = reducedMotion();
     const next = new Map();
     for (const el of grid.querySelectorAll('[data-photo]')) {
@@ -280,20 +313,40 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key, true); };
   }, [menu]);
 
-  if (off || !ready) return null;
+  if (off) return null;
+  // An edit reading what the listing holds: a quiet block in the zone's place. A new listing asks
+  // only whether photos are on, and draws the zone at once.
+  const pending = !ready && !!listingId;
+  const zone = !pending && !items.length && !skipped;
   const full = items.length >= MAX_PHOTOS;
+  // Somewhere to send to: a listing that exists, or the new one once it is saved. Until then a
+  // waiting photo is a preview with nothing drawn on it.
+  const bound = !!(listingId || sentTo);
   return (
-    <div className="pg" data-photo-grid="" data-dropping={dropping ? '' : undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div className="pg" data-photo-grid={pending ? undefined : ''} data-photo-pending={pending ? '' : undefined} data-photo-empty={zone ? '' : undefined} data-dropping={dropping ? '' : undefined} onDragEnter={onDragEnter} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="pg-head">
         <span className="pg-label" id="pg-label">Photos<span className="pg-opt"> (optional)</span></span>
-        <span className="pg-count" data-photo-count="">{items.length} of {MAX_PHOTOS}</span>
+        {pending ? null : <span className="pg-count" data-photo-count="">{items.length} of {MAX_PHOTOS}</span>}
       </div>
+      {pending ? <div className="pg-zone pg-zone-wait" aria-hidden="true" /> : null}
+      {zone ? (
+        <div className="pg-zone-wrap">
+          <button type="button" className="pg-zone" data-photo-add="" data-photo-zone="" onClick={() => fileRef.current && fileRef.current.click()}>
+            <span className="pg-zone-icon" aria-hidden="true">
+              <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="5" width="21" height="16" rx="3" /><circle cx="9" cy="10.5" r="2" /><path d="M23.5 17l-5.5-5.5L8 21" /></svg>
+            </span>
+            <span className="pg-zone-label">Add photos</span>
+          </button>
+          {dropping ? <span className="pg-drop" role="status" data-photo-drop="">Drop photos to add them</span> : null}
+        </div>
+      ) : null}
+      {pending || zone ? null : (
       <ul className="pg-grid" ref={gridRef} aria-labelledby="pg-label">
         {items.map((it, i) => (
           <li key={it.key} className="pg-tile" data-photo={it.key} data-status={it.status} data-lifted={drag && drag.key === it.key ? '' : undefined} onPointerDown={(e) => onDown(e, it.key)} onContextMenu={(e) => e.preventDefault()}>
             <img className="pg-img" src={it.url} alt={`Photo ${i + 1}${i === 0 ? ', the cover' : ''}`} draggable={false} decoding="async" />
             {i === 0 ? <span className="pg-cover" data-photo-cover="">Cover</span> : null}
-            {it.status === 'sending' || it.status === 'waiting' ? (
+            {it.status === 'sending' || (it.status === 'waiting' && bound) ? (
               <span className="pg-state" role="status">
                 <span className="pg-state-text">{it.status === 'sending' ? `Uploading ${Math.round(it.progress * 100)}%` : 'Waiting'}</span>
                 <span className="pg-bar" aria-hidden="true"><span className="pg-bar-fill" style={{ transform: `scaleX(${it.status === 'sending' ? Math.max(0.04, it.progress) : 0})` }} /></span>
@@ -302,7 +355,7 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
             {it.status === 'failed' ? (
               <span className="pg-state pg-failed" role="alert">
                 <span className="pg-state-text">Not uploaded</span>
-                <button type="button" className="pg-retry" data-photo-retry="" onClick={() => (idRef.current ? upload(it.key) : null)}>Retry</button>
+                <button type="button" className="pg-retry" data-photo-retry="" onClick={() => retry(it.key)}>Retry</button>
               </span>
             ) : null}
             <span className="pg-menu-wrap" data-photo-menu="">
@@ -329,13 +382,16 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
           </li>
         ) : null}
       </ul>
- {/* The drop zone's words, over the grid while files are held over it. */}
-      {dropping ? <span className="pg-drop" role="status" data-photo-drop="">{full ? 'This listing already holds 15 photos' : 'Drop photos to add them'}</span> : null}
+      )}
+      {/* The drop zone's words, over the grid while files are held over it (the zone holds its own). */}
+      {dropping && !zone ? <span className="pg-drop" role="status" data-photo-drop="">{full ? 'This listing already holds 15 photos' : 'Drop photos to add them'}</span> : null}
       <input ref={fileRef} className="pg-file" type="file" accept="image/*,.heic,.heif" multiple onChange={pick} tabIndex={-1} aria-hidden="true" data-photo-input="" />
       {note ? <p className="pg-note" role="alert" data-photo-note="">{note}</p> : null}
       {items.length > 1 ? <p className="pg-help">The first photo is the cover. Drag to reorder, or use a photo&rsquo;s menu.</p> : null}
-      {items.length <= 1 ? <p className="pg-help pg-help-desk" data-photo-drop-help="">Drag photos here from your computer, or press Add photos.</p> : null}
-      {!listingId && items.length ? <p className="pg-help" data-photo-later="">Photos upload when you save the listing.</p> : null}
+      {items.length <= 1 && !pending ? <p className="pg-help pg-help-desk" data-photo-drop-help="">Drag photos here from your computer, or press Add photos.</p> : null}
+      {!bound && items.length ? <p className="pg-help" data-photo-later="">Photos upload when you save the listing.</p> : null}
+      {/* Optional, and said so quietly: the form goes on to its details. */}
+      {zone && onSkip ? <button type="button" className="pg-skip" data-photo-skip="" onClick={skip}>Skip photos for now</button> : null}
       {drag ? <span className="pg-ghost" aria-hidden="true" style={{ left: drag.x, top: drag.y, width: drag.w, height: drag.h, backgroundImage: `url("${drag.url}")`, transform: `translate3d(${drag.dx}px, ${drag.dy}px, 0) scale(1.06) rotate(-1.5deg)` }} data-photo-ghost="" /> : null}
       <style jsx>{`
         .pg { position: relative; margin-bottom: var(--s-4); }
@@ -350,7 +406,9 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
         .pg-opt { font-weight: 500; color: ${C.inkMute}; }
         .pg-count { font-size: 13px; color: ${C.inkMute}; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .pg-grid { position: relative; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
-        .pg-tile { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; background: ${C.paperDeep}; border: 1px solid ${C.rule}; overflow: visible; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; cursor: grab; }
+        /* Square: a photo's upload state (two rows where Retry goes under its words) then sits below
+           the cover mark and the menu at every width. */
+        .pg-tile { position: relative; aspect-ratio: 1 / 1; border-radius: 12px; background: ${C.paperDeep}; border: 1px solid ${C.rule}; overflow: visible; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: pan-y; cursor: grab; }
         /* The slot of the photo being dragged: faint, outlined, so the place it will land in shows. */
         .pg-tile[data-lifted] { opacity: 0.35; outline: 2px dashed ${C.ruleDark}; outline-offset: -2px; }
         .pg-tile[data-lifted] .pg-menu-wrap, .pg-tile[data-lifted] .pg-cover { visibility: hidden; }
@@ -361,7 +419,9 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
         .pg-bar { display: block; position: relative; height: 3px; border-radius: 2px; overflow: hidden; }
         .pg-bar::before { content: ''; position: absolute; inset: 0; background: currentColor; opacity: 0.28; }
         .pg-bar-fill { display: block; position: relative; height: 100%; background: ${C.onInk}; transform-origin: left center; }
-        .pg-failed { flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 4px 4px 8px; }
+        /* Not uploaded and Retry on one row where the tile is wide enough; on a narrow tile (a phone's
+           three columns) Retry goes under the words, inside the tile, never over the next photo. */
+        .pg-failed { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 6px; padding: 4px 4px 4px 8px; }
         .pg-retry { min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid ${C.onInk}; background: transparent; color: ${C.onInk}; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; position: relative; }
         .pg-retry::after { content: ''; position: absolute; inset: -6px; }
         .pg-menu-wrap { position: absolute; right: 4px; top: 4px; }
@@ -375,10 +435,27 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
         .pg-add-tile { border-style: dashed; border-color: ${C.ruleDark}; background: transparent; cursor: default; }
         .pg-add { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; border: 0; border-radius: 11px; background: transparent; color: ${C.ink}; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
         .pg-add:hover { background: ${C.paperDeep}; }
+        /* No photos yet: one large zone the width of the form, half as tall as it is wide. */
+        .pg-zone-wrap { position: relative; }
+        .pg-zone { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s-3); width: 100%; aspect-ratio: 2 / 1; min-height: 168px; max-height: 280px; padding: var(--s-4); box-sizing: border-box; border: 1.5px dashed ${C.ruleDark}; border-radius: 16px; background: ${C.card}; color: ${C.ink}; font: inherit; cursor: pointer; }
+        @media (hover: hover) { .pg-zone:hover { background: ${C.paperDeep}; } }
+        .pg-zone:focus-visible { outline: none; box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }
+        .pg-zone-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 999px; background: ${C.paperDeep}; color: ${C.ink}; }
+        .pg-zone-label { font-size: var(--t-body); font-weight: 700; line-height: 1.3; white-space: nowrap; }
+        .pg-zone-wait, .pg-zone-wait:hover { border-style: solid; border-color: transparent; background: ${C.paperDeep}; cursor: default; }
+        .pg[data-dropping] .pg-zone { border-style: solid; border-color: ${C.ink}; background: ${C.paperDeep}; }
+        .pg[data-dropping] .pg-zone > span { opacity: 0; }
+        /* Skip photos for now: the form's outlined button (as Start over), smaller, never red: plainly a
+           way on, and quiet beside the zone. */
+        .pg-skip { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; margin-top: var(--s-3); padding: 0 var(--gap-card); border: 1px solid ${C.ruleDark}; border-radius: var(--btn-radius); background: ${C.card}; color: ${C.ink}; font: inherit; font-size: var(--t-body-2); font-weight: 600; line-height: 1.2; white-space: nowrap; cursor: pointer; }
+        @media (hover: hover) { .pg-skip:hover { background: ${C.paperDeep}; } }
+        .pg-skip:focus-visible { outline: none; box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }
         .pg-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
         .pg-note { margin: var(--s-2) 0 0; font-size: var(--t-body-2); color: ${C.danger}; line-height: 1.4; text-wrap: balance; }
         .pg-help { margin: var(--s-2) 0 0; font-size: 13px; color: ${C.inkMute}; line-height: 1.5; text-wrap: balance; }
         .pg-ghost { position: fixed; z-index: 2000; border-radius: 12px; background-size: cover; background-position: center; box-shadow: 0 4px 8px rgba(var(--c-shadow-rgb), 0.12), 0 18px 40px rgba(var(--c-shadow-rgb), 0.24); pointer-events: none; will-change: transform; }
+        /* Under 360 (a 320 phone) two columns: three would leave a tile too narrow for its upload state. */
+        @media (max-width: 359.98px) { .pg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
         @media (min-width: 560px) { .pg-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
         @media (prefers-reduced-motion: no-preference) {
           .pg-bar-fill { transition: transform 160ms linear; }
