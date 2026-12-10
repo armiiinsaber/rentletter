@@ -17,10 +17,13 @@ import { createHash } from 'node:crypto';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 const NEXT = `${ROOT}node_modules/next/dist/bin/next`;
+// The build runs on the test environment alone (tests/helpers/testEnv.mjs, loaded first in it and in
+// every worker it starts): it inlines the fake Supabase address and key, never .env.local's.
+const TEST_ENV = new URL('./testEnv.mjs', import.meta.url).href;
 const DONE = '.walk-build-done';
 
 const build = (dist, env = {}) => new Promise((res, rej) => {
-  const p = spawn(process.execPath, [NEXT, 'build'], { cwd: ROOT, env: { ...process.env, ...env, NEXT_DIST_DIR: dist, FAKE_STACK_BUILD: '1' }, stdio: 'ignore' });
+  const p = spawn(process.execPath, ['--import', TEST_ENV, NEXT, 'build'], { cwd: ROOT, env: { ...process.env, ...env, NEXT_DIST_DIR: dist, FAKE_STACK_BUILD: '1' }, stdio: 'ignore' });
   p.on('exit', (code) => (code === 0 ? res() : rej(new Error(`next build into ${dist} exited ${code}`))));
 });
 const running = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return false; } };

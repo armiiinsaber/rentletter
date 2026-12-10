@@ -22,6 +22,10 @@ import { reap } from './reap.mjs';
 
 export const PORT = 3123;
 export const BASE = `http://localhost:${PORT}`;
+// The shared dev server (devServer below) runs on the test environment alone, as every test server
+// does (tests/helpers/testEnv.mjs): no .env file, no real service.
+const NEXT = new URL('../../node_modules/next/dist/bin/next', import.meta.url).pathname;
+const TEST_ENV = new URL('./testEnv.mjs', import.meta.url).href;
 // A file's own walk: from taking the turn to giving it back. Five minutes (WALK_LIMIT_MS overrides).
 export const WALK_LIMIT = Number(process.env.WALK_LIMIT_MS || 5 * 60 * 1000);
 // The whole run's ceiling (scripts/test-run.mjs, TEST_CEILING_MS overrides). A file waits in its
@@ -111,7 +115,7 @@ export function devServer(probeUrl) {
       if (await up()) return;
       try { closeSync(openSync(LOCK, 'wx')); owner = true; } catch (e) { owner = false; }
       if (owner) {
-        child = spawn('npx', ['next', 'dev', '-p', String(PORT)], { cwd: new URL('../..', import.meta.url).pathname, stdio: 'ignore', detached: true }); reap(child, 'the dev server');
+        child = spawn(process.execPath, ['--import', TEST_ENV, NEXT, 'dev', '-p', String(PORT)], { cwd: new URL('../..', import.meta.url).pathname, stdio: 'ignore', detached: true }); reap(child, 'the dev server');
         onStuck(() => { try { process.kill(-child.pid); } catch (e) { /* gone */ } for (const pid of listeners()) { try { process.kill(pid, 'SIGKILL'); } catch (e) { /* gone */ } } try { unlinkSync(LOCK); } catch (e) { /* gone */ } });
       }
       onStuck(() => { try { unlinkSync(me); } catch (e) { /* gone */ } });

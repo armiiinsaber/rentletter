@@ -25,6 +25,10 @@
 // adds three realtors with names at the long end (the office's realtors table, measured).
 // It builds into, or serves from, .next-fake-<port> (NEXT_DIST_DIR, next.config.js); prod needs
 // `NEXT_DIST_DIR=.next-fake-<port> FAKE_STACK_BUILD=1 next build` first. Prints "ready" when up.
+// First of all: the test environment (tests/test.env, every value fake), no .env file readable, no
+// request to a real service, and a real Supabase host refused (tests/helpers/testEnv.mjs). Before
+// Next is loaded, so Next never reads .env.local.
+import './testEnv.mjs';
 import { registerHooks, createRequire } from 'node:module';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
