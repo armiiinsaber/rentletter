@@ -55,6 +55,9 @@ import { boardRows } from '../../lib/boardDetails';
 import FormDataSheet from './FormDataSheet';
 import SendReportSheet, { afterSheet } from './SendReportSheet';
 import { sentPills, answerLine } from '../../lib/reportSnapshot.js';
+import { listingProvince } from '../../lib/dates.js';
+import { locationOf } from '../../lib/places.js';
+import ListingMap from '../maps/ListingMap';
 import { postKitTexts, shortUrl as shortUrlFor, addressSlug } from '../../lib/shortLink.js';
 import qrcode from 'qrcode-generator';
 import { useAdapter } from '../../lib/dashboardAdapter';
@@ -1409,6 +1412,10 @@ export default function ListingView({ initialProfile, initialListing, initialApp
               </span>
             )} />
 
+          {/* Where the listing is: the dark map of the building, under the header card, for a listing
+              whose address was picked (components/maps/ListingMap.js). Without a point, nothing and no gap. */}
+          {locationOf(l) ? <ListingMap address={displayAddress(l)} location={locationOf(l)} label={displayLabel(l, 'the listing')} style={{ marginTop: 'var(--gap-section)' }} /> : null}
+
           <div style={{ height: 'var(--gap-section)' }} aria-hidden="true" />
 
           {/* ── APPLICANTS. One title, one count, one line of state. The cards do the rest. ── */}
@@ -1483,10 +1490,10 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                 <button type="button" onClick={copyText} disabled={textBusy} className="ds-btn ds-btn-quiet"><Pending busy={textBusy} label="Writing the report text">{textCopied ? 'Copied' : 'Copy text'}</Pending></button>
               </div>
               {/* The latest frozen report: when it went, how often it was opened, how many want to meet. The
-                  day it went reads on the listing's clock, in its province (the realtor's, lib/dates.js). */}
-              {l.snapshot && sentPills(l.snapshot, profile?.province) && (
+                  day it went reads on the listing's clock, in its own province or its realtor's (lib/dates.js). */}
+              {l.snapshot && sentPills(l.snapshot, listingProvince(l, profile)) && (
                 <div style={{ marginTop: 'var(--s-2)', display: 'flex', alignItems: 'center', gap: 'var(--s-2) var(--s-3)', flexWrap: 'wrap' }}>
-                  <StatusPills label="The report" items={sentPills(l.snapshot, profile?.province)} />
+                  <StatusPills label="The report" items={sentPills(l.snapshot, listingProvince(l, profile))} />
                   <a href={`https://rentletter.ca/r/${l.snapshot.token}`} target="_blank" rel="noopener" onClick={() => setBrandHint(true)} className="ds-btn ds-btn-line" data-press="">View as landlord</a>
                 </div>
               )}

@@ -12,6 +12,7 @@
 //     refuses a listing without a landlord email; the first send asks for the signing name
 //     (lib/justInTime.js), as the listing page does.
 import { buildSnapshot } from '../../lib/reportSnapshot.js';
+import { listingProvince } from '../../lib/dates.js';
 import { INCOMPLETE_LINE } from '../../lib/fitScore.js';
 import { needsSignature } from '../../lib/justInTime.js';
 
@@ -21,7 +22,8 @@ export const NO_FIT_WORD = 'Rent share unknown';
 
 export function reportRows({ listing, applicants, profile } = {}) {
   if (!listing) return [];
-  const payload = buildSnapshot({ listing, applicants: applicants || [], profile: profile || {} });
+  // The province as the send route freezes it: the listing's own, or the realtor's (lib/dates.js).
+  const payload = buildSnapshot({ listing, applicants: applicants || [], profile: { ...(profile || {}), province: listingProvince(listing, profile) } });
   return payload.applicants.map((r) => ({ rank: r.rank, name: r.name, fit: r.fit, linkId: r.linkId }));
 }
 

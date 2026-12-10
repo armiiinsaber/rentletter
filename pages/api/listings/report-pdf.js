@@ -12,7 +12,7 @@ import { logServerError } from '../../../lib/serverLog';
 import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { displayLabel } from '../../../lib/listingAddress';
 import { realtorUser } from '../../../lib/realtorSession';
-import { formatListingDate, ISO_DAY } from '../../../lib/dates';
+import { formatListingDate, listingProvince, ISO_DAY } from '../../../lib/dates';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
@@ -37,7 +37,9 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'No applicants to present yet.' });
     }
     // The same payload a send would freeze, rendered without storing it.
-    const payload = buildSnapshot({ listing: ctx.listing, applicants: ctx.active, profile: { ...ctx.profile, email: ctx.profile?.email || user.email } });
+    // The province the report freezes, and so the clock every date on it reads in, is the listing's
+    // own where its address was picked, and the realtor's otherwise (lib/dates.js listingProvince).
+    const payload = buildSnapshot({ listing: ctx.listing, applicants: ctx.active, profile: { ...ctx.profile, email: ctx.profile?.email || user.email, province: listingProvince(ctx.listing, ctx.profile) } });
     const bytes = await buildLandlordReportPdf({ payload });
     const slug = String(displayLabel(ctx.listing, 'listing')).replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40);
     // Named for the day it was made, on the listing's clock (lib/dates.js), as its Prepared line reads.

@@ -71,7 +71,13 @@
 --   id                                  uuid        not null  default gen_random_uuid()  primary key
 --   profile_id                          uuid        not null  references profiles(id) on delete cascade
 --   name                                text        not null  default 'New listing'
---   address                             text
+--   address                             text                                      (the street line; the unit is in unit, db/listing-unit.sql)
+--   city                                text                                      (db/032-listing-location.sql; lib/places.js: the picked address, null when typed by hand)
+--   province                            text                                      (db/032: the two letter code of the picked address; lib/dates.js listingProvince)
+--   postal_code                         text                                      (db/032: as written, "M5J 0B5")
+--   latitude                            double precision      check (see below)   (db/032: the point on the map; null: no map)
+--   longitude                           double precision      check (see below)   (db/032)
+--   place_id                            text                                      (db/032: the Google place id of the picked address)
 --   monthly_rent                        integer
 --   property_type                       text                  check (see below)   (db/028-listing-details-photos.sql; lib/unitType.js)
 --   bedrooms                            text                                      (a value that carried its den, "1+den", is the plain count since db/030)
@@ -147,8 +153,11 @@
 --     listings_description_check       CHECK (description IS NULL OR char_length(description) <= 300)                       (db/030)
 --     listings_parking_details_check   CHECK (parking_details IS NULL OR char_length(parking_details) <= 80)                (db/030)
 --     listings_square_feet_check       CHECK (square_feet IS NULL OR square_feet BETWEEN 100 AND 20000)                     (db/030)
---   db/030 adds those four by name, each only when no constraint of that name is on the table, and
+--     listings_latitude_check          CHECK (latitude IS NULL OR latitude BETWEEN -90 AND 90)                               (db/032)
+--     listings_longitude_check         CHECK (longitude IS NULL OR longitude BETWEEN -180 AND 180)                           (db/032)
+--   db/030 adds its four by name, each only when no constraint of that name is on the table, and
 --   touches none of the others: listings_parking_included_check still allows 'no' and 'yes' alone.
+--   db/032 adds its two the same way and touches none of the others.
 --
 -- public.listing_photos (db/028-listing-details-photos.sql). RLS on, no policy, nothing granted to
 -- anon or authenticated: service role only (lib/listingPhotos.js).
@@ -442,3 +451,12 @@
 --       coalesce(auth.jwt() -> 'app_metadata' ->> 'account_kind', '') <> 'tenant'
 --     in USING and in WITH CHECK. Every earlier policy is as it was. tenant_profiles keeps row
 --     level security on with no policy: service role only.
+--
+-- ── listing location (db/032-listing-location.sql) ────────────────────────────────────────────
+--   listings: city, province, postal_code, latitude, longitude and place_id, every one nullable with
+--     no default, with the two range checks listed under public.listings above. Written together
+--     from the place a realtor picks in the listing form's address search, and cleared together
+--     when the address is typed over (lib/realtorWrites.js locationWrite, lib/places.js). Read by
+--     lib/inviteResolve.js for the apply page's map and by the realtor's listing page; province is
+--     the one a listing's report dates read in, before the realtor's (lib/dates.js). None is read by
+--     Fit. No existing row is changed, and no other table, policy, index or grant.

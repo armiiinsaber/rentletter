@@ -11,15 +11,15 @@
 //      in memory store);
 //   3. no .env file can be read: .env, .env.local and every .env.* read as absent to this process,
 //      so Next's env loader, any copy of it and any other library find none;
-//   4. a request to a Supabase, Upstash, Resend or Anthropic address fails at once in this process
-//      and never leaves the machine, so even a test server running the real client libraries (the
+//   4. a request to a Supabase, Upstash, Resend or Anthropic address, or to one of Google's map and
+//      places hosts, fails at once in this process and never leaves the machine, so even a test server running the real client libraries (the
 //      admin dev server) sends nothing to them.
 // tests/testEnv.test.mjs holds each of these.
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readTestEnv, refuseRealServices } from './realServices.mjs';
+import { readTestEnv, refuseRealServices, isGoogleMapHost, GOOGLE_SETTINGS } from './realServices.mjs';
 
 const SELF = import.meta.url;
 const HARNESS_KEYS = new Set(['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'KV_REST_API_READ_ONLY_TOKEN']);
@@ -32,6 +32,10 @@ for (const [k, v] of Object.entries(readTestEnv())) {
   if (HARNESS_KEYS.has(k) && process.env[k]) continue;
   process.env[k] = v;
 }
+// The two public Google settings are not in tests/test.env: a test server runs without them (the
+// plain address field, no map) unless a walk hands it plainly fake ones. A value that is not
+// plainly fake never stays, whatever the shell held; it is dropped, never printed.
+for (const k of GOOGLE_SETTINGS) if (process.env[k] && !/fake/i.test(process.env[k])) delete process.env[k];
 refuseRealServices(process.env, 'the environment of a test server, with tests/test.env applied');
 
 // 3. No .env file, anywhere: each reads as absent.
@@ -63,7 +67,7 @@ const REFUSED = /(^|\.)(supabase\.co|supabase\.in|upstash\.io|resend\.com|anthro
 const hostOf = (input) => { try { return new URL(typeof input === 'string' || input instanceof URL ? String(input) : input.url).hostname; } catch (e) { return ''; } };
 if (typeof globalThis.fetch === 'function' && !globalThis.fetch.__rlRefusesServices) {
   const real = globalThis.fetch;
-  const guarded = (input, init) => { const host = hostOf(input); return REFUSED.test(host) ? Promise.reject(new TypeError(`fetch failed: a test server never reaches ${host}`)) : real(input, init); };
+  const guarded = (input, init) => { const host = hostOf(input); return REFUSED.test(host) || isGoogleMapHost(host) ? Promise.reject(new TypeError(`fetch failed: a test server never reaches ${host}`)) : real(input, init); };
   Object.defineProperty(guarded, '__rlRefusesServices', { value: true });
   globalThis.fetch = guarded;
 }

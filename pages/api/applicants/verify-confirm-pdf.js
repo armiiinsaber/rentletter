@@ -12,7 +12,7 @@ import { loadPairingFonts } from '../../../lib/pdfFonts';
 import { logServerError } from '../../../lib/serverLog';
 import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { realtorUser } from '../../../lib/realtorSession';
-import { formatListingDate, ISO_DAY } from '../../../lib/dates';
+import { formatListingDate, listingProvince, ISO_DAY } from '../../../lib/dates';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -37,10 +37,14 @@ export default async function handler(req, res) {
 
     fontPairingForLog = loaded.profile?.brand_fonts?.id || null;
     const fonts = loadPairingFonts(loaded.profile?.brand_fonts);
-    // One moment for the Prepared line and the file's name, both on the listing's clock (lib/dates.js).
+    // One moment for the Prepared line and the file's name, both on the listing's clock (lib/dates.js):
+    // the listing's own province where its address was picked, the realtor's otherwise. The summary
+    // reads the province from the profile it is handed, so the human rights code its footer names is
+    // that province's too, the one the unit is in.
     const now = new Date();
+    const province = listingProvince(loaded.listing, loaded.profile);
     const bytes = await buildVerificationPdf({
-      profile: loaded.profile,
+      profile: { ...(loaded.profile || {}), province },
       listing: loaded.listing,
       applicantName: loaded.applicantName,
       verification: loaded.verification,
@@ -50,7 +54,7 @@ export default async function handler(req, res) {
 
     const slug = String(loaded.applicantName || 'applicant').replace(/[^a-z0-9]+/gi, '-').toLowerCase().slice(0, 40);
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="documents-${slug}-${formatListingDate(now, loaded.profile?.province, ISO_DAY)}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="documents-${slug}-${formatListingDate(now, province, ISO_DAY)}.pdf"`);
     res.setHeader('Content-Length', bytes.length);
     return res.status(200).send(Buffer.from(bytes));
   } catch (e) {

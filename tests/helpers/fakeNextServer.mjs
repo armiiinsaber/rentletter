@@ -125,8 +125,13 @@ globalThis.__rlFakeFeedback = false;
 // accounts and tenants keep the emailed link.
 const ACCOUNT_COLUMNS = { tenant_profiles: ['auth_user_id', 'draft', 'sessions_valid_after'] };
 globalThis.__rlFakeAccounts = false;
+// TEST ONLY. db/032-listing-location.sql, the same way: until a walk says it has run (GET
+// /__fake/state?location=1) listings has no city, province, postal code, point or place id, so a
+// picked address stores its street line alone and no map is drawn.
+const LOCATION_COLUMNS = { listings: ['city', 'province', 'postal_code', 'latitude', 'longitude', 'place_id'] };
+globalThis.__rlFakeLocation = false;
 stack.db.failWhen = (q) => {
-  const cols = [...(globalThis.__rlFakeFeedback ? [] : FEEDBACK_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAccounts ? [] : ACCOUNT_COLUMNS[q.table] || [])];
+  const cols = [...(globalThis.__rlFakeFeedback ? [] : FEEDBACK_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAccounts ? [] : ACCOUNT_COLUMNS[q.table] || []), ...(globalThis.__rlFakeLocation ? [] : LOCATION_COLUMNS[q.table] || [])];
   if (!cols.length) return null;
   if (q.op === 'select') {
     const named = String(q.select).replace(/\w+:\w+\([^)]*\)/g, '').split(',').map((c) => c.trim()).find((c) => cols.includes(c));
@@ -612,6 +617,10 @@ http.createServer(async (req, res) => {
       for (const l of t.listings) for (const c of FEEDBACK_COLUMNS.listings) delete l[c];
       for (const a of t.applications) delete a.prepay_months;
     }
+    // location=1: db/032-listing-location.sql has run: every listing row carries the six location
+    // columns (null) and the database takes them. location=0 takes them away again.
+    if (q.get('location') === '1') { globalThis.__rlFakeLocation = true; for (const l of t.listings) for (const c of LOCATION_COLUMNS.listings) if (!(c in l)) l[c] = null; }
+    if (q.get('location') === '0') { globalThis.__rlFakeLocation = false; for (const l of t.listings) for (const c of LOCATION_COLUMNS.listings) delete l[c]; }
     if (q.get('set') && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) Object.assign(l, JSON.parse(q.get('set'))); }
     // unit=reset: the listing as the fixture made it (no type, 2 bedrooms, no bathrooms or note, a cap of 40).
     if (q.get('unit') === 'reset' && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) Object.assign(l, { bedrooms: '2', pref_rent_to_income_max_pct: 40 }, 'property_type' in l ? { property_type: null, bathrooms: null, pets_note: null } : {}); }

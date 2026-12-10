@@ -10,6 +10,7 @@ import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { signingName } from '../../../lib/reportSignature';
 import { displayLabel } from '../../../lib/listingAddress';
 import { realtorUser } from '../../../lib/realtorSession';
+import { listingProvince } from '../../../lib/dates';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -38,7 +39,7 @@ export default async function handler(req, res) {
       unitName: displayLabel(loaded.listing),
       applicantName: loaded.applicantName,
       verification: loaded.verification,
-      province: loaded.profile?.province || null, // the listing's province, its realtor's: the day prepared on its clock
+      province: listingProvince(loaded.listing, loaded.profile), // the listing's own province, or its realtor's: the day prepared on its clock
     });
     return res.status(200).json({ text });
   } catch (e) {

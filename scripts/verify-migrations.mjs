@@ -12,7 +12,7 @@
 //
 //   Path A  fresh setup   baseline, 001, 002, 003, 004, 004 again, 001 again, then every combination
 //                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
-//                         and on to 027 (before and after db/crm.sql), 028, 029, 030 and 031
+//                         and on to 027 (before and after db/crm.sql), 028, 029, 030, 031 and 032
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
@@ -68,6 +68,7 @@ const FILES = {
   m029: 'db/029-rent-to-income-default.sql',
   m030: 'db/030-listing-feedback.sql',
   m031: 'db/031-tenant-accounts.sql',
+  m032: 'db/032-listing-location.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
 };
@@ -1858,7 +1859,88 @@ async function pathA() {
   await run029(db, 'A25');
   await run030(db, 'A26');
   await run031(db, 'A27');
+  await run032(db, 'A28');
   await db.close();
+}
+
+// ── db/032-listing-location.sql ──────────────────────────────────────────────────────────────
+// Six nullable columns on listings (the city, the province, the postal code, the point on the map
+// and the Google place id), each added only if missing, and two range checks on the point, each
+// added by name only when absent. No listing is changed and nothing is filled in. Every constraint
+// the table held before the file is still there, word for word, and so are its policies, indexes
+// and triggers; no other table changes. A column or a check that is already there (a run cut
+// short, or one added by hand) is left as it is and the rest is added. Then the file again: no
+// row, column, constraint, index, policy or grant is different.
+const NEW_032_COLUMNS = [['city', 'text'], ['province', 'text'], ['postal_code', 'text'], ['latitude', 'double precision'], ['longitude', 'double precision'], ['place_id', 'text']];
+const NEW_032_CHECKS = ['listings_latitude_check', 'listings_longitude_check'];
+const state032 = async (db) => ({
+  listings: await rows(db, 'SELECT * FROM public.listings ORDER BY id'),
+  columns: await publicColumns(db),
+  constraints: await publicConstraints(db),
+  guard: await listingsGuard(db),
+  grants: await rows(db, "SELECT grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'listings' ORDER BY 1, 2"),
+  comments: await rows(db, "SELECT a.attname, col_description(a.attrelid, a.attnum) AS comment FROM pg_attribute a WHERE a.attrelid = 'public.listings'::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum"),
+});
+async function run032(db, tag) {
+  const names = NEW_032_COLUMNS.map((c) => c[0]);
+  const before = await state032(db);
+  check(before.listings.length > 0, `${tag}0: listings holds rows before the file`);
+  for (const c of names) check(!(await hasColumn(db, 'listings', c)), `${tag}0: listings.${c} is not there before the file`);
+  for (const n of NEW_032_CHECKS) check((await constraintCount(db, n)) === 0, `${tag}0: no constraint is named ${n} before the file`);
+  // Every constraint db/schema-reference.sql lists on listings is on the table the file meets.
+  const LISTED = ['listings_pkey', 'listings_profile_id_fkey', 'listings_rented_link_id_fkey', 'listings_status_check', 'listings_allows_smoking_check', 'listings_parking_included_check', 'listings_allows_pets_check', 'listings_property_type_check', 'listings_pets_note_check', 'listings_rent_share_cap_check', 'listings_dens_check', 'listings_description_check', 'listings_parking_details_check', 'listings_square_feet_check'];
+  for (const n of LISTED) check(before.guard.constraints.some((c) => c.conname === n), `${tag}0: ${n} is on listings before the file, as the reference lists it`);
+  for (const n of LISTED) check(new RegExp(`\\b${n}\\b`).test(read(FILES.m032)), `${tag}0: the file names ${n} among the constraints it leaves alone`);
+
+  // A run cut short, or a column and a check made by hand: one column and one check are already
+  // there. The file adds only what is missing and leaves what it finds exactly as it is.
+  await db.query('ALTER TABLE public.listings ADD COLUMN latitude double precision');
+  await db.query('ALTER TABLE public.listings ADD CONSTRAINT listings_latitude_check CHECK (latitude IS NULL OR (latitude >= -90 AND latitude <= 90))');
+  const heldCheck = (await listingsGuard(db)).constraints.find((c) => c.conname === 'listings_latitude_check').def;
+  await step(db, `${tag}0 (a column and a check already there)`, FILES.m032);
+  for (const c of names) check(await hasColumn(db, 'listings', c), `${tag}0: listings.${c} is there after it`);
+  check((await listingsGuard(db)).constraints.find((c) => c.conname === 'listings_latitude_check').def === heldCheck && (await constraintCount(db, 'listings_latitude_check')) === 1, `${tag}0: the latitude check that was there is the one still there, once`);
+  check((await constraintCount(db, 'listings_longitude_check')) === 1, `${tag}0: the missing longitude check was added`);
+  // Undone, so the full run below starts where production will.
+  await db.query(`ALTER TABLE public.listings DROP CONSTRAINT listings_latitude_check, DROP CONSTRAINT listings_longitude_check, ${names.map((c) => `DROP COLUMN ${c}`).join(', ')}`);
+  check(same(await state032(db), before), `${tag}0: and everything is as it was`);
+
+  await step(db, `${tag}1`, FILES.m032);
+  const s1 = await state032(db);
+  // The columns: these six on listings, nullable with no default, and no other column of any table.
+  for (const [c, type] of NEW_032_COLUMNS) {
+    const col = s1.columns.find((x) => x.table_name === 'listings' && x.column_name === c);
+    check(col && col.data_type === type && col.is_nullable === 'YES' && col.column_default === null, `${tag}1: listings.${c} is nullable ${type} with no default`, JSON.stringify(col));
+  }
+  check(same(s1.columns.filter((c) => !(c.table_name === 'listings' && names.includes(c.column_name))), before.columns), `${tag}1: they are the only columns added, and no other column of any table changed`);
+  // The constraints: two added by name, every earlier one word for word.
+  check(same(s1.guard.constraints.map((c) => c.conname).filter((n) => !before.guard.constraints.some((c) => c.conname === n)), NEW_032_CHECKS), `${tag}1: two checks are added to listings by name`);
+  check(same(s1.guard.constraints.filter((c) => !NEW_032_CHECKS.includes(c.conname)), before.guard.constraints), `${tag}1: every earlier constraint of listings is as it was, word for word`);
+  check(same(s1.constraints.filter((c) => !NEW_032_CHECKS.includes(c.conname)), before.constraints), `${tag}1: no constraint of any other table changed`);
+  check(same({ ...s1.guard, constraints: null }, { ...before.guard, constraints: null }) && same(s1.grants, before.grants), `${tag}1: the policies, row level security, indexes, triggers and grants of listings are as they were`);
+  // The listings: every one keeps every value, and none was given a place.
+  const strip = (list) => list.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !names.includes(k))));
+  check(same(strip(s1.listings), before.listings), `${tag}1: every listing keeps every value it had`);
+  check((await one(db, `SELECT count(*)::int FROM public.listings WHERE ${names.map((c) => `${c} IS NOT NULL`).join(' OR ')}`)) === 0, `${tag}1: no listing has a place it was not given`);
+
+  // The rules refuse a point that is not on the map, and keep one that is.
+  const id = s1.listings[0].id;
+  const set = (sql, params) => refused(db, `UPDATE public.listings SET ${sql} WHERE id = $1`, [id, ...(params || [])]);
+  for (const bad of [-90.0001, 90.0001, 200]) check(/listings_latitude_check/.test(await set('latitude = $2', [bad]) || ''), `${tag}1: a latitude of ${bad} is refused`);
+  for (const bad of [-180.0001, 180.0001, 400]) check(/listings_longitude_check/.test(await set('longitude = $2', [bad]) || ''), `${tag}1: a longitude of ${bad} is refused`);
+  for (const [lat, lng] of [[43.6426, -79.3871], [49.2827, -123.1207], [-90, -180], [90, 180], [0, 0], [null, null]]) {
+    check((await set('latitude = $2, longitude = $3', [lat, lng])) == null && same((await rows(db, 'SELECT latitude, longitude FROM public.listings WHERE id = $1', [id]))[0], { latitude: lat, longitude: lng }), `${tag}1: ${lat === null ? 'no point' : `${lat}, ${lng}`} is kept as written`);
+  }
+  check((await set("city = 'Toronto', province = 'ON', postal_code = 'M5J 0B5', latitude = 43.6426, longitude = -79.3871, place_id = 'ChIJpTvG15DL1IkRd8S0KlBVNTI'")) == null, `${tag}1: a whole place is kept`);
+  check(same((await rows(db, 'SELECT city, province, postal_code, latitude, longitude, place_id FROM public.listings WHERE id = $1', [id]))[0], { city: 'Toronto', province: 'ON', postal_code: 'M5J 0B5', latitude: 43.6426, longitude: -79.3871, place_id: 'ChIJpTvG15DL1IkRd8S0KlBVNTI' }), `${tag}1: and reads back as written`);
+
+  // ── A second run changes nothing: the listing with its place included ──
+  const held = await state032(db);
+  await step(db, `${tag}2 (032 again)`, FILES.m032);
+  const again = await state032(db);
+  for (const k of Object.keys(held)) check(same(again[k], held[k]), `${tag}2: a second run leaves the ${k} exactly as they were`);
+  for (const n of NEW_032_CHECKS) check((await constraintCount(db, n)) === 1, `${tag}2: ${n} exists once`);
+  await db.query(`UPDATE public.listings SET ${names.map((c) => `${c} = NULL`).join(', ')} WHERE id = $1`, [id]);
 }
 
 // ── db/031-tenant-accounts.sql ─────────────────────────────────────────────────────────────

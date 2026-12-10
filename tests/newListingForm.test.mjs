@@ -81,6 +81,15 @@ test('the draft: this browser only, cleared on save, and a storage that throws b
   assert.match(readFileSync(new URL('../components/listings/NewListingPanel.js', import.meta.url), 'utf8'), /clearListingDraft\(draftKey\);/, 'cleared on save');
 });
 
-test('no address service: no vendor, no key, no network call', () => {
-  assert.doesNotMatch(src, /maps\.googleapis|places|mapbox|addresscomplete|canadapost|loqate|api_key|apiKey/i);
+// Since the address search (components/maps/AddressField.js): the form itself still names no vendor
+// and no key and makes no network call. The one address service is behind the field's own component,
+// which the form mounts, and what it knows of a place comes through lib/places.js; tests/places.test.mjs
+// holds that the vendor is named in components/maps alone and that without the public key the field
+// is the plain one.
+test('the form names no address vendor, no key and makes no network call: the search is the field\'s own component', () => {
+  const own = src.replace(/lib\/places(\.js)?/g, '');
+  assert.doesNotMatch(own, /maps\.googleapis|places|mapbox|addresscomplete|canadapost|loqate|api_key|apiKey/i);
+  assert.match(src, /import AddressField from '\.\.\/maps\/AddressField';/);
+  assert.match(src, /<AddressField id="lf-address" value=\{form\.address\}/, 'the Address field is that component');
+  assert.equal(process.env.NEXT_PUBLIC_GOOGLE_MAPS_KEY || '', '', 'no key in a unit test: the markup above is the plain field');
 });

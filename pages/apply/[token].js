@@ -23,6 +23,7 @@ import { petsLabel, parkingLabel, availabilityLabel } from '../../lib/unitRules'
 import { prepayLine, PREPAY_NOTE } from '../../lib/profilePersonal';
 import { formatNumber } from '../../lib/numberFormat';
 import ListingGallery from '../../components/apply/ListingGallery';
+import ListingMap from '../../components/maps/ListingMap';
 import { EMPTY_FORM, serializePets, ageFromDob, PREPAY_QUESTION, PREPAY_CHOICES } from '../../lib/tenantProfile';
 import { estimateNetIncome, TAX_YEAR } from '../../lib/taxEstimate';
 import { Field, SelectField, ToggleField } from '../../components/apply/fields';
@@ -969,6 +970,11 @@ export default function ApplyPage({ invited = null, archived = false }) {
                   )}
                 </div>
               )}
+
+              {/* Where the listing is, under its details and above the application: the dark map of the
+                  building (components/maps/ListingMap.js), only for a listing whose address the realtor
+                  picked. Without a point nothing is drawn and no gap is left. */}
+              {invite?.unit?.location ? <ListingMap address={invite.unit.address || invite.listingName || ''} location={invite.unit.location} label={invite.listingName || invite.unit.address || 'the listing'} /> : null}
 
               <div className="mp-stack">
                 {/* Saved profile offer: the apply in seconds entry point, when this device or session holds

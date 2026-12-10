@@ -9,6 +9,7 @@ import { getSupabaseAdminClient } from '../../../lib/supabase/admin';
 import { loadReportContext } from '../../../lib/listingReportData';
 import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { buildSnapshot } from '../../../lib/reportSnapshot';
+import { listingProvince } from '../../../lib/dates';
 import { reportText } from '../../../lib/reportText';
 import { latestSnapshots } from '../../../lib/reportSnapshotStore';
 import { logServerError } from '../../../lib/serverLog';
@@ -30,7 +31,9 @@ export default async function handler(req, res) {
     const ctx = await loadReportContext(supabase, admin, listingId, user.id);
     if (!ctx) return res.status(404).json({ error: 'Listing not found.' });
     if (ctx.active.length === 0) return res.status(400).json({ error: 'No applicants to present yet.' });
-    const payload = buildSnapshot({ listing: ctx.listing, applicants: ctx.active, profile: { ...ctx.profile, email: ctx.profile?.email || user.email } });
+    // The province the report freezes, and so the clock every date on it reads in, is the listing's
+    // own where its address was picked, and the realtor's otherwise (lib/dates.js listingProvince).
+    const payload = buildSnapshot({ listing: ctx.listing, applicants: ctx.active, profile: { ...ctx.profile, email: ctx.profile?.email || user.email, province: listingProvince(ctx.listing, ctx.profile) } });
     const latest = (await latestSnapshots(admin, [ctx.listing.id])).get(String(ctx.listing.id));
     const pageUrl = latest ? `https://rentletter.ca/r/${latest.meta.token}` : null;
     const text = reportText(latest && latest.payload ? latest.payload : payload, { pageUrl });

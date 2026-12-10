@@ -16,7 +16,7 @@ import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { buildSnapshot } from '../../../lib/reportSnapshot';
 import { insertSnapshot, snapshotMeta } from '../../../lib/reportSnapshotStore';
 import { realtorUser } from '../../../lib/realtorSession';
-import { formatListingDate, ISO_DAY } from '../../../lib/dates';
+import { formatListingDate, listingProvince, ISO_DAY } from '../../../lib/dates';
 
 let lastSentWarned = false;
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -75,7 +75,9 @@ export default async function handler(req, res) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(landlordEmail)) return res.status(400).json({ error: "Add the landlord's email to this listing first (Edit listing)." });
 
     // FREEZE: the payload every surface reads from now on.
-    const payload = buildSnapshot({ listing: ctx.listing, applicants: ctx.active, profile: { ...ctx.profile, email: ctx.profile?.email || user.email } });
+    // The province the report freezes, and so the clock every date on it reads in, is the listing's
+    // own where its address was picked, and the realtor's otherwise (lib/dates.js listingProvince).
+    const payload = buildSnapshot({ listing: ctx.listing, applicants: ctx.active, profile: { ...ctx.profile, email: ctx.profile?.email || user.email, province: listingProvince(ctx.listing, ctx.profile) } });
     const landlordName = ctx.listing.landlord_name || null;
     const snap = await insertSnapshot(admin, { listingId: ctx.listing.id, profileId: user.id, payload, sentToName: landlordName, sentToEmail: landlordEmail });
     const pageUrl = snap.absent ? null : reportPageUrl(snap.token);

@@ -3,7 +3,9 @@
 // exactly what it always saved (buildPayload below is unchanged); only how each answer is asked
 // changed. What it collects:
 //   the photos   up to 15 (PhotoGrid.js), the first thing on the form, on a new listing and an edit;
-//   the unit     address, unit or suite, monthly rent, when it is available (now, or from a date:
+//   the unit     address (an address search where the public Google settings are set: a pick also keeps
+//                where the listing is, as one `location`, lib/places.js; typed by hand it saves as
+//                typed and the listing has no map), unit or suite, monthly rent, when it is available (now, or from a date:
 //                available_now and possession_date), the property type with the bedrooms, dens and
 //                bathrooms that follow it (lib/unitType.js), parking with a short line of details,
 //                the square footage, a short description, pets (allowed, or allowed with
@@ -59,12 +61,17 @@ import { BOARD_FIELDS, normalizeBoardDetails } from '../../lib/boardDetails';
 import { Icon, NumberInput } from '../ui';
 import { formatNumber } from '../../lib/numberFormat';
 import { Pending } from '../brand/Loader';
+import AddressField from '../maps/AddressField';
+import { MAPS_ON, locationOf } from '../../lib/places';
 
 // The form: six unit facts, the five criteria Fit reads, notes, the landlord client. The
 // employment type, move in window, lease term, occupants, guarantor, parking spots, pets policy,
 // smoking allowed and EV parking columns are no longer written or read; they stay in the table.
 const EMPTY = {
   address: '', unit: '', monthly_rent: '', bedrooms: '',
+  // Where the listing is (db/032, lib/places.js): the place the realtor picked for the address, or
+  // null for one typed by hand. Typing in the Address field clears it; it is saved whole or not at all.
+  location: null,
   // The property type, its bathrooms and the pets note (db/028). Empty where the listing has none.
   property_type: '', bathrooms: '', pets_note: '',
   // From realtor feedback (db/030): the dens, 0 on a new listing; when it is available ('' not said,
@@ -115,6 +122,8 @@ export function listingPayload(form, { askProvince = false, province = '', depos
     ...(askProvince && province ? { province } : {}),
     name,
     address: String(form.address).trim(),
+    // Where it is goes only with a picked address: a listing typed by hand saves as it always did.
+    ...(form.location ? { location: form.location } : {}),
     unit: String(form.unit).trim() || null,
     monthly_rent: intOrNull(form.monthly_rent),
     // The type and its bathrooms go only once a type is chosen: a listing without one saves as before.
@@ -161,6 +170,8 @@ export function listingFormSeed(initial, prefill = null) {
     // Existing listings keep whatever they stored; a null cap shows the 40 it reads as, and one
     // outside 25 to 50 the nearest allowed value (lib/listingForm.js clampCap).
     seed.pref_rent_to_income_max_pct = clampCap(initial.pref_rent_to_income_max_pct);
+    // Where it is, from the listing's own columns; a Duplicate carries it with the address.
+    seed.location = locationOf(initial);
     // Pets as the two choices: 'any' reads as allowed, 'no' as restricted, nothing as not chosen.
     seed.allows_pets = petsChoice(initial.allows_pets);
     // Availability as the one choice the form holds; the dens as a count. A bedroom value that still
@@ -213,6 +224,8 @@ export function listingEditPayload(form, stored, opts = {}) {
     if (k === 'province' || JSON.stringify(v) !== JSON.stringify(before[k])) out[k] = v;
   }
   if ('address' in out && nameIsAddress(stored)) out.name = after.name;
+  // An address typed over a picked one has no location any more: that is said, so the point goes.
+  if (!('location' in after) && before.location) out.location = null;
   return out;
 }
 
@@ -239,6 +252,8 @@ export const STEPS = [
   { key: 'basics', title: 'Rent and basics' },
   { key: 'landlord', title: 'Your landlord client' },
 ];
+// Under an address that was typed, not picked. One quiet line; the listing saves all the same.
+export const NO_MAP_LINE = 'No map for this address. Pick a suggestion to add one.';
 // The words beside a field the realtor left, empty or wrong.
 export const FIELD_ERRORS = {
   province: 'Choose the province.',
@@ -378,6 +393,8 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   // The new listing is saved and its photos are uploading: the form shows only them, each with its
   // progress, until the apply link (or, where one failed, Retry and Continue).
   const [sending, setSending] = useState(false);
+  // A suggestion was picked and where it is has not come back yet: the no map line waits for it.
+  const [locating, setLocating] = useState(false);
   // The move in chips are dated from the client's clock, after mount.
   const [choices, setChoices] = useState([]);
   useEffect(() => { setChoices(moveInChoices(new Date())); }, []);
@@ -407,7 +424,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
     } else {
       setForm(seed); setProvince(''); setStep(0); setDetailsOpen(mode !== 'create'); setRestored(false);
     }
-    setConfirming(false); setTouched({}); setBoardOpen(false); setAdvancedOpen(false); setSending(false);
+    setConfirming(false); setTouched({}); setBoardOpen(false); setAdvancedOpen(false); setSending(false); setLocating(false);
     if (initial && mode !== 'create') { setExtras(Object.prototype.hasOwnProperty.call(initial, 'property_type')); setFeedback(Object.prototype.hasOwnProperty.call(initial, 'dens')); }
     const bed = draft ? draft.form.bedrooms : seed.bedrooms;
     setMoreBeds(BEDS_MORE.some(([v]) => v === bed));
@@ -552,6 +569,10 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   const err = (key, id) => { const m = errorOf(key); return m ? <span className="lf-err" id={`${id}-err`} role="alert">{m}</span> : null; };
   const desc = (key, id) => (errorOf(key) ? `${id}-err` : undefined);
 
+  // One quiet line under an address that has no place behind it, only where the search is on: the
+  // realtor left the field (or is editing a stored listing) and the listing will save without a map.
+  const noMap = MAPS_ON && req.address && !form.location && !locating && !errorOf('address') && (!!touched.address || !creating);
+
   // ── The three groups of fields ──
   const stepWhere = (
     <div className="lf-step" data-step-body="1">
@@ -564,10 +585,16 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
       )}
       <label className="lf-field" htmlFor="lf-address">
         {label('lf-address', 'Address')}
-        {/* Typed here; an address service can sit behind this one field later, and the province
-            above stays the one that decides the deposits. */}
-        <input id="lf-address" data-address-field="" type="text" inputMode="text" autoComplete="street-address" enterKeyHint="next" autoCapitalize="words" value={form.address} onChange={(e) => set({ address: e.target.value })} onBlur={() => leave('address')} placeholder="88 Bay Street" className="lf-input" aria-invalid={errorOf('address') ? 'true' : undefined} aria-describedby={desc('address', 'lf-address')} />
+        {/* An address search where the public key is set, the plain field otherwise
+            (components/maps/AddressField.js). Typing clears where the listing was; a pick fills the
+            street line at once and where it is when it comes back, unless the realtor typed again
+            meanwhile. The province above stays the one that decides the deposits. */}
+        <AddressField id="lf-address" value={form.address} placeholder="88 Bay Street" className="lf-input"
+          onChange={(text) => { setLocating(false); set({ address: text, location: null }); }}
+          onPick={(p) => { setLocating(!!p.pending); if (p.pending) set({ address: p.address, location: null }); else setForm((f) => (f.address === p.from ? { ...f, address: p.address, location: p.location } : f)); }}
+          onBlur={() => leave('address')} invalid={!!errorOf('address')} describedBy={desc('address', 'lf-address') || (noMap ? 'lf-address-nomap' : undefined)} />
         {err('address', 'lf-address')}
+        {noMap ? <span className="lf-hint" id="lf-address-nomap" data-no-map="">{NO_MAP_LINE}</span> : null}
       </label>
       <label className="lf-field" htmlFor="lf-unit">
         {label('lf-unit', 'Unit or suite', true)}

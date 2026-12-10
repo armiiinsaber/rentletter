@@ -7,6 +7,15 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+// Google's map and places hosts (the Maps JavaScript API and its tiles, Places, the static map
+// resources). No test server sends to one (tests/helpers/testEnv.mjs) and no walk's browser lets a
+// request for one out (tests/helpers/noSupabase.mjs): a walk that needs Google answers it itself.
+export const GOOGLE_MAP_HOSTS = /(^|\.)((maps|places|tile|mapsresources-pa|khms\d*|kh|mts?\d*)\.googleapis\.com|maps\.gstatic\.com|maps\.google\.com|(khms?\d*|mts?\d*)\.google\.com)$/i;
+export const isGoogleMapHost = (host) => GOOGLE_MAP_HOSTS.test(String(host || ''));
+// The two public Google settings the app reads. A test never runs with a real one: a value that is
+// not plainly fake is taken out of a test server's environment (tests/helpers/testEnv.mjs).
+export const GOOGLE_SETTINGS = Object.freeze(['NEXT_PUBLIC_GOOGLE_MAPS_KEY', 'NEXT_PUBLIC_GOOGLE_MAP_ID']);
+
 export const TEST_ENV_FILE = fileURLToPath(new URL('../test.env', import.meta.url));
 export const FAKE_SUPABASE_HOSTS = Object.freeze(['fake.supabase.co']);
 const SUPABASE_HOST = /\b(?:[a-z0-9-]+\.)+supabase\.(?:co|in)\b/gi;

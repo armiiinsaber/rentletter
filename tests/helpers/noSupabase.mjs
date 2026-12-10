@@ -10,19 +10,28 @@
 //                             that fulfills it) counts as kept in, not as left
 //   noSupabaseLeft(ctx, tag)  asserts the context was guarded and that no request for a supabase.co
 //                             host was let through; call it at the end of the walk, before the close
+// The same guard stops Google's map and places hosts (tests/helpers/realServices.mjs
+// GOOGLE_MAP_HOSTS): the Maps script, its tiles and Places. A walk that needs Google answers it in
+// the browser with a route of its own, added after this one, and tells the guard
+// (guard.answered); noSupabaseLeft then also asserts that no request for a Google map host left.
 import assert from 'node:assert/strict';
+import { isGoogleMapHost } from './realServices.mjs';
 
 const HOST = /(^|\.)supabase\.co$/i;
 const hostOf = (url) => { try { return new URL(url).hostname; } catch (e) { return ''; } };
 
 export async function blockSupabase(ctx) {
   const seen = []; const kept = new Set();
-  ctx.on('request', (r) => { if (HOST.test(hostOf(r.url()))) seen.push(r); });
+  const google = [];
+  ctx.on('request', (r) => { const h = hostOf(r.url()); if (HOST.test(h)) seen.push(r); else if (isGoogleMapHost(h)) google.push(r); });
   await ctx.route(/supabase\.co\//, (route) => { kept.add(route.request()); return route.abort(); });
+  await ctx.route((url) => isGoogleMapHost(url.hostname), (route) => { kept.add(route.request()); return route.abort(); });
   const guard = {
     answered: (request) => { kept.add(request); },
     left: () => seen.filter((r) => !kept.has(r)).map((r) => `${r.method()} ${hostOf(r.url())}${new URL(r.url()).pathname}`),
     stopped: () => seen.filter((r) => kept.has(r)).length,
+    googleLeft: () => google.filter((r) => !kept.has(r)).map((r) => `${r.method()} ${hostOf(r.url())}${new URL(r.url()).pathname}`),
+    googleKept: () => google.filter((r) => kept.has(r)).length,
   };
   ctx.__noSupabase = guard;
   return guard;
@@ -32,4 +41,5 @@ export function noSupabaseLeft(ctx, tag = '') {
   const guard = ctx && ctx.__noSupabase;
   assert.ok(guard, `${tag}: the context stops supabase.co requests (blockSupabase)`);
   assert.deepEqual(guard.left(), [], `${tag}: no request left the browser for a supabase.co host`);
+  assert.deepEqual(guard.googleLeft(), [], `${tag}: no request left the browser for a Google map or places host`);
 }

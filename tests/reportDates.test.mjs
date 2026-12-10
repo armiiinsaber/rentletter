@@ -99,7 +99,8 @@ test('the six places format through lib/dates.js and never call the formatter wi
 
 test('the realtor\'s Sent pill reads the listing\'s province: Vancouver\'s evening is not Toronto\'s next day', () => {
   const view = src('components/dashboard/ListingView.js');
-  assert.equal((view.match(/sentPills\(l\.snapshot, profile\?\.province\)/g) || []).length, 2, 'both calls pass the realtor\'s province');
+  assert.equal((view.match(/sentPills\(l\.snapshot, listingProvince\(l, profile\)\)/g) || []).length, 2, 'both calls pass the listing\'s own province, or its realtor\'s (lib/dates.js listingProvince)');
+  assert.doesNotMatch(view, /sentPills\(l\.snapshot, profile\?\.province\)/, 'and none passes the realtor\'s alone');
   assert.doesNotMatch(view, /sentPills\(l\.snapshot\)/, 'and none reads without it');
   const e = EVENINGS[2];
   assert.equal(sentLine({ sentAt: e.at, openedCount: 0, answers: {} }, 'BC'), `Sent ${e.short} · opened 0 times · 0 want to meet`);

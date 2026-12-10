@@ -84,6 +84,57 @@ for (const e of EVENINGS) {
   });
 }
 
+// Since db/032 a listing whose address was picked carries its own province (lib/dates.js
+// listingProvince): that is the clock its report reads on, before its realtor's. A Vancouver listing
+// of a Toronto realtor, at 9:30 in the evening in Vancouver, which is already the next day in
+// Toronto: every date is Vancouver's. The same realtor's listing with no province of its own, at the
+// same moment, reads Toronto's day, as every listing did before; and so does a listing in Ontario of
+// a realtor in British Columbia.
+const PLACED = [
+  { name: 'a Vancouver listing, its realtor in Ontario', realtor: 'ON', listing: 'BC', frozen: 'BC', iso: '2026-08-31', long: 'August 31, 2026' },
+  { name: 'a listing with no province of its own, its realtor in Ontario', realtor: 'ON', listing: null, frozen: 'ON', iso: '2026-09-01', long: 'September 1, 2026' },
+  { name: 'a Toronto listing, its realtor in British Columbia', realtor: 'BC', listing: 'ON', frozen: 'ON', iso: '2026-09-01', long: 'September 1, 2026' },
+  { name: 'a listing with no province of its own, its realtor in British Columbia', realtor: 'BC', listing: null, frozen: 'BC', iso: '2026-08-31', long: 'August 31, 2026' },
+];
+for (const c of PLACED) {
+  test(`${c.name}: the send, the landlord page, the preview and the documents read the listing's own day in every machine zone`, async (t) => {
+    clockAt(t, '2026-09-01T04:30:00Z');
+    for (const zone of MACHINES) {
+      onMachine(zone);
+      const rows = tables({ profileOver: { province: c.realtor } });
+      const l1 = rows.listings.find((l) => l.id === 'L1');
+      // db/032 has run: the six columns are on the row, filled only for a picked address.
+      Object.assign(l1, c.listing === 'BC' ? { city: 'Vancouver', province: 'BC', postal_code: 'V6C 3E8', latitude: 49.2849, longitude: -123.1175, place_id: 'ChIJfake885' }
+        : c.listing === 'ON' ? { city: 'Toronto', province: 'ON', postal_code: 'M5J 0B5', latitude: 43.6426, longitude: -79.3776, place_id: 'ChIJfake88' }
+          : { city: null, province: null, postal_code: null, latitude: null, longitude: null, place_id: null });
+      const s = installFakeStack({ tables: rows, user: USER });
+      try {
+        const sent = fakeRes(); await sendReport(fakeReq({ body: { listingId: 'L1' } }), sent);
+        assert.equal(sent.code, 200, `${zone}: ${JSON.stringify(sent.body)}`);
+        const mail = s.resend.sent[0];
+        assert.equal(mail.attachments[0].filename, `applicants-${c.iso}.pdf`, `${zone}: the PDF the landlord gets is named for the listing's day`);
+        assert.ok((await pdfText(mail.attachments[0].content)).includes(`Prepared ${c.long}`), `${zone}: and says it was prepared that day`);
+        const row = s.db.tables.report_snapshots[0];
+        assert.equal(row.payload.realtor.province, c.frozen, `${zone}: the province frozen with the report is the listing's own, or its realtor's`);
+        assert.equal(s.db.tables.profiles.find((p) => p.id === USER.id).province, c.realtor, `${zone}: the realtor's own province is not touched`);
+        const open = await page.getServerSideProps(fakeCtx({ params: { token: row.token } }));
+        assert.equal(open.props && open.props.state, 'ok', `${zone}: the landlord page opens`);
+        assert.ok(pageText(renderToStaticMarkup(React.createElement(page.default, open.props))).includes(`Prepared ${c.long}`), `${zone}: the landlord page says it was prepared that day`);
+        const preview = fakeRes(); await reportPdf(fakeReq({ method: 'GET', query: { listingId: 'L1' } }), preview);
+        assert.equal(preview.code, 200, `${zone}: the preview`);
+        assert.match(named(preview), new RegExp(`^shortlist-[a-z0-9-]+-${c.iso}\\.pdf$`), `${zone}: the preview is named for the listing's day (${named(preview)})`);
+        const docs = fakeRes(); await docsPdf(fakeReq({ body: { listingId: 'L1', linkId: 'J1', applicationId: 'A1' } }), docs);
+        assert.equal(docs.code, 200, `${zone}: the documents summary (${JSON.stringify(docs.body && docs.body.error)})`);
+        assert.match(named(docs), new RegExp(`^documents-[a-z0-9-]+-${c.iso}\\.pdf$`), `${zone}: the documents summary is named for the listing's day (${named(docs)})`);
+        assert.ok((await pdfText(docs.body)).includes(`Prepared ${c.long}`), `${zone}: and says it was prepared that day`);
+        const words = fakeRes(); await docsText(fakeReq({ body: { listingId: 'L1', linkId: 'J1', applicationId: 'A1' } }), words);
+        assert.equal(words.code, 200, `${zone}: the documents text`);
+        assert.ok(words.body.text.includes(`Prepared ${c.long}`), `${zone}: the documents text says it was prepared that day`);
+      } finally { s.restore(); }
+    }
+  });
+}
+
 test('the tenant\'s move in date is the day chosen, on a machine in any zone', async (t) => {
   clockAt(t, NOW + 30 * 60 * 1000);
   const RULE = ageRuleFor('ON', AGE_ROLE.APPLICANT);

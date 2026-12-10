@@ -23,18 +23,26 @@
 // The listing form's photos first walk (photos-first) joined lane b, where a new walk file goes.
 // That left lane b the longer one by about 260s (974s to 711s in WebKit on 2026-12-10), so the
 // landlord page's dates wherever the landlord is (report-dates, a short walk) joined lane a.
+// That gate measured lane a 717s and lane b 972s in WebKit, 714s and 985s in Chrome: lane b about
+// 215s under the 1200s ceiling. Before anything was added (address-map), three short walks moved
+// from lane b to lane a, about 100s in all: the tenant accounts' apply page (about 43s an engine),
+// the listing form's photos first (about 41s) and the profile and Circle layout (about 15s), which
+// leaves the lanes within about 60s of each other. The address search and the map
+// (address-map: tests/routes/addressMapWebkit.test.mjs, with a build of its own for its fake Google
+// settings) then joined lane a, where a new walk file goes.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
     'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'photosWebkit', 'touchWebkit',
     'reconsiderWebkit', 'reportDatesWebkit',
+    'accountsApplyWebkit', 'photosFirstWebkit', 'profileCircleWebkit',
+    'addressMapWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
-    'mlsWebkit', 'docsFirstWebkit', 'brandKitWebkit', 'logoWebkit', 'profileCircleWebkit', 'fitWebkit',
+    'mlsWebkit', 'docsFirstWebkit', 'brandKitWebkit', 'logoWebkit', 'fitWebkit',
     'doorWebkit', 'integrityWebkit', 'billingOffWebkit', 'officeWebkit', 'partiesWebkit', 'creditWebkit', 'dashboardWebkit',
-    'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'accountsWebkit', 'accountsApplyWebkit',
-    'photosFirstWebkit',
+    'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'accountsWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);
