@@ -23,6 +23,13 @@
 // GET /__fake/kpi?partner=1 (after seed=1) names the Lead Realtor Partner and the realtors who
 // signed up from the partner's invite link (db/017-realtor-invites.sql). GET /__fake/kpi?long=1
 // adds three realtors with names at the long end (the office's realtors table, measured).
+// GET /__fake/trent (the Trent walk, tests/routes/trentWebkit.test.mjs): reply=<JSON { text, calls:
+// [{ name, input }] }> scripts what the model answers Trent with from then on (reply=0: nothing
+// scripted, fail=1: the provider fails, forget=1: what was asked so far is forgotten, and the count
+// of turns in the realtor's minute with it); the answer
+// always carries what Trent's route asked the model so far. The walk opens its founder office
+// session through the office's own sign in, with ADMIN_PASSWORD from the environment.
+// GET /__fake/state?assistant=1 says db/033-trent-assistant-name.sql has run (assistant=0: not yet).
 // It builds into, or serves from, .next-fake-<port> (NEXT_DIST_DIR, next.config.js); prod needs
 // `NEXT_DIST_DIR=.next-fake-<port> FAKE_STACK_BUILD=1 next build` first. Prints "ready" when up.
 // First of all: the test environment (tests/test.env, every value fake), no .env file readable, no
@@ -130,8 +137,26 @@ globalThis.__rlFakeAccounts = false;
 // picked address stores its street line alone and no map is drawn.
 const LOCATION_COLUMNS = { listings: ['city', 'province', 'postal_code', 'latitude', 'longitude', 'place_id'] };
 globalThis.__rlFakeLocation = false;
+// TEST ONLY. db/033-trent-assistant-name.sql, the same way: until a walk says it has run (GET
+// /__fake/state?assistant=1) profiles has no assistant_name, so a name typed on the profile page
+// is skipped by the route and the helper's name is Trent.
+const ASSISTANT_COLUMNS = { profiles: ['assistant_name'] };
+globalThis.__rlFakeAssistant = false;
+// TEST ONLY. What the model answers Trent with (GET /__fake/trent, below): a call that carries
+// Trent's tools is answered from the script and never by the document fake; every other call is
+// left to the fake as before. Nothing here exists in the real application.
+const trentAsked = [];
+const trentScript = { reply: null, fail: false };
+stack.anthropic.answer = (body) => {
+  if (!Array.isArray(body.tools) || !body.tools.some((x) => x.name === 'highlight')) return undefined;
+  const last = body.messages[body.messages.length - 1].content[0].text;
+  trentAsked.push({ model: body.model, max_tokens: body.max_tokens, tools: body.tools.map((x) => x.name), system: body.system, turns: body.messages.length - 1, screen: JSON.parse((last.match(/<screen>\n([\s\S]*?)\n<\/screen>/) || [])[1] || 'null'), said: (last.match(/<said>\n([\s\S]*?)\n<\/said>/) || [])[1] || '' });
+  if (trentScript.fail) throw Object.assign(new Error('socket hang up'), { name: 'APIConnectionError' });
+  const r = trentScript.reply || { text: 'Nothing is scripted for this walk.', calls: [] };
+  return { stop_reason: (r.calls || []).length ? 'tool_use' : 'end_turn', content: [...(r.text ? [{ type: 'text', text: r.text }] : []), ...(r.calls || []).map((c, i) => ({ type: 'tool_use', id: `fake-tool-${i}`, name: c.name, input: c.input }))] };
+};
 stack.db.failWhen = (q) => {
-  const cols = [...(globalThis.__rlFakeFeedback ? [] : FEEDBACK_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAccounts ? [] : ACCOUNT_COLUMNS[q.table] || []), ...(globalThis.__rlFakeLocation ? [] : LOCATION_COLUMNS[q.table] || [])];
+  const cols = [...(globalThis.__rlFakeFeedback ? [] : FEEDBACK_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAccounts ? [] : ACCOUNT_COLUMNS[q.table] || []), ...(globalThis.__rlFakeLocation ? [] : LOCATION_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAssistant ? [] : ASSISTANT_COLUMNS[q.table] || [])];
   if (!cols.length) return null;
   if (q.op === 'select') {
     const named = String(q.select).replace(/\w+:\w+\([^)]*\)/g, '').split(',').map((c) => c.trim()).find((c) => cols.includes(c));
@@ -621,6 +646,10 @@ http.createServer(async (req, res) => {
     // columns (null) and the database takes them. location=0 takes them away again.
     if (q.get('location') === '1') { globalThis.__rlFakeLocation = true; for (const l of t.listings) for (const c of LOCATION_COLUMNS.listings) if (!(c in l)) l[c] = null; }
     if (q.get('location') === '0') { globalThis.__rlFakeLocation = false; for (const l of t.listings) for (const c of LOCATION_COLUMNS.listings) delete l[c]; }
+    // assistant=1: db/033-trent-assistant-name.sql has run: every profile carries assistant_name
+    // (Trent, the column's default) and the database takes a name. assistant=0 takes it away again.
+    if (q.get('assistant') === '1') { globalThis.__rlFakeAssistant = true; for (const x of t.profiles) if (!('assistant_name' in x)) x.assistant_name = 'Trent'; }
+    if (q.get('assistant') === '0') { globalThis.__rlFakeAssistant = false; for (const x of t.profiles) delete x.assistant_name; }
     if (q.get('set') && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) Object.assign(l, JSON.parse(q.get('set'))); }
     // unit=reset: the listing as the fixture made it (no type, 2 bedrooms, no bathrooms or note, a cap of 40).
     if (q.get('unit') === 'reset' && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) Object.assign(l, { bedrooms: '2', pref_rent_to_income_max_pct: 40 }, 'property_type' in l ? { property_type: null, bathrooms: null, pets_note: null } : {}); }
@@ -765,6 +794,16 @@ http.createServer(async (req, res) => {
     if (which === 'before' || which === 'after') Object.assign(t, await officeTables(which === 'after'));
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ crm: which, leads: (t.crm_leads || []).length, updates: Array.isArray(t.office_updates) ? t.office_updates.length : null, pins: Array.isArray(t.crm_pinned_notes) ? t.crm_pinned_notes.length : null })); return;
+  }
+  // TEST ONLY: what the model answers Trent with in a walk (see the top of the file).
+  if (req.url.startsWith('/__fake/trent')) {
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    if (q.get('reply') === '0') trentScript.reply = null; else if (q.get('reply')) trentScript.reply = JSON.parse(q.get('reply'));
+    if (q.get('fail')) trentScript.fail = q.get('fail') === '1';
+    // forget=1: what was asked so far, and the count of turns in the realtor's minute (a walk takes more than 20 turns a minute).
+    if (q.get('forget') === '1') { trentAsked.length = 0; for (const k of Object.keys(stack.kv.values)) if (k.startsWith('rl:trent:')) delete stack.kv.values[k]; }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ asked: trentAsked, name: t.profiles[0].assistant_name === undefined ? null : t.profiles[0].assistant_name })); return;
   }
   if (req.url.startsWith('/__fake/pipeline')) {
     const n = Number(new URL(req.url, 'http://localhost').searchParams.get('people'));

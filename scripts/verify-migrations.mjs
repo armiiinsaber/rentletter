@@ -12,7 +12,7 @@
 //
 //   Path A  fresh setup   baseline, 001, 002, 003, 004, 004 again, 001 again, then every combination
 //                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
-//                         and on to 027 (before and after db/crm.sql), 028, 029, 030, 031 and 032
+//                         and on to 027 (before and after db/crm.sql), 028, 029, 030, 031, 032 and 033
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
@@ -69,6 +69,7 @@ const FILES = {
   m030: 'db/030-listing-feedback.sql',
   m031: 'db/031-tenant-accounts.sql',
   m032: 'db/032-listing-location.sql',
+  m033: 'db/033-trent-assistant-name.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
 };
@@ -1860,6 +1861,7 @@ async function pathA() {
   await run030(db, 'A26');
   await run031(db, 'A27');
   await run032(db, 'A28');
+  await run033(db, 'A29');
   await db.close();
 }
 
@@ -1941,6 +1943,97 @@ async function run032(db, tag) {
   for (const k of Object.keys(held)) check(same(again[k], held[k]), `${tag}2: a second run leaves the ${k} exactly as they were`);
   for (const n of NEW_032_CHECKS) check((await constraintCount(db, n)) === 1, `${tag}2: ${n} exists once`);
   await db.query(`UPDATE public.listings SET ${names.map((c) => `${c} = NULL`).join(', ')} WHERE id = $1`, [id]);
+}
+
+// ── db/033-trent-assistant-name.sql ──────────────────────────────────────────────────────────
+// One column on profiles, assistant_name (nullable text, default Trent), added only if missing,
+// and one check on it, added by name only when absent. Every realtor already there reads Trent
+// and keeps every other value. Every constraint the table held before the file is still there,
+// word for word, and so are its policies, indexes, triggers and grants; no other table changes.
+// A column or a check that is already there (a run cut short, or one added by hand) is left as
+// it is and the rest is added. The rule takes 1 to 24 letters, numbers, spaces and apostrophes
+// and refuses everything else. Then the file again: no row, column, constraint, index, policy
+// or grant is different.
+const NAME_033 = 'profiles_assistant_name_check';
+const profilesGuard = async (db) => ({
+  policies: await rows(db, "SELECT policyname, cmd, qual, with_check FROM pg_policies WHERE schemaname = 'public' AND tablename = 'profiles' ORDER BY 1"),
+  rls: await one(db, "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.profiles'::regclass"),
+  indexes: await rows(db, "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'profiles' ORDER BY 1"),
+  constraints: await rows(db, "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.profiles'::regclass ORDER BY 1"),
+  triggers: await rows(db, "SELECT tgname FROM pg_trigger WHERE tgrelid = 'public.profiles'::regclass AND NOT tgisinternal ORDER BY 1"),
+});
+const state033 = async (db) => ({
+  profiles: await rows(db, 'SELECT * FROM public.profiles ORDER BY id'),
+  columns: await publicColumns(db),
+  constraints: await publicConstraints(db),
+  guard: await profilesGuard(db),
+  grants: await rows(db, "SELECT grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'profiles' ORDER BY 1, 2"),
+  comments: await rows(db, "SELECT a.attname, col_description(a.attrelid, a.attnum) AS comment FROM pg_attribute a WHERE a.attrelid = 'public.profiles'::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum"),
+});
+async function run033(db, tag) {
+  const before = await state033(db);
+  check(before.profiles.length > 0, `${tag}0: profiles holds rows before the file`);
+  check(!(await hasColumn(db, 'profiles', 'assistant_name')), `${tag}0: profiles.assistant_name is not there before the file`);
+  check((await constraintCount(db, NAME_033)) === 0, `${tag}0: no constraint is named ${NAME_033} before the file`);
+  // Every constraint on profiles as the file meets it is named in the file among those it leaves
+  // alone, and in db/schema-reference.sql under db/033.
+  check(before.guard.constraints.length > 0, `${tag}0: profiles holds constraints before the file`);
+  // (This engine also keeps each NOT NULL as a row of pg_constraint: a column's own rule, not a named one.)
+  const named = await rows(db, "SELECT conname FROM pg_constraint WHERE conrelid = 'public.profiles'::regclass AND contype <> 'n' ORDER BY 1");
+  check(named.length > 0, `${tag}0: profiles holds named constraints before the file`);
+  for (const c of named) {
+    check(new RegExp(`\\b${c.conname}\\b`).test(read(FILES.m033)), `${tag}0: the file names ${c.conname} among the constraints it leaves alone`);
+    check(new RegExp(`\\b${c.conname}\\b`).test(read('db/schema-reference.sql')), `${tag}0: db/schema-reference.sql lists ${c.conname}`);
+  }
+
+  // A run cut short, or a column made by hand: the column is already there, with a name in it and
+  // no default. The file leaves the column and its value as they are and adds the missing check.
+  const id = before.profiles[0].id;
+  await db.query('ALTER TABLE public.profiles ADD COLUMN assistant_name text');
+  await db.query("UPDATE public.profiles SET assistant_name = 'Ada' WHERE id = $1", [id]);
+  await step(db, `${tag}0 (the column already there)`, FILES.m033);
+  check((await one(db, 'SELECT assistant_name FROM public.profiles WHERE id = $1', [id])) === 'Ada', `${tag}0: a name that was there is still there`);
+  check((await constraintCount(db, NAME_033)) === 1, `${tag}0: the missing check was added`);
+  // And a check made by hand under the same name is the one that stays.
+  await db.query(`ALTER TABLE public.profiles DROP CONSTRAINT ${NAME_033}`);
+  await db.query(`ALTER TABLE public.profiles ADD CONSTRAINT ${NAME_033} CHECK (assistant_name IS NULL OR char_length(assistant_name) <= 24)`);
+  const heldCheck = (await profilesGuard(db)).constraints.find((c) => c.conname === NAME_033).def;
+  await step(db, `${tag}0 (a check already there)`, FILES.m033);
+  check((await profilesGuard(db)).constraints.find((c) => c.conname === NAME_033).def === heldCheck && (await constraintCount(db, NAME_033)) === 1, `${tag}0: the check that was there is the one still there, once`);
+  // Undone, so the full run below starts where production will.
+  await db.query(`ALTER TABLE public.profiles DROP CONSTRAINT ${NAME_033}, DROP COLUMN assistant_name`);
+  check(same(await state033(db), before), `${tag}0: and everything is as it was`);
+
+  await step(db, `${tag}1`, FILES.m033);
+  const s1 = await state033(db);
+  const col = s1.columns.find((x) => x.table_name === 'profiles' && x.column_name === 'assistant_name');
+  check(col && col.data_type === 'text' && col.is_nullable === 'YES' && /^'Trent'::text$/.test(col.column_default || ''), `${tag}1: profiles.assistant_name is nullable text with the default Trent`, JSON.stringify(col));
+  check(same(s1.columns.filter((c) => !(c.table_name === 'profiles' && c.column_name === 'assistant_name')), before.columns), `${tag}1: it is the only column added, and no other column of any table changed`);
+  check(same(s1.guard.constraints.map((c) => c.conname).filter((n) => !before.guard.constraints.some((c) => c.conname === n)), [NAME_033]), `${tag}1: one check is added to profiles by name`);
+  check(same(s1.guard.constraints.filter((c) => c.conname !== NAME_033), before.guard.constraints), `${tag}1: every earlier constraint of profiles is as it was, word for word`);
+  check(same(s1.constraints.filter((c) => c.conname !== NAME_033), before.constraints), `${tag}1: no constraint of any other table changed`);
+  check(same({ ...s1.guard, constraints: null }, { ...before.guard, constraints: null }) && same(s1.grants, before.grants), `${tag}1: the policies, row level security, indexes, triggers and grants of profiles are as they were`);
+  // The realtors: every one keeps every value, and every one reads Trent.
+  const strip = (list) => list.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => k !== 'assistant_name')));
+  check(same(strip(s1.profiles), before.profiles), `${tag}1: every realtor keeps every value it had`);
+  check(s1.profiles.every((r) => r.assistant_name === 'Trent'), `${tag}1: every realtor already there reads Trent`);
+
+  // The rule: 1 to 24 letters, numbers, spaces and apostrophes, with a letter or a number among them.
+  const set = (value) => refused(db, 'UPDATE public.profiles SET assistant_name = $2 WHERE id = $1', [id, value]);
+  for (const bad of ['', ' ', "'", 'A'.repeat(25), 'Trent!', 'Tre-nt', 'Trent’s', 'Zoë', '<b>', 'a\nb', 'Trent_1']) check(new RegExp(NAME_033).test(await set(bad) || ''), `${tag}1: ${JSON.stringify(bad)} is refused`);
+  for (const good of ['Trent', 'A', 'A'.repeat(24), "Sarah's Door", 'Unit 4B', '007', null]) {
+    check((await set(good)) == null && (await one(db, 'SELECT assistant_name FROM public.profiles WHERE id = $1', [id])) === good, `${tag}1: ${good === null ? 'no name' : JSON.stringify(good)} is kept as written`);
+  }
+  await db.query("UPDATE public.profiles SET assistant_name = 'Sarah''s Door' WHERE id = $1", [id]);
+
+  // ── A second run changes nothing: the realtor with a name of their own included ──
+  const held = await state033(db);
+  await step(db, `${tag}2 (033 again)`, FILES.m033);
+  const again = await state033(db);
+  for (const k of Object.keys(held)) check(same(again[k], held[k]), `${tag}2: a second run leaves the ${k} exactly as they were`);
+  check((await constraintCount(db, NAME_033)) === 1, `${tag}2: ${NAME_033} exists once`);
+  check((await one(db, 'SELECT assistant_name FROM public.profiles WHERE id = $1', [id])) === "Sarah's Door", `${tag}2: and the realtor's own name for it is still theirs`);
+  await db.query("UPDATE public.profiles SET assistant_name = 'Trent' WHERE id = $1", [id]);
 }
 
 // ── db/031-tenant-accounts.sql ─────────────────────────────────────────────────────────────

@@ -460,3 +460,18 @@
 --     lib/inviteResolve.js for the apply page's map and by the realtor's listing page; province is
 --     the one a listing's report dates read in, before the realtor's (lib/dates.js). None is read by
 --     Fit. No existing row is changed, and no other table, policy, index or grant.
+--
+-- ── the voice helper's name (db/033-trent-assistant-name.sql) ─────────────────────────────────
+--   profiles.assistant_name   text, nullable, DEFAULT 'Trent'   CHECK profiles_assistant_name_check:
+--     null, or 1 to 24 letters, numbers, spaces and apostrophes with a letter or a number among
+--     them (lib/trent/rules.js cleanAssistantName). The realtor's own name for the voice helper
+--     in their dashboard (components/trent); null reads as Trent. Written through
+--     /api/profile/update (lib/realtorWrites.js updateProfile), read with the profile row.
+--   The constraints on public.profiles, each from the file that adds it, none of them touched by
+--     db/033: profiles_pkey (PRIMARY KEY (id)), profiles_plan_check (db/billing-and-promos.sql),
+--     profiles_billing_interval_check (db/stripe-lifecycle.sql), profiles_onboarding_step_check
+--     (db/onboarding.sql), profiles_board_check (db/012-board-details.sql),
+--     profiles_signup_source_check (db/013-kpi-daily.sql), profiles_invite_code_key,
+--     profiles_invite_code_check, profiles_invited_by_fkey and profiles_not_invited_by_self
+--     (db/017-realtor-invites.sql). No existing row is changed beyond reading the default, and no
+--     other table, policy, index, trigger or grant.

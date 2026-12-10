@@ -63,6 +63,7 @@ import { formatNumber } from '../../lib/numberFormat';
 import { Pending } from '../brand/Loader';
 import AddressField from '../maps/AddressField';
 import { MAPS_ON, locationOf } from '../../lib/places';
+import { useTrentScreen } from '../trent/useTrentScreen';
 
 // The form: six unit facts, the five criteria Fit reads, notes, the landlord client. The
 // employment type, move in window, lease term, occupants, guarantor, parking spots, pets policy,
@@ -269,6 +270,9 @@ export const FIELD_ERRORS = {
   landlord_email: 'Enter your landlord client’s email.',
   landlord_email_bad: 'This email does not look right.',
 };
+
+// The four checks of Advanced settings, by the id Trent knows each one by (components/trent).
+const TRENT_CHECKS = { pref_requires_landlord_reference: 'listing.landlordReference', pref_requires_employer_verification: 'listing.employerVerification', pref_ask_credit_report: 'listing.creditReport', pref_guarantor_accepted: 'listing.guarantor' };
 
 // A row of chips, one answer: a radio group (arrow keys move, Space and Enter pick).
 function Chips({ id, label, options, value, onChange, optional = false, cols = null }) {
@@ -592,13 +596,13 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
         <AddressField id="lf-address" value={form.address} placeholder="88 Bay Street" className="lf-input"
           onChange={(text) => { setLocating(false); set({ address: text, location: null }); }}
           onPick={(p) => { setLocating(!!p.pending); if (p.pending) set({ address: p.address, location: null }); else setForm((f) => (f.address === p.from ? { ...f, address: p.address, location: p.location } : f)); }}
-          onBlur={() => leave('address')} invalid={!!errorOf('address')} describedBy={desc('address', 'lf-address') || (noMap ? 'lf-address-nomap' : undefined)} />
+          onBlur={() => leave('address')} invalid={!!errorOf('address')} describedBy={desc('address', 'lf-address') || (noMap ? 'lf-address-nomap' : undefined)} trent="listing.address" />
         {err('address', 'lf-address')}
         {noMap ? <span className="lf-hint" id="lf-address-nomap" data-no-map="">{NO_MAP_LINE}</span> : null}
       </label>
       <label className="lf-field" htmlFor="lf-unit">
         {label('lf-unit', 'Unit or suite', true)}
-        <input id="lf-unit" type="text" inputMode="text" autoComplete="address-line2" enterKeyHint="next" value={form.unit} onChange={(e) => set({ unit: e.target.value })} placeholder="4B" className="lf-input lf-input-short" />
+        <input id="lf-unit" data-trent="listing.unit" type="text" inputMode="text" autoComplete="address-line2" enterKeyHint="next" value={form.unit} onChange={(e) => set({ unit: e.target.value })} placeholder="4B" className="lf-input lf-input-short" />
       </label>
     </div>
   );
@@ -606,7 +610,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
     <div className="lf-step" data-step-body="2">
       <label className="lf-field" htmlFor="lf-rent">
         {label('lf-rent', 'Monthly rent')}
-        <span className="lf-rent">
+        <span className="lf-rent" data-trent="listing.rent">
           <span className="lf-rent-sign" aria-hidden="true">$</span>
           {/* The $ is drawn beside the field, so the number alone is formatted (lib/numberFormat.js). */}
           <NumberInput id="lf-rent" enterKeyHint="next" value={form.monthly_rent} onChange={(v) => set({ monthly_rent: v })} onBlur={() => leave('monthly_rent')} placeholder="2,400" className="lf-input lf-rent-input" aria-invalid={errorOf('monthly_rent') ? 'true' : undefined} aria-describedby={desc('monthly_rent', 'lf-rent')} />
@@ -616,12 +620,12 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
       </label>
       {/* Availability (db/030), under the price: now, or from a date that is today or later. */}
       {feedback ? (
-        <div className="lf-field" data-availability={form.availability || 'none'}>
+        <div className="lf-field" data-availability={form.availability || 'none'} data-trent="listing.availability">
           <span id="lf-avail-label" className="lf-label">Availability<span className="lf-opt"> (optional)</span></span>
           <Chips id="lf-avail" optional options={[[AVAILABLE_NOW, 'Available immediately'], [AVAILABLE_DATE, 'Available from a date']]} value={form.availability}
             onChange={(v) => { set({ availability: v, ...(v === AVAILABLE_NOW ? { possession_date: '' } : {}) }); if (v !== AVAILABLE_DATE) leave('availability'); }} cols="wide" />
           {form.availability === AVAILABLE_DATE ? (
-            <div className="lf-sub">
+            <div className="lf-sub" data-trent="listing.availableFrom">
               <input id="lf-avail-date" type="date" aria-label="Available from" autoComplete="off" min={today || undefined} value={form.possession_date} onChange={(e) => set({ possession_date: e.target.value })} onBlur={() => leave('availability')} className="lf-input lf-input-short" aria-invalid={errorOf('availability') ? 'true' : undefined} aria-describedby={desc('availability', 'lf-avail')} />
             </div>
           ) : null}
@@ -629,7 +633,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
         </div>
       ) : null}
       {extras ? (
-        <label className="lf-field" htmlFor="lf-type">
+        <label className="lf-field" htmlFor="lf-type" data-trent="listing.propertyType">
           {label('lf-type', 'Property type', !creating)}
           <span className="lf-select">
           <select id="lf-type" data-property-type="" value={form.property_type} className="lf-input" aria-invalid={errorOf('property_type') ? 'true' : undefined} aria-describedby={desc('property_type', 'lf-type')}
@@ -649,7 +653,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
           <span className="lf-static">{ROOM_BEDROOMS}</span>
         </div>
       ) : form.property_type ? (
-        <div className="lf-field">
+        <div className="lf-field" data-trent="listing.bedrooms">
           <span id="lf-beds-label" className="lf-label">Bedrooms</span>
           <Chips id="lf-beds" options={bedroomChoices(form.property_type, { legacy: !feedback }).map((v) => [v, bedroomChipLabel(v)])} value={form.bedrooms} onChange={(v) => { set({ bedrooms: v }); leave('bedrooms'); }} cols="beds" />
           {err('bedrooms', 'lf-beds')}
@@ -660,7 +664,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
           <span className="lf-help">Choose the property type first.</span>
         </div>
       ) : (
-        <div className="lf-field">
+        <div className="lf-field" data-trent="listing.bedrooms">
           <span id="lf-beds-label" className="lf-label">Bedrooms</span>
           <Chips id="lf-beds" options={[...BEDS, ['__more', moreBeds ? 'Fewer' : 'Loft']]} value={BEDS_MORE.some(([v]) => v === form.bedrooms) ? '__more' : form.bedrooms}
             onChange={(v) => { if (v === '__more') { setMoreBeds((m) => !m); return; } set({ bedrooms: v }); leave('bedrooms'); }} cols={6} />
@@ -669,25 +673,25 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
         </div>
       )}
       {feedback && hasDens(form.property_type) ? (
-        <div className="lf-field">
+        <div className="lf-field" data-trent="listing.dens">
           <span id="lf-dens-label" className="lf-label">Dens</span>
           <Chips id="lf-dens" options={DENS_CHOICES.map((n) => [String(n), densChipLabel(n)])} value={String(densCount(form.dens))} onChange={(v) => set({ dens: Number(v) })} cols={4} />
         </div>
       ) : null}
       {form.property_type ? (
-        <div className="lf-field">
+        <div className="lf-field" data-trent="listing.bathrooms">
           <span id="lf-baths-label" className="lf-label">Bathrooms</span>
           <Chips id="lf-baths" options={bathroomChoices(form.property_type).map((v) => [v, bathroomChipLabel(v)])} value={form.bathrooms} onChange={(v) => { set({ bathrooms: v }); leave('bathrooms'); }} cols={form.property_type === ROOM_TYPE ? 'wide' : 'beds'} />
           {err('bathrooms', 'lf-baths')}
         </div>
       ) : null}
       {/* Parking, under the bedrooms and bathrooms: yes or no, and with yes a short line of details. */}
-      <div className="lf-field">
+      <div className="lf-field" data-trent="listing.parking">
         <span id="lf-parking-label" className="lf-label">Parking</span>
         <Chips id="lf-parking" options={[['yes', 'Yes'], ['no', 'No']]} value={form.parking_included} onChange={(v) => set({ parking_included: v })} cols={2} />
       </div>
       {feedback && parkingIncluded(form.parking_included) ? (
-        <label className="lf-field" htmlFor="lf-parking-details">
+        <label className="lf-field" htmlFor="lf-parking-details" data-trent="listing.parkingDetails">
           {label('lf-parking-details', 'Parking details', true)}
           <input id="lf-parking-details" type="text" inputMode="text" autoComplete="off" enterKeyHint="next" maxLength={PARKING_DETAILS_MAX} value={form.parking_details || ''} onChange={(e) => set({ parking_details: e.target.value.slice(0, PARKING_DETAILS_MAX) })} placeholder="1 underground spot, included" className="lf-input" aria-describedby="lf-parking-details-count" />
           <span className="lf-help" id="lf-parking-details-count" data-parking-count="">{String(form.parking_details || '').length} of {PARKING_DETAILS_MAX} characters</span>
@@ -695,7 +699,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
       ) : null}
       {feedback ? (
         <>
-          <label className="lf-field" htmlFor="lf-sqft">
+          <label className="lf-field" htmlFor="lf-sqft" data-trent="listing.squareFeet">
             {label('lf-sqft', 'Square footage', true)}
             <span className="lf-unit">
               <NumberInput id="lf-sqft" enterKeyHint="next" value={form.square_feet} onChange={(v) => set({ square_feet: v })} onBlur={() => leave('square_feet')} placeholder="750" className="lf-input lf-input-short lf-unit-input" aria-invalid={errorOf('square_feet') ? 'true' : undefined} aria-describedby={desc('square_feet', 'lf-sqft')} />
@@ -703,7 +707,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
             </span>
             {err('square_feet', 'lf-sqft')}
           </label>
-          <label className="lf-field" htmlFor="lf-description">
+          <label className="lf-field" htmlFor="lf-description" data-trent="listing.description">
             {label('lf-description', 'Short description', true)}
             <textarea id="lf-description" value={form.description || ''} rows={4} maxLength={DESCRIPTION_MAX} onChange={(e) => set({ description: [...e.target.value].slice(0, DESCRIPTION_MAX).join('') })} placeholder="Bright corner unit, five minutes from the subway." className="lf-input lf-textarea" aria-describedby="lf-description-count" />
             <span className="lf-help" id="lf-description-count" data-description-count="" aria-live="polite">{descriptionLength(form.description)} of {DESCRIPTION_MAX} characters</span>
@@ -728,7 +732,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   // whether the type and the bathrooms are (the same file adds them), and tells the form when its
   // photos start to upload after the save.
   const photosSec = (
-    <div className="lf-sec lf-sec-photos" data-sec="photos" data-photos-field="">
+    <div className="lf-sec lf-sec-photos" data-sec="photos" data-photos-field="" data-trent="listing.photos">
       <PhotoGrid ref={photosRef} listingId={afterCreate ? afterCreate.id : (!creating && initial && initial.id) || null} available={creating ? null : extras} onAvailable={creating ? onPhotosAvailable : null} onSkip={skipPhotos} onUploadStart={() => setSending(true)} />
     </div>
   );
@@ -748,7 +752,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   );
   // A plain function, not a component: the row keeps its node (and its focus) as the form changes.
   const check = (k, text) => (
-    <label className="lf-check" key={k}>
+    <label className="lf-check" key={k} data-trent={TRENT_CHECKS[k]}>
       <input type="checkbox" checked={!!form[k]} onChange={(e) => set({ [k]: e.target.checked })} />
       {text}
     </label>
@@ -756,7 +760,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   // Everything optional, behind one link, with its defaults set.
   const details = (
     <div className="lf-details">
-      <button type="button" className="lf-more" onClick={() => setDetailsOpen((o) => !o)} aria-expanded={detailsOpen} aria-controls="listing-more-details" data-add-details="">
+      <button type="button" className="lf-more" onClick={() => setDetailsOpen((o) => !o)} aria-expanded={detailsOpen} aria-controls="listing-more-details" data-add-details="" data-trent="listing.addDetails">
         <span>{detailsOpen ? 'Hide details' : 'Add details'}</span>
         <span className={`m-chev ${detailsOpen ? 'open' : ''}`} aria-hidden="true" style={{ display: 'inline-flex' }}><Icon name="chevronD" size={16} /></span>
       </button>
@@ -764,7 +768,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
       {detailsOpen && (
         <div id="listing-more-details" className="lf-more-body">
           <div className="lf-group">The unit</div>
-          <div className="lf-field">
+          <div className="lf-field" data-trent="listing.pets">
             <span id="lf-pets-label" className="lf-label">Pets</span>
             <Chips id="lf-pets" options={PETS_CHOICES} value={petsChoice(form.allows_pets)} onChange={(v) => { set({ allows_pets: v }); leave('allows_pets'); }} cols="wide" />
             {err('allows_pets', 'lf-pets')}
@@ -850,7 +854,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   // Advanced settings, the last thing on the form: the settings the score and the application read.
   const advanced = (
     <div className="lf-details lf-advanced" data-advanced="">
-      <button type="button" className="lf-more" onClick={() => setAdvancedOpen((o) => !o)} aria-expanded={advancedOpen} aria-controls="listing-advanced" data-advanced-toggle="">
+      <button type="button" className="lf-more" onClick={() => setAdvancedOpen((o) => !o)} aria-expanded={advancedOpen} aria-controls="listing-advanced" data-advanced-toggle="" data-trent="listing.advanced">
         <span>Advanced settings</span>
         <span className={`m-chev ${advancedOpen ? 'open' : ''}`} aria-hidden="true" style={{ display: 'inline-flex' }}><Icon name="chevronD" size={16} /></span>
       </button>
@@ -864,7 +868,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
 
           {/* Rent to income, the one affordability rule: 25 to 50 in steps of 5, 40 on a new listing. The rent share cap is the one affordability rule. No income floor
               exists anywhere in the product (docs/fit-v2.md). */}
-          <div className="lf-field">
+          <div className="lf-field" data-trent="listing.rentToIncome">
             <span id="lf-cap-label" className="lf-label">Rent to income</span>
             <Chips id="lf-cap" options={RENT_SHARE_CAP_CHOICES.map((n) => [String(n), `${n}%`])} value={String(form.pref_rent_to_income_max_pct)} onChange={(v) => set({ pref_rent_to_income_max_pct: Number(v) })} cols={6} />
             <span className="lf-help" data-cap-help="">{capHelper(form.pref_rent_to_income_max_pct)}</span>
@@ -896,10 +900,67 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   const photosOnly = !!afterCreate || sending;
   const onLast = !stepped || step === STEPS.length - 1;
   const primary = (
-    <button type="button" onClick={onLast ? handleSaveClick : next} disabled={onLast ? !canSave : !stepValid[step]} className="lf-btn lf-btn-red" data-lf-primary="">
+    <button type="button" onClick={onLast ? handleSaveClick : next} disabled={onLast ? !canSave : !stepValid[step]} className="lf-btn lf-btn-red" data-lf-primary="" data-trent={onLast ? 'listing.save' : 'listing.continue'}>
       {onLast ? <Pending busy={saving} label={creating ? 'Creating your listing' : 'Saving your changes'}>{creating ? 'Create listing' : 'Save changes'}</Pending> : 'Continue'}
     </button>
   );
+  // ── Trent (components/trent, lib/trent/registry.js): what is on this form now. Each field is
+  // registered with its label, its type, its choices, its value and a setter that does exactly
+  // what the control's own change does, so Trent never writes to the page itself; each element
+  // carries the matching data-trent attribute. Only what is on screen is registered: on a phone
+  // the step on view, and the folds that are open. Two fields have no setter and are never filled
+  // for the realtor: the photos, and the address, where only a suggestion the realtor taps stores
+  // where the listing is. Create listing and Save changes are confirm actions: Trent points at the
+  // button and the realtor taps it. The landlord client's details, the notes and the board details
+  // are not registered.
+  const shows = (n) => !stepped || step === n;
+  const pairs = (list) => list.map(([value, text]) => ({ value: String(value), label: String(text) }));
+  const trentFields = [];
+  if (shows(0)) {
+    if (extras) trentFields.push({ id: 'listing.photos', label: 'Photos', type: 'photos', value: null });
+    trentFields.push({ id: 'listing.address', label: 'Address', type: 'address', value: form.address, required: true });
+    trentFields.push({ id: 'listing.unit', label: 'Unit or suite', type: 'text', max: 40, value: form.unit, set: (v) => set({ unit: v }) });
+  }
+  if (shows(1)) {
+    trentFields.push({ id: 'listing.rent', label: 'Monthly rent in dollars', type: 'number', value: form.monthly_rent, required: true, set: (v) => { set({ monthly_rent: String(v).replace(/[^\d]/g, '') }); leave('monthly_rent'); } });
+    if (feedback) {
+      trentFields.push({ id: 'listing.availability', label: 'Availability', type: 'choice', options: pairs([[AVAILABLE_NOW, 'Available immediately'], [AVAILABLE_DATE, 'Available from a date']]), value: form.availability, set: (v) => { set({ availability: v, ...(v === AVAILABLE_NOW ? { possession_date: '' } : {}) }); if (v !== AVAILABLE_DATE) leave('availability'); } });
+      if (form.availability === AVAILABLE_DATE) trentFields.push({ id: 'listing.availableFrom', label: 'Available from', type: 'date', value: form.possession_date, set: (v) => { set({ possession_date: v }); leave('availability'); } });
+    }
+    if (extras) trentFields.push({ id: 'listing.propertyType', label: 'Property type', type: 'choice', options: pairs(PROPERTY_TYPES), value: form.property_type, required: creating, set: (v) => { set({ property_type: v, ...unitAfterTypeChange(v, form, { legacy: !feedback }), ...(hasDens(v) ? {} : { dens: DENS_DEFAULT }) }); leave('property_type'); } });
+    const bedOptions = form.property_type === ROOM_TYPE ? null : form.property_type ? bedroomChoices(form.property_type, { legacy: !feedback }).map((v) => [v, bedroomChipLabel(v)]) : extras && creating ? null : [...BEDS, ...(moreBeds ? BEDS_MORE : [])];
+    if (bedOptions) trentFields.push({ id: 'listing.bedrooms', label: 'Bedrooms', type: 'choice', options: pairs(bedOptions), value: form.bedrooms, required: true, set: (v) => { set({ bedrooms: v }); leave('bedrooms'); } });
+    if (feedback && hasDens(form.property_type)) trentFields.push({ id: 'listing.dens', label: 'Dens', type: 'choice', options: pairs(DENS_CHOICES.map((n) => [String(n), densChipLabel(n)])), value: String(densCount(form.dens)), set: (v) => set({ dens: Number(v) }) });
+    if (form.property_type) trentFields.push({ id: 'listing.bathrooms', label: 'Bathrooms', type: 'choice', options: pairs(bathroomChoices(form.property_type).map((v) => [v, bathroomChipLabel(v)])), value: form.bathrooms, required: true, set: (v) => { set({ bathrooms: v }); leave('bathrooms'); } });
+    trentFields.push({ id: 'listing.parking', label: 'Parking', type: 'choice', options: pairs([['yes', 'Yes'], ['no', 'No']]), value: form.parking_included, set: (v) => set({ parking_included: v }) });
+    if (feedback && parkingIncluded(form.parking_included)) trentFields.push({ id: 'listing.parkingDetails', label: 'Parking details', type: 'text', max: PARKING_DETAILS_MAX, value: form.parking_details || '', set: (v) => set({ parking_details: String(v).slice(0, PARKING_DETAILS_MAX) }) });
+    if (feedback) {
+      trentFields.push({ id: 'listing.squareFeet', label: 'Square footage', type: 'number', value: form.square_feet, set: (v) => { set({ square_feet: String(v).replace(/[^\d]/g, '') }); leave('square_feet'); } });
+      trentFields.push({ id: 'listing.description', label: 'Short description', type: 'text', max: DESCRIPTION_MAX, value: form.description || '', set: (v) => set({ description: [...String(v)].slice(0, DESCRIPTION_MAX).join('') }) });
+    }
+  }
+  const trentActions = [];
+  if (shows(2)) {
+    if (detailsOpen) trentFields.push({ id: 'listing.pets', label: 'Pets', type: 'choice', options: pairs(PETS_CHOICES), value: petsChoice(form.allows_pets), required: true, set: (v) => { set({ allows_pets: v }); leave('allows_pets'); } });
+    trentActions.push({ id: 'listing.addDetails', label: detailsOpen ? 'Hide details' : 'Add details: pets, smoking and board details', confirm: false, run: () => setDetailsOpen((o) => !o) });
+    if (advancedOpen) {
+      trentFields.push({ id: 'listing.rentToIncome', label: 'Rent to income, the most of an income the rent may take, in percent', type: 'choice', options: pairs(RENT_SHARE_CAP_CHOICES.map((n) => [String(n), `${n}%`])), value: String(form.pref_rent_to_income_max_pct), set: (v) => set({ pref_rent_to_income_max_pct: Number(v) }) });
+      for (const [k, text] of [['pref_requires_landlord_reference', 'Require previous landlord reference'], ['pref_requires_employer_verification', 'Require employer verification'], ['pref_ask_credit_report', CREDIT_ASK_LABEL], ['pref_guarantor_accepted', 'Guarantor accepted']]) {
+        trentFields.push({ id: TRENT_CHECKS[k], label: text, type: 'boolean', value: !!form[k], set: (v) => set({ [k]: v === true }) });
+      }
+    }
+    trentActions.push({ id: 'listing.advanced', label: advancedOpen ? 'Close Advanced settings' : 'Open Advanced settings', confirm: false, run: () => setAdvancedOpen((o) => !o) });
+  }
+  if (stepped && step > 0) trentActions.push({ id: 'listing.back', label: 'Back', confirm: false, run: back });
+  if (onLast) trentActions.push({ id: 'listing.save', label: creating ? 'Create listing' : 'Save changes', confirm: true, disabled: !canSave });
+  else trentActions.push({ id: 'listing.continue', label: 'Continue to the next step', confirm: false, disabled: !stepValid[step], run: next });
+  useTrentScreen(open && !done && !photosOnly && !confirming, {
+    route: typeof window === 'undefined' ? '' : window.location.pathname,
+    title,
+    step: stepped ? `Step ${step + 1} of ${STEPS.length}: ${STEPS[step].title}` : '',
+    fields: trentFields,
+    actions: trentActions,
+  });
   const body = done ? <DoneScreen done={done} onClose={onCancel} /> : (
     <div className={`lf${stepped ? ' lf-stepped' : ''}`} ref={rootRef} onKeyDown={onKeyDown} data-step-now={photosOnly ? 1 : step + 1} data-listing-form="" data-after-create={afterCreate ? '' : undefined} data-photos-only={photosOnly ? '' : undefined}>
       <div className="lf-top" data-sheet-drag={inline ? undefined : ''}>
@@ -923,11 +984,11 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
             <div className="lf-sec" data-sec="3"><div className="lf-sec-h">Your landlord client</div>{stepLandlord}{details}{advanced}</div>
             <div className="lf-preview-under"><ListingPreview form={form} realtor={realtor} feedback={feedback} /></div>
           </div>
-          <div className="lf-foot">
+          <div className="lf-foot" data-trent-dock="">
             {afterCreate ? (
               <p className="lf-after" role="status" data-after-create-note="">The listing is saved. Some photos did not upload: press Retry on each, or Continue to go on without them.</p>
             ) : stepped && step > 0 && !sending ? (
-              <button type="button" onClick={back} className="lf-btn lf-btn-line lf-back" data-lf-back=""><span style={{ transform: 'rotate(180deg)', display: 'inline-flex' }}><Icon name="arrow" size={16} /></span> Back</button>
+              <button type="button" onClick={back} className="lf-btn lf-btn-line lf-back" data-lf-back="" data-trent="listing.back"><span style={{ transform: 'rotate(180deg)', display: 'inline-flex' }}><Icon name="arrow" size={16} /></span> Back</button>
             ) : (
               <button type="button" onClick={onCancel} className="lf-btn lf-btn-line">Cancel</button>
             )}

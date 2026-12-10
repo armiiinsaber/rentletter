@@ -140,6 +140,35 @@ PDF, the pasted text and the snapshot they are built from carry the amount
 alone (`lib/parties.js` landlordPartyFacts, landlordFacts;
 `tests/incomeKindLandlord.test.mjs`).
 
+## Trent (the voice helper)
+
+Trent is the Door drawn as a character (`components/trent`, `lib/trent`,
+`pages/api/trent.js`): a realtor holds the talk control, or the Right Option
+key, and Trent points at, fills or presses what is on screen. Build 1 knows
+the listing form alone.
+
+- Who sees it: `TRENT_FOR_EVERYONE` in `lib/trent/access.js` is the one
+  switch. While it is false, only a realtor whose browser also holds a founder
+  office session, and the shell asks the route once a browser session.
+- No screenshots: a page registers its own fields and actions
+  (`useTrentScreen`, `lib/trent/registry.js`), each element carries
+  `data-trent`, and only ids under an allowed prefix leave the page
+  (`lib/trent/rules.js` cleanSnapshot). Never register applicant data,
+  documents, ID details, screening results, Fit data, tenant names or a token.
+- The server and the browser run the same checks on every tool call
+  (`checkCalls`). Trent never fills the photos or the address, never runs a
+  confirm action (it rings the control and waits for the realtor's own tap),
+  and opens only the routes in `ROUTES`.
+- Trent never says that Rentletter or Trent verified anything. Nothing of a
+  turn is logged or stored; the turns live in the page's memory.
+- Speech sits behind `listen` and `speak` in `lib/trent/speech.js`. The model
+  is one constant, `TRENT_MODEL` in `lib/trent/prompt.js`. The name is
+  `profiles.assistant_name` (db/033), Trent by default.
+- Signal red on Trent: the talk control and the listening opening only. The
+  rings are ink. Tests fake the speech and the model
+  (`tests/routes/trentWebkit.test.mjs`, `tests/routes/trent.test.mjs`,
+  `tests/trent.test.mjs`).
+
 ## Brand tokens
 
 - Paper `#faf8f3` (deep variant `#f2eee3`)

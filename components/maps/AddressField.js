@@ -31,7 +31,9 @@ const TYPES = ['street_address', 'premise', 'subpremise'];
 
 // onChange(text): the realtor typed. onPick({ address, location }): the realtor picked a
 // suggestion (location null when the place carries no point in Canada). The rest goes to the input.
-export default function AddressField({ id, value, onChange, onPick, onBlur, placeholder = '', className = '', invalid = false, describedBy = undefined }) {
+// trent: the id Trent knows the field by (components/trent), written as data-trent on the field and
+// its suggestions together, so both are ringed when Trent points at the address. Trent never fills it.
+export default function AddressField({ id, value, onChange, onPick, onBlur, placeholder = '', className = '', invalid = false, describedBy = undefined, trent = undefined }) {
   const on = MAPS_ON;
   const [items, setItems] = useState([]);
   const [open, setOpen] = useState(false);
@@ -109,11 +111,11 @@ export default function AddressField({ id, value, onChange, onPick, onBlur, plac
   };
 
   if (!on) {
-    return <input id={id} data-address-field="" type="text" inputMode="text" autoComplete="street-address" enterKeyHint="next" autoCapitalize="words" value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} placeholder={placeholder} className={className} aria-invalid={invalid ? 'true' : undefined} aria-describedby={describedBy} />;
+    return <input id={id} data-address-field="" data-trent={trent} type="text" inputMode="text" autoComplete="street-address" enterKeyHint="next" autoCapitalize="words" value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} placeholder={placeholder} className={className} aria-invalid={invalid ? 'true' : undefined} aria-describedby={describedBy} />;
   }
   const listId = `${id}-list`;
   return (
-    <span className="af" data-address-search="" data-open={open ? 'true' : 'false'}>
+    <span className="af" data-address-search="" data-trent={trent} data-open={open ? 'true' : 'false'}>
       {/* The browser's own address list is off here: two lists under one field would cover each other. */}
       <input id={id} data-address-field="" type="text" inputMode="text" autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="next" autoCapitalize="words"
         role="combobox" aria-autocomplete="list" aria-expanded={open ? 'true' : 'false'} aria-controls={listId} aria-activedescendant={open && active >= 0 ? `${listId}-${active}` : undefined}

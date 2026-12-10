@@ -43,6 +43,7 @@ import { actionHref } from '../../lib/actions.js';
 import { useAdapter } from '../../lib/dashboardAdapter';
 import { go, goView, linkProps, routeOf, isHere, placeOf, useHeading, seenSignals, seenListings } from '../nav/routes';
 import NewListingPanel from '../listings/NewListingPanel';
+import Trent from '../trent/Trent';
 
 export const HOME_VIEWS = ['listings', 'pipeline', 'shared'];
 export const viewHref = (home, view) => (view === 'listings' ? home : `${home}${home.includes('?') ? '&' : '?'}view=${view}`);
@@ -172,6 +173,8 @@ export default function DashShell({ profile, signals = null, onAssistantAction, 
         )}
       </aside>
       {nav && !locked ? <MainNav current={current} onNew={newListing} /> : null}
+      {/* Trent, the voice helper (components/trent/Trent.js): drawn only where it is on, on the body. */}
+      {!locked ? <Trent profile={profile} tabbed={!!nav} /> : null}
       {!locked ? <CommandMenu open={menuOpen} onClose={() => setMenuOpen(false)} onRun={runCommand} listings={found.listings} applicantsByListing={found.applicantsByListing} canArchive={canArchive} /> : null}
       {!onNewListing && !locked ? (
         <NewListingPanel open={newOpen} profile={profile} userId={profile && profile.id} onError={setNewError}
@@ -218,6 +221,13 @@ export default function DashShell({ profile, signals = null, onAssistantAction, 
           .ds-tabbed .ds-main { padding-bottom: ${TAB_ROOM}; }
           .ds-main > :global(:last-child) { padding-bottom: 0 !important; margin-bottom: 0 !important; }
           :global(:root:has(.ds-tabbed)) { --toast-bottom: calc(${TAB_INSET + TAB_H + 12}px + var(--safe-bottom)); }
+        }
+        /* Where Trent's talk control floats over the page's bottom right corner (components/trent/
+           Trent.js marks the root and sets --trent-room) the room under the last card grows by the
+           control and its gap, so the last card ends clear of it. Without Trent nothing here applies. */
+        @media (max-width: 1023.98px) {
+          :global(html[data-trent-room]) .ds-main { padding-bottom: calc(${END_ROOM} + var(--trent-room, 0px)); }
+          :global(html[data-trent-room]) .ds-tabbed .ds-main { padding-bottom: calc(${TAB_ROOM} + var(--trent-room, 0px)); }
         }
         .ds-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
         @media (min-width: 1024px) {

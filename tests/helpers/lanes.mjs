@@ -30,19 +30,25 @@
 // leaves the lanes within about 60s of each other. The address search and the map
 // (address-map: tests/routes/addressMapWebkit.test.mjs, with a build of its own for its fake Google
 // settings) then joined lane a, where a new walk file goes.
+// Trent's walk (trent-build-1: tests/routes/trentWebkit.test.mjs, about 110s an engine) joined lane
+// a, the shorter one by 7s in WebKit and 29s in Chrome on 2026-12-10 (887s and 894s, 882s and
+// 911s), and the listing photos walk (about 50s an engine) moved from lane a to lane b, which
+// leaves the lanes within about 60s of each other.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
-    'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'photosWebkit', 'touchWebkit',
+    'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'touchWebkit',
     'reconsiderWebkit', 'reportDatesWebkit',
     'accountsApplyWebkit', 'photosFirstWebkit', 'profileCircleWebkit',
     'addressMapWebkit',
+    'trentWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
     'mlsWebkit', 'docsFirstWebkit', 'brandKitWebkit', 'logoWebkit', 'fitWebkit',
     'doorWebkit', 'integrityWebkit', 'billingOffWebkit', 'officeWebkit', 'partiesWebkit', 'creditWebkit', 'dashboardWebkit',
     'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'accountsWebkit',
+    'photosWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

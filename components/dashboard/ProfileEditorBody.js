@@ -25,6 +25,7 @@ import { BOARD_OPTIONS } from '../../lib/boardDetails';
 import LogoStudio from './LogoStudio';
 import { Crossfade, MotionStyles } from '../motion';
 import Loader, { Pending } from '../brand/Loader';
+import TrentName from '../trent/TrentName';
 
 const inputStyle = {
   width: '100%', padding: '12px 14px', fontSize: 'var(--t-body)', borderRadius: 'var(--card-radius)',
@@ -494,6 +495,9 @@ export default function ProfileEditorBody({ profile, onSaved, onClose, onDirtyCh
         </div>
         <p className="pe-foot">Your details appear on the PDF exports and email summaries you send to landlord clients.</p>
       </section>
+
+      {/* The voice helper's name (components/trent/TrentName.js): drawn only where Trent is on. */}
+      <TrentName profile={profile} onSaved={onSaved} inputStyle={inputStyle} />
 
       {/* Brand: the logo, then the palette and the fonts. */}
       <section className="rl-card pe-card" aria-labelledby="pe-brand" data-profile-group="brand">
