@@ -11,15 +11,15 @@
 //      in memory store);
 //   3. no .env file can be read: .env, .env.local and every .env.* read as absent to this process,
 //      so Next's env loader, any copy of it and any other library find none;
-//   4. a request to a Supabase, Upstash, Resend or Anthropic address, or to one of Google's map and
-//      places hosts, fails at once in this process and never leaves the machine, so even a test server running the real client libraries (the
+//   4. a request to a Supabase, Upstash, Resend or Anthropic address, or to one of Google's map,
+//      places, speech or text to speech hosts, fails at once in this process and never leaves the machine, so even a test server running the real client libraries (the
 //      admin dev server) sends nothing to them.
 // tests/testEnv.test.mjs holds each of these.
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readTestEnv, refuseRealServices, isGoogleMapHost, GOOGLE_SETTINGS } from './realServices.mjs';
+import { readTestEnv, refuseRealServices, isGoogleMapHost, isGoogleVoiceHost, GOOGLE_SETTINGS } from './realServices.mjs';
 
 const SELF = import.meta.url;
 const HARNESS_KEYS = new Set(['KV_REST_API_URL', 'KV_REST_API_TOKEN', 'KV_REST_API_READ_ONLY_TOKEN']);
@@ -67,7 +67,7 @@ const REFUSED = /(^|\.)(supabase\.co|supabase\.in|upstash\.io|resend\.com|anthro
 const hostOf = (input) => { try { return new URL(typeof input === 'string' || input instanceof URL ? String(input) : input.url).hostname; } catch (e) { return ''; } };
 if (typeof globalThis.fetch === 'function' && !globalThis.fetch.__rlRefusesServices) {
   const real = globalThis.fetch;
-  const guarded = (input, init) => { const host = hostOf(input); return REFUSED.test(host) || isGoogleMapHost(host) ? Promise.reject(new TypeError(`fetch failed: a test server never reaches ${host}`)) : real(input, init); };
+  const guarded = (input, init) => { const host = hostOf(input); return REFUSED.test(host) || isGoogleMapHost(host) || isGoogleVoiceHost(host) ? Promise.reject(new TypeError(`fetch failed: a test server never reaches ${host}`)) : real(input, init); };
   Object.defineProperty(guarded, '__rlRefusesServices', { value: true });
   globalThis.fetch = guarded;
 }

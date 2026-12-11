@@ -104,7 +104,10 @@ function CopyLink({ link, label }) {
 
 // send: { state: 'sending' | 'sent' | 'failed', note } for this listing's report, from the page.
 // cover: the link to the listing's cover photo, or null.
-export default function ListingCard({ listing, row, card, paths, selecting = false, picked = false, onPick = null, onSend = null, send = null, cover = null }) {
+// trent: the card's place on the page, from 1, where Trent knows the page (components/trent,
+// lib/trent/registry.js): the card, and the address block that opens the listing, carry
+// data-trent, by place and never by the listing's id.
+export default function ListingCard({ listing, row, card, paths, selecting = false, picked = false, onPick = null, onSend = null, send = null, cover = null, trent = null }) {
   const href = paths.listing(listing.id);
   const open = () => go(href);
   const next = card.next;
@@ -130,7 +133,7 @@ export default function ListingCard({ listing, row, card, paths, selecting = fal
     </a>
   );
   return (
-    <article className={`lc${row.open ? '' : ' lc-closed'}${selecting ? ' lc-selecting' : ''}${picked ? ' lc-picked' : ''}${cover ? ' lc-has-cover' : ''}`} data-listing-card={listing.id} data-tap-card="" data-press="card"
+    <article className={`lc${row.open ? '' : ' lc-closed'}${selecting ? ' lc-selecting' : ''}${picked ? ' lc-picked' : ''}${cover ? ' lc-has-cover' : ''}`} data-listing-card={listing.id} data-trent={trent ? `dash.listing.${trent}` : undefined} data-tap-card="" data-press="card"
       onClick={cardTap(open)} onPointerDown={() => prefetch(href)}>
       {/* The cover: decoration beside the address, which names the listing, so it has no words of its own. */}
       {cover ? <span className="lc-cover" data-card-cover="" aria-hidden="true"><img src={cover} alt="" loading="lazy" decoding="async" draggable={false} /></span> : null}
@@ -139,7 +142,7 @@ export default function ListingCard({ listing, row, card, paths, selecting = fal
           <input type="checkbox" className="hv-check" checked={picked} onChange={() => onPick && onPick(listing.id)} aria-label={`Select ${label}`} data-card-check={listing.id} />
         </label>
       ) : null}
-      <div className="lc-id">
+      <div className="lc-id" data-trent={trent ? `dash.open.${trent}` : undefined}>
         {/* The address stays selectable on the tappable card (components/ui.js .rl-copy). */}
         <h3 className="lc-addr rl-copy"><a {...linkProps(href)} className="lc-link">{label}</a></h3>
         <p className="lc-facts lc-wide">{facts}</p>

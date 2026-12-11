@@ -32,7 +32,8 @@ import StatusBoard from './StatusBoard';
 import ListingCard, { ListingCardStyles } from './ListingCard';
 import BoardSkeleton from './BoardSkeleton';
 import { rowOf, needsYouItems } from './homeData';
-import { boardOf } from './board';
+import { boardOf, STAGES } from './board';
+import { useTrentScreen } from '../trent/useTrentScreen';
 import { DEFAULT_SORT, SEARCH_FROM, orderIds, arrange, rowSet, headingSort, sortName, sameSort, choicesFor, validSort, readSort, writeSort, matchRows, searchWords } from './listingSort';
 import { useCirclePending } from './MainNav';
 import { navigateToAction } from './actionNav';
@@ -119,6 +120,8 @@ let sortsSeen = null;
 let modeSeen = null;
 const MODE_STORE = 'rl-listing-view';
 const readMode = (store) => { try { return store && store.getItem(MODE_STORE) === 'compact' ? 'compact' : 'cards'; } catch (e) { return 'cards'; } };
+// How many listing cards Trent is told of (components/trent): the first ones shown.
+export const TRENT_CARDS = 10;
 const writeMode = (store, mode) => { try { if (store) store.setItem(MODE_STORE, mode === 'compact' ? 'compact' : 'cards'); } catch (e) { /* kept for this visit only */ } };
 const deviceStore = () => { try { return window.localStorage; } catch (e) { return null; } };
 const useIsoLayout = typeof window === 'undefined' ? useEffect : useLayoutEffect;
@@ -450,6 +453,8 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   const found = shelf === 'archived' ? foundArchived.length : foundOpen.length + foundClosed.length;
   const shownRows = FILTERS[filter] ? foundOpen.filter(FILTERS[filter]) : foundOpen;
   const listingById = useMemo(() => new Map((listings || []).map((l) => [l.id, l])), [listings]);
+  // The cards Trent knows, by their place on the page (registered further down).
+  const trentRows = shelf === 'active' ? shownRows.slice(0, TRENT_CARDS) : [];
   // The menu closes on a click outside it, on Escape (the focus back on its button) and on Tab; it
   // opens on the order on view, and the arrow keys move through it.
   useEffect(() => {
@@ -590,7 +595,9 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   });
   const cardsOf = (list) => list.map((r) => {
     const l = listingById.get(r.id); if (!l) return null;
-    return <ListingCard key={r.id} listing={l} row={r} card={cardFor(l)} paths={adapter.paths} selecting={selecting} picked={picked.has(r.id)} onPick={togglePick} onSend={askSend} send={sends[r.id] || null} cover={covers[r.id] || null} />;
+    // The place Trent knows this card by, among the active cards shown (0: not one of them).
+    const place = list === shownRows ? trentRows.indexOf(r) + 1 : 0;
+    return <ListingCard key={r.id} trent={place || null} listing={l} row={r} card={cardFor(l)} paths={adapter.paths} selecting={selecting} picked={picked.has(r.id)} onPick={togglePick} onSend={askSend} send={sends[r.id] || null} cover={covers[r.id] || null} />;
   });
   const onNeed = (it) => {
     if (it.go.kind === 'action' && it.go.item && it.go.item.kind === 'ready' && askSend(listingById.get(it.go.item.listingId))) return;
@@ -625,6 +632,35 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   const people = signals.people || [];
   const listCount = shelf === 'archived' ? foundArchived.length : filter !== 'all' ? shownRows.length : foundOpen.length + foundClosed.length;
   const FILTER_WORDS = { applicants: 'With applicants', toSend: 'With a report ready to send', toCheck: 'With documents to check' };
+  // ── Trent (components/trent, lib/trent/registry.js): what is on this page now, as the page's own
+  // screen, under any form opened over it. On Listings: the four tiles (each a label and its
+  // count), the first TRENT_CARDS active listing cards as they are shown (the address, the rent and
+  // the stage, by their place on the page and never by a listing's id) with a step that opens each,
+  // New listing, which opens the listing form (not a confirm action: nothing is saved by it), and
+  // the tabs. On Pipeline: New listing and the tabs alone. No applicant's name, no document, no Fit
+  // data and no score is registered, here or anywhere.
+  const trentOn = !locked && ready && (view === 'listings' || view === 'pipeline');
+  const stageWord = (stage) => (stage && stage.rented ? 'Leased' : stage && stage.current != null ? STAGES[stage.current] : 'Closed');
+  const trentFields = [];
+  const trentActions = [{ id: 'dash.new', label: 'New listing', confirm: false, opens: true, run: () => openNew(null) }];
+  const trentHome = adapter.paths.home;
+  for (const [key, label, href, inPlace] of [['listings', 'Listings', trentHome, true], ['pipeline', 'Pipeline', viewHref(trentHome, 'pipeline'), true], ['circle', 'Circle', adapter.paths.circle || '/circle', false], ['profile', 'Profile', adapter.paths.profile, false]]) {
+    trentActions.push({ id: `dash.tab.${key}`, label: view === key ? `${label} tab, the one on view` : `${label} tab`, confirm: false, disabled: view === key, leaves: !inPlace, run: () => (inPlace ? goView(href) : go(href)) });
+  }
+  if (view === 'listings') {
+    if (hasListings) {
+      const tiles = board.tiles || {};
+      for (const [key, label, n] of [['toSend', 'Ready to send', tiles.toSend], ['toCheck', 'Documents to check', tiles.toCheck], ['applicants', 'Applicants', tiles.applicants], ['all', 'Active listings', tiles.active]]) {
+        trentFields.push({ id: `dash.tile.${key}`, label, type: 'info', value: String(n || 0) });
+      }
+    }
+    trentRows.forEach((r, i) => {
+      const l = listingById.get(r.id); if (!l) return;
+      trentFields.push({ id: `dash.listing.${i + 1}`, label: r.label, type: 'info', value: `${r.rent ? `$${Number(r.rent).toLocaleString('en-CA')} a month` : 'No rent set'}. Stage: ${stageWord(cardFor(l).stage)}.` });
+      trentActions.push({ id: `dash.open.${i + 1}`, label: `Open ${r.label}`, confirm: false, leaves: true, run: () => go(adapter.paths.listing(r.id)) });
+    });
+  }
+  useTrentScreen(trentOn, { route: '/dashboard', title: view === 'pipeline' ? 'Pipeline' : 'Listings', step: '', fields: trentFields, actions: trentActions }, { base: true });
 
   return (
     <>

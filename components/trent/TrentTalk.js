@@ -2,9 +2,13 @@
 // The talk control: a round red button, 56px, held to talk. Pointer events: down starts the turn,
 // up (or a cancelled or lost pointer) ends it; the pointer is captured, so a finger that drifts
 // off the button still ends its turn. Space or Enter held on the focused button does the same. Under
-// it, the first three times only, a small label: Hold to talk. Where the browser's recognition is
-// missing or did not start (components/trent/Trent.js finds out at the first hold that fails) a
+// it, the first three times only, a small label: Hold to talk. Where there is no way to hear, or
+// the microphone was refused (components/trent/Trent.js finds out at the first hold that fails), a
 // small text field stands in its place, 16px so an iPhone does not zoom to it, with a send button.
+// onWake is called inside every event of the press that a browser counts as the realtor's own tap
+// (the press, the release, the touch's end and the click after it): on an iPhone it is the
+// release, not the press, that lets a page speak, and Trent's voice is woken there
+// (lib/trent/speech.js ready).
 // Where it floats is its parent's (Trent.js); this file is the control alone.
 import { useRef, useState } from 'react';
 import { C } from '../theme';
@@ -15,13 +19,14 @@ export const HOLD_LABEL = 'Hold to talk';
 export const TYPE_PLACEHOLDER = 'Type a request';
 export const TEXT_MAX = 1000;
 
-export default function TrentTalk({ mode = 'voice', name = 'Trent', listening = false, showLabel = false, onDown, onUp, onText }) {
+export default function TrentTalk({ mode = 'voice', name = 'Trent', listening = false, showLabel = false, onDown, onUp, onText, onWake }) {
   const [text, setText] = useState('');
   const held = useRef(false);
   const down = (e) => { if (held.current) return; held.current = true; if (onDown) onDown(e); };
   const up = (e) => { if (!held.current) return; held.current = false; if (onUp) onUp(e); };
+  const wake = () => { if (onWake) onWake(); };
   if (mode === 'text') {
-    const send = (e) => { e.preventDefault(); const said = text.trim(); if (!said) return; setText(''); if (onText) onText(said); };
+    const send = (e) => { e.preventDefault(); const said = text.trim(); if (!said) return; setText(''); wake(); if (onText) onText(said); };
     return (
       <form className="tt-form" onSubmit={send} data-trent-type="">
         <input className="tt-field" type="text" inputMode="text" enterKeyHint="send" autoComplete="off" maxLength={TEXT_MAX} value={text} onChange={(e) => setText(e.target.value)} placeholder={TYPE_PLACEHOLDER} aria-label={`Message for ${name}`} data-trent-field="" />
@@ -42,7 +47,7 @@ export default function TrentTalk({ mode = 'voice', name = 'Trent', listening = 
     <span className="tt" data-trent-talk-wrap="">
       <button type="button" className="tt-btn" aria-label={`Hold to talk to ${name}`} aria-pressed={listening ? 'true' : 'false'} data-trent-talk="" data-listening={listening ? '' : undefined}
         onPointerDown={(e) => { if (e.button > 0) return; e.preventDefault(); try { e.currentTarget.setPointerCapture(e.pointerId); } catch (x) { /* no capture: up still ends it */ } down(e); }}
-        onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up}
+        onPointerUp={(e) => { wake(); up(e); }} onPointerCancel={up} onLostPointerCapture={up} onTouchEnd={wake} onClick={wake}
         onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); down(e); } }}
         onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); up(e); } }}
         onBlur={up} onContextMenu={(e) => e.preventDefault()}>

@@ -29,7 +29,7 @@ test('the four tiles: what each says and does, quiet with nothing to do (compone
   assert.match(t, /\? <a key=\{key\} href=\{actionHref\(item, paths\)\} onClick=\{jump\(item\)\}/);
   // Black only while there is a report to send; with nothing to do the tile is quiet and filters.
   assert.match(t, /const cls = `sb-tile\$\{dark && live \? ' sb-dark' : ' rl-glass'\}\$\{act && !live \? ' sb-quiet' : ''\}`;/);
-  assert.match(t, /: <button key=\{key\} \{\.\.\.filterBtn\(key\)\} className=\{cls\} data-tile=\{key\}>/);
+  assert.match(t, /: <button key=\{key\} \{\.\.\.filterBtn\(key\)\} className=\{cls\} data-tile=\{key\} data-trent=\{`dash\.tile\.\$\{key\}`\}>/);
   assert.match(t, /'aria-pressed': filter === key && key !== 'all' \? 'true' : 'false', onClick: \(\) => onFilter\(key === 'all' \|\| filter === key \? 'all' : key\)/);
   // Four in a row from 1024, two by two under it.
   assert.match(t, /\.sb-tiles \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);

@@ -2,8 +2,9 @@
 // The helper's name, on the realtor's profile page (components/dashboard/ProfileEditorBody.js draws
 // it under Brokerage): one field in a card of its own, shown only where Trent is on
 // (useTrentOn.js), so every other realtor's profile page is as it was. Trent by default. 1 to 24
-// letters, numbers, spaces and apostrophes (lib/trent/rules.js cleanAssistantName, checked again in
-// the route and in db/033). It saves as the page's other fields do: on leaving the field, through
+// letters, numbers, spaces and apostrophes, the letters of any alphabet, accents included
+// (lib/trent/rules.js cleanAssistantName, checked again in the route; db/033 made the column and
+// db/034 lets it hold such letters). It saves as the page's other fields do: on leaving the field, through
 // /api/profile/update, with a muted Saved beside the label for two seconds. A name that does not
 // pass is said under the field and nothing is sent. Before db/033 has run the route answers that
 // the column was skipped: the field says the name could not be kept, and the name stays Trent.
@@ -36,6 +37,9 @@ export default function TrentName({ profile, onSaved, inputStyle }) {
     try {
       const r = await adapter.fetch('/api/profile/update', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ assistant_name: named.value }) });
       const j = await r.json().catch(() => ({}));
+      // A name with an accent or in another alphabet, before db/034 has run: the database still
+      // holds the first rule (plain letters) and refuses it. The same line as before db/033.
+      if ((!r.ok || j.error) && /[^\x20-\x7e]/.test(named.value) && /assistant_name/.test(String(j.error || ''))) { setError(NAME_NOT_KEPT); setValue(saved); return; }
       if (!r.ok || j.error) { setError(j.error || 'Could not save. Please try again.'); return; }
       if (Array.isArray(j.skipped) && j.skipped.includes('assistant_name')) { setError(NAME_NOT_KEPT); setValue(saved); return; }
       setSaved(named.value);

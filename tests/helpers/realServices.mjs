@@ -12,6 +12,11 @@ import { fileURLToPath } from 'node:url';
 // request for one out (tests/helpers/noSupabase.mjs): a walk that needs Google answers it itself.
 export const GOOGLE_MAP_HOSTS = /(^|\.)((maps|places|tile|mapsresources-pa|khms\d*|kh|mts?\d*)\.googleapis\.com|maps\.gstatic\.com|maps\.google\.com|(khms?\d*|mts?\d*)\.google\.com)$/i;
 export const isGoogleMapHost = (host) => GOOGLE_MAP_HOSTS.test(String(host || ''));
+// Google's speech hosts (Speech to Text and Text to Speech, their regional addresses included:
+// Trent's hosted ears and voice, lib/trent/voice.js). No test server sends to one and no walk's browser lets a request for one
+// out: a test that needs them answers them itself (tests/helpers/fakeVoice.mjs).
+export const GOOGLE_VOICE_HOSTS = /(^|\.)([a-z0-9]+-)*(speech|texttospeech)\.googleapis\.com$/i;
+export const isGoogleVoiceHost = (host) => GOOGLE_VOICE_HOSTS.test(String(host || ''));
 // The two public Google settings the app reads. A test never runs with a real one: a value that is
 // not plainly fake is taken out of a test server's environment (tests/helpers/testEnv.mjs).
 export const GOOGLE_SETTINGS = Object.freeze(['NEXT_PUBLIC_GOOGLE_MAPS_KEY', 'NEXT_PUBLIC_GOOGLE_MAP_ID']);

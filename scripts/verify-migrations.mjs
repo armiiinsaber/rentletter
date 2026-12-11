@@ -12,7 +12,7 @@
 //
 //   Path A  fresh setup   baseline, 001, 002, 003, 004, 004 again, 001 again, then every combination
 //                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
-//                         and on to 027 (before and after db/crm.sql), 028, 029, 030, 031, 032 and 033
+//                         and on to 027 (before and after db/crm.sql), 028, 029, 030, 031, 032, 033 and 034
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
@@ -70,6 +70,7 @@ const FILES = {
   m031: 'db/031-tenant-accounts.sql',
   m032: 'db/032-listing-location.sql',
   m033: 'db/033-trent-assistant-name.sql',
+  m034: 'db/034-trent-name-letters.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
 };
@@ -1862,6 +1863,7 @@ async function pathA() {
   await run031(db, 'A27');
   await run032(db, 'A28');
   await run033(db, 'A29');
+  await run034(db, 'A30');
   await db.close();
 }
 
@@ -2033,6 +2035,81 @@ async function run033(db, tag) {
   for (const k of Object.keys(held)) check(same(again[k], held[k]), `${tag}2: a second run leaves the ${k} exactly as they were`);
   check((await constraintCount(db, NAME_033)) === 1, `${tag}2: ${NAME_033} exists once`);
   check((await one(db, 'SELECT assistant_name FROM public.profiles WHERE id = $1', [id])) === "Sarah's Door", `${tag}2: and the realtor's own name for it is still theirs`);
+  await db.query("UPDATE public.profiles SET assistant_name = 'Trent' WHERE id = $1", [id]);
+}
+
+// ── db/034-trent-name-letters.sql ────────────────────────────────────────────────────────────
+// The check on profiles.assistant_name, replaced under the same name by one that takes the letters
+// of any alphabet, accents included, and still refuses symbols, punctuation, control characters
+// and emoji. Only db/033's own check is replaced: one put there by hand is left as it is, and
+// where there is none this file's is added. No row, column, policy, index, trigger or grant
+// changes, no other constraint of any table, and a name stored under db/033's rule is kept.
+// Then the file again: nothing is different.
+const RULE_033 = "CHECK (assistant_name IS NULL OR (assistant_name ~ '^[A-Za-z0-9 '']{1,24}$' AND assistant_name ~ '[A-Za-z0-9]'))";
+async function run034(db, tag) {
+  const before = await state033(db);
+  const defOf = async () => ((await profilesGuard(db)).constraints.find((c) => c.conname === NAME_033) || {}).def || null;
+  const def033 = await defOf();
+  check(/A-Za-z0-9/.test(def033 || ''), `${tag}0: the check is db/033's before the file`, def033);
+  const id = before.profiles[0].id;
+  const set = (value) => refused(db, 'UPDATE public.profiles SET assistant_name = $2 WHERE id = $1', [id, value]);
+  check(new RegExp(NAME_033).test(await set('Zoë') || ''), `${tag}0: before the file a name with an accent is refused`);
+  // The file names every constraint of profiles it leaves alone, and db/schema-reference.sql names the file.
+  const named = await rows(db, "SELECT conname FROM pg_constraint WHERE conrelid = 'public.profiles'::regclass AND contype <> 'n' AND conname <> $1 ORDER BY 1", [NAME_033]);
+  for (const c of named) check(new RegExp(`\\b${c.conname}\\b`).test(read(FILES.m034)), `${tag}0: the file names ${c.conname} among the constraints it leaves alone`);
+  check(/db\/034-trent-name-letters\.sql/.test(read('db/schema-reference.sql')), `${tag}0: db/schema-reference.sql names the file`);
+
+  // A check of that name put there by hand: left exactly as it is.
+  await db.query(`ALTER TABLE public.profiles DROP CONSTRAINT ${NAME_033}`);
+  await db.query(`ALTER TABLE public.profiles ADD CONSTRAINT ${NAME_033} CHECK (assistant_name IS NULL OR char_length(assistant_name) <= 24)`);
+  const byHand = await defOf();
+  await step(db, `${tag}0 (a check put there by hand)`, FILES.m034);
+  check((await defOf()) === byHand && (await constraintCount(db, NAME_033)) === 1, `${tag}0: a check put there by hand is the one still there, once`);
+  // No check of that name at all: this file's is added.
+  await db.query(`ALTER TABLE public.profiles DROP CONSTRAINT ${NAME_033}`);
+  await step(db, `${tag}0 (no check there)`, FILES.m034);
+  const added = await defOf();
+  check(!!added && !/A-Za-z0-9/.test(added) && (await constraintCount(db, NAME_033)) === 1, `${tag}0: with no check there, the file's own is added`, added);
+  // Back to db/033's own, with a name stored under it.
+  await db.query(`ALTER TABLE public.profiles DROP CONSTRAINT ${NAME_033}`);
+  await db.query(`ALTER TABLE public.profiles ADD CONSTRAINT ${NAME_033} ${RULE_033}`);
+  check((await defOf()) === def033, `${tag}0: db/033's check is back, word for word`);
+  await db.query("UPDATE public.profiles SET assistant_name = 'Sarah''s Door' WHERE id = $1", [id]);
+  const held = await state033(db);
+
+  await step(db, `${tag}1`, FILES.m034);
+  const s1 = await state033(db);
+  const def034 = await defOf();
+  check(def034 !== def033 && !/A-Za-z0-9/.test(def034) && (await constraintCount(db, NAME_033)) === 1, `${tag}1: the check is replaced under its own name, once`, def034);
+  check(same(s1.guard.constraints.filter((c) => c.conname !== NAME_033), held.guard.constraints.filter((c) => c.conname !== NAME_033)), `${tag}1: every other constraint of profiles is as it was, word for word`);
+  check(same(s1.constraints.filter((c) => c.conname !== NAME_033), held.constraints.filter((c) => c.conname !== NAME_033)), `${tag}1: no constraint of any other table changed`);
+  check(same(s1.columns, held.columns), `${tag}1: no column of any table changed`);
+  check(same(s1.profiles, held.profiles), `${tag}1: every realtor keeps every value, the name stored under db/033's rule included`);
+  for (const k of ['policies', 'rls', 'indexes', 'triggers']) check(same(s1.guard[k], held.guard[k]), `${tag}1: the ${k} of profiles are as they were`);
+  check(same(s1.grants, held.grants), `${tag}1: the grants on profiles are as they were`);
+
+  // The rule: the letters of any alphabet, numbers, spaces and apostrophes; no symbol.
+  for (const good of ['Trent', 'Zoë', 'Hélène', 'Zoe\u0301', 'Олена', '李雷', "Sarah's Door", 'Unit 4B', '007', 'A', 'A'.repeat(24), 'Ë'.repeat(24), null]) {
+    check((await set(good)) == null && (await one(db, 'SELECT assistant_name FROM public.profiles WHERE id = $1', [id])) === good, `${tag}1: ${good === null ? 'no name' : JSON.stringify(good)} is kept as written`);
+  }
+  for (const bad of ['', ' ', "'", "' '", 'A'.repeat(25), 'Ë'.repeat(25), 'Trent!', 'Tre-nt', 'Trent’s', 'Tre—nt', 'Trent.', 'Trent_1', '<b>', 'a\nb', 'a\tb', 'a/b', 'a@b', 'a"b', 'a;b', 'a\\b', 'a`b', 'a|b', 'a~b', '¿Que', '«a»', 'a©b', 'x×y', 'a→b', 'a\u200bb', 'Zoë😀']) {
+    check(new RegExp(NAME_033).test(await set(bad) || ''), `${tag}1: ${JSON.stringify(bad)} is refused`);
+  }
+  // Every name the application takes, the database takes (lib/trent/rules.js cleanAssistantName).
+  const { cleanAssistantName } = await import('../lib/trent/rules.js');
+  for (const typed of ['Zoë', 'Hélène', 'Zoe\u0301', 'Олена', '李雷', "D'Arcy", 'Ünït 4B', 'Nguyễn', 'José María', 'Åsa', 'Zoë 2']) {
+    const c = cleanAssistantName(typed);
+    check(c.ok && (await set(c.value)) == null, `${tag}1: ${JSON.stringify(typed)} passes the application's rule and the database's`);
+  }
+  await db.query("UPDATE public.profiles SET assistant_name = 'Zoë' WHERE id = $1", [id]);
+
+  // ── A second run changes nothing ──
+  const kept = await state033(db);
+  await step(db, `${tag}2 (034 again)`, FILES.m034);
+  const again = await state033(db);
+  for (const k of Object.keys(kept)) check(same(again[k], kept[k]), `${tag}2: a second run leaves the ${k} exactly as they were`);
+  check((await defOf()) === def034 && (await constraintCount(db, NAME_033)) === 1, `${tag}2: ${NAME_033} exists once, this file's`);
+  check((await one(db, 'SELECT assistant_name FROM public.profiles WHERE id = $1', [id])) === 'Zoë', `${tag}2: and the realtor's own name for it is still theirs`);
   await db.query("UPDATE public.profiles SET assistant_name = 'Trent' WHERE id = $1", [id]);
 }
 

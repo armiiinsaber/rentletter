@@ -475,3 +475,14 @@
 --     profiles_invite_code_check, profiles_invited_by_fkey and profiles_not_invited_by_self
 --     (db/017-realtor-invites.sql). No existing row is changed beyond reading the default, and no
 --     other table, policy, index, trigger or grant.
+--
+-- ── the voice helper's name in any alphabet (db/034-trent-name-letters.sql) ───────────────────
+--   profiles_assistant_name_check, replaced under the same name: null, or 1 to 24 characters with
+--     at least one that is not a space or an apostrophe, and no control character, no symbol or
+--     punctuation mark of the keyboard other than the apostrophe, no Latin 1 sign, no general
+--     punctuation, arrow, mathematical or technical sign, box or shape drawing, and no emoji. So
+--     Zoë, Hélène and Олена are kept. The exact rule (letters, combining marks and numbers of any
+--     alphabet, spaces and apostrophes) is the application's (lib/trent/rules.js
+--     cleanAssistantName); the database's is the wider of the two, written as ranges of characters
+--     so it reads the same under every collation. Only db/033's own check is replaced; no row,
+--     column, other constraint, policy, index, trigger or grant changes.

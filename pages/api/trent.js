@@ -6,9 +6,15 @@
 //                                            alone (lib/trent/access.js, lib/trent/gate.js) a
 //                                            browser with no live office session is answered
 //                                            { on: false } before any session or database read.
-//   { transcript, screen, turns }            one turn: what the realtor said (1,000 characters at
+//   { transcript, screen, turns, carried }   one turn: what the realtor said (1,000 characters at
 //                                            most), the screen as the page registered it and the
-//                                            last six turns -> { reply, calls }
+//                                            last six turns -> { reply, calls }. carried: the
+//                                            second half of one request, after its first half
+//                                            opened another screen (the form, from the dashboard).
+// The reply is one or two sentences and 25 words at most, cut here at the end of a sentence
+// before it is sent (lib/trent/rules.js shortReply), whatever the model wrote. What the realtor
+// said aloud is heard by /api/trent/transcribe and, with the hosted voice, said by
+// /api/trent/speak: this route takes and gives words alone.
 //
 // A turn needs a signed in realtor with an unlocked plan (lib/realtorRoute.js withRealtor: a tenant
 // only login is refused there, 401) and, until the switch is thrown, the office session too (404
@@ -24,8 +30,8 @@ import Anthropic from '@anthropic-ai/sdk';
 import { withRealtor } from '../../lib/realtorRoute';
 import { describeAiError } from '../../lib/aiErrors';
 import { trentOn, turnTaken } from '../../lib/trent/gate';
-import { nameOf, cleanSnapshot, cleanTurns, plainSaid, checkCalls, droppedLine, TRANSCRIPT_MAX } from '../../lib/trent/rules';
-import { TRENT_MODEL, TRENT_MAX_TOKENS, TRENT_REQUEST, TRENT_CALL, TRENT_TOOLS, systemPrompt, buildMessages, readAnswer, fallbackReply, REFUSED_LINE, UNREACHED_LINE } from '../../lib/trent/prompt';
+import { nameOf, cleanSnapshot, cleanTurns, plainSaid, checkCalls, droppedLine, wordsIn, TRANSCRIPT_MAX, REPLY_WORDS } from '../../lib/trent/rules';
+import { TRENT_MODEL, TRENT_MAX_TOKENS, TRENT_REQUEST, TRENT_CALL, TRENT_TOOLS, systemPrompt, buildMessages, readAnswer, fallbackReply, spoken, REFUSED_LINE, UNREACHED_LINE } from '../../lib/trent/prompt';
 
 export const config = { api: { bodyParser: { sizeLimit: '100kb' } }, maxDuration: 30 };
 
@@ -54,7 +60,7 @@ const realtor = withRealtor(async ({ user, gate }, req, res) => {
       ...TRENT_REQUEST,
       system: systemPrompt(name),
       tools: TRENT_TOOLS,
-      messages: buildMessages({ turns, snapshot, transcript }),
+      messages: buildMessages({ turns, snapshot, transcript, carried: body.carried === true }),
     }, { ...TRENT_CALL });
     answer = readAnswer(message);
   } catch (e) {
@@ -65,8 +71,9 @@ const realtor = withRealtor(async ({ user, gate }, req, res) => {
   if (answer.refused) return res.status(200).json({ reply: REFUSED_LINE, calls: [] });
 
   const { calls, dropped } = checkCalls(snapshot, answer.calls);
-  const said = answer.reply || fallbackReply(calls);
   const left = droppedLine(dropped);
+  // The whole reply keeps to the limit: the model's words give way to the line about a skipped step.
+  const said = (left ? spoken(answer.reply, REPLY_WORDS - wordsIn(left)) : answer.reply) || fallbackReply(calls);
   return res.status(200).json({ reply: left ? `${said} ${left}` : said, calls, dropped: dropped.length });
 }, { label: '[trent]' });
 

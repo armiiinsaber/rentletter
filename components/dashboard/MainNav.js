@@ -112,7 +112,7 @@ export default function MainNav({ current: onView, onNew = null }) {
   const item = ([key, href, label, icon]) => {
     if (key === 'new') {
       return (
-        <span key="new" className="mn-new-slot">
+        <span key="new" className="mn-new-slot" data-trent="dash.new">
           <button type="button" className="mn-new" aria-label="New listing" data-tab-new="" onClick={(e) => onNew && onNew(e)}>
             <span className="mn-new-disc" aria-hidden="true"><Icon name="plus" size={26} strokeWidth={2.2} /></span>
           </button>
@@ -129,7 +129,7 @@ export default function MainNav({ current: onView, onNew = null }) {
       link.onClick(e);
     };
     return (
-      <a key={key} {...link} onClick={onClick} aria-current={current === key ? 'page' : undefined} className="mn-item" data-nav={key}>
+      <a key={key} {...link} onClick={onClick} aria-current={current === key ? 'page' : undefined} className="mn-item" data-nav={key} data-trent={`dash.tab.${key}`}>
         <span className="mn-icon" aria-hidden="true">
           <Icon name={icon} size={22} strokeWidth={current === key ? 2 : 1.6} />
           {key === 'circle' && pending > 0 ? <span className="mn-dot" data-circle-badge="" /> : null}

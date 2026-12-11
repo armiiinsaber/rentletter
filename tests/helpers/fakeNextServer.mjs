@@ -24,12 +24,20 @@
 // signed up from the partner's invite link (db/017-realtor-invites.sql). GET /__fake/kpi?long=1
 // adds three realtors with names at the long end (the office's realtors table, measured).
 // GET /__fake/trent (the Trent walk, tests/routes/trentWebkit.test.mjs): reply=<JSON { text, calls:
-// [{ name, input }] }> scripts what the model answers Trent with from then on (reply=0: nothing
+// [{ name, input }] }> scripts what the model answers Trent with from then on (replies=<JSON array
+// of the same> are answered first, one each, in order: the two halves of one request; reply=0: nothing
 // scripted, fail=1: the provider fails, forget=1: what was asked so far is forgotten, and the count
 // of turns in the realtor's minute with it); the answer
 // always carries what Trent's route asked the model so far. The walk opens its founder office
 // session through the office's own sign in, with ADMIN_PASSWORD from the environment.
 // GET /__fake/state?assistant=1 says db/033-trent-assistant-name.sql has run (assistant=0: not yet).
+// GET /__fake/state?letters=1 says db/034-trent-name-letters.sql has run too (letters=0: not yet,
+// so the database refuses a name with an accent as db/033's check does).
+// Trent's hosted ears and voice (pages/api/trent/transcribe.js, pages/api/trent/speak.js) are
+// answered in this process by tests/helpers/fakeVoice.mjs, never by Google. GET /__fake/trent also
+// takes heard=<words> (what the next recording is heard as; heard=0: silence), hear=<status> and
+// say=<status> (what Google answers with), and its answer carries voice: what was asked of the
+// two services so far (sizes and settings, never a sound).
 // It builds into, or serves from, .next-fake-<port> (NEXT_DIST_DIR, next.config.js); prod needs
 // `NEXT_DIST_DIR=.next-fake-<port> FAKE_STACK_BUILD=1 next build` first. Prints "ready" when up.
 // First of all: the test environment (tests/test.env, every value fake), no .env file readable, no
@@ -38,6 +46,7 @@
 import './testEnv.mjs';
 import { registerHooks, createRequire } from 'node:module';
 import http from 'node:http';
+import { installFakeVoice } from './fakeVoice.mjs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -146,16 +155,25 @@ globalThis.__rlFakeAssistant = false;
 // Trent's tools is answered from the script and never by the document fake; every other call is
 // left to the fake as before. Nothing here exists in the real application.
 const trentAsked = [];
-const trentScript = { reply: null, fail: false };
+const trentScript = { reply: null, fail: false, first: [] };
+// TEST ONLY. Google's speech services, answered here (tests/helpers/fakeVoice.mjs).
+const voice = installFakeVoice();
+// TEST ONLY. db/034-trent-name-letters.sql: until a walk says it has run (GET
+// /__fake/state?letters=1) the database refuses a name that is not plain letters, numbers, spaces
+// and apostrophes, as db/033's check does (Postgres 23514).
+globalThis.__rlFakeLetters = false;
 stack.anthropic.answer = (body) => {
   if (!Array.isArray(body.tools) || !body.tools.some((x) => x.name === 'highlight')) return undefined;
   const last = body.messages[body.messages.length - 1].content[0].text;
-  trentAsked.push({ model: body.model, max_tokens: body.max_tokens, tools: body.tools.map((x) => x.name), system: body.system, turns: body.messages.length - 1, screen: JSON.parse((last.match(/<screen>\n([\s\S]*?)\n<\/screen>/) || [])[1] || 'null'), said: (last.match(/<said>\n([\s\S]*?)\n<\/said>/) || [])[1] || '' });
+  trentAsked.push({ model: body.model, max_tokens: body.max_tokens, tools: body.tools.map((x) => x.name), system: body.system, turns: body.messages.length - 1, screen: JSON.parse((last.match(/<screen>\n([\s\S]*?)\n<\/screen>/) || [])[1] || 'null'), said: (last.match(/<said>\n([\s\S]*?)\n<\/said>/) || [])[1] || '', carried: /^<note>\n/.test(last) });
   if (trentScript.fail) throw Object.assign(new Error('socket hang up'), { name: 'APIConnectionError' });
-  const r = trentScript.reply || { text: 'Nothing is scripted for this walk.', calls: [] };
+  const r = trentScript.first.shift() || trentScript.reply || { text: 'Nothing is scripted for this walk.', calls: [] };
   return { stop_reason: (r.calls || []).length ? 'tool_use' : 'end_turn', content: [...(r.text ? [{ type: 'text', text: r.text }] : []), ...(r.calls || []).map((c, i) => ({ type: 'tool_use', id: `fake-tool-${i}`, name: c.name, input: c.input }))] };
 };
 stack.db.failWhen = (q) => {
+  if (!globalThis.__rlFakeLetters && q.table === 'profiles' && q.op === 'update' && q.payload && typeof q.payload.assistant_name === 'string' && !/^[A-Za-z0-9 ']{1,24}$/.test(q.payload.assistant_name)) {
+    return { code: '23514', message: 'new row for relation "profiles" violates check constraint "profiles_assistant_name_check"' };
+  }
   const cols = [...(globalThis.__rlFakeFeedback ? [] : FEEDBACK_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAccounts ? [] : ACCOUNT_COLUMNS[q.table] || []), ...(globalThis.__rlFakeLocation ? [] : LOCATION_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAssistant ? [] : ASSISTANT_COLUMNS[q.table] || [])];
   if (!cols.length) return null;
   if (q.op === 'select') {
@@ -650,6 +668,9 @@ http.createServer(async (req, res) => {
     // (Trent, the column's default) and the database takes a name. assistant=0 takes it away again.
     if (q.get('assistant') === '1') { globalThis.__rlFakeAssistant = true; for (const x of t.profiles) if (!('assistant_name' in x)) x.assistant_name = 'Trent'; }
     if (q.get('assistant') === '0') { globalThis.__rlFakeAssistant = false; for (const x of t.profiles) delete x.assistant_name; }
+    // letters=1: db/034-trent-name-letters.sql has run: the database takes a name in any alphabet.
+    if (q.get('letters') === '1') globalThis.__rlFakeLetters = true;
+    if (q.get('letters') === '0') globalThis.__rlFakeLetters = false;
     if (q.get('set') && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) Object.assign(l, JSON.parse(q.get('set'))); }
     // unit=reset: the listing as the fixture made it (no type, 2 bedrooms, no bathrooms or note, a cap of 40).
     if (q.get('unit') === 'reset' && q.get('listing')) { const l = t.listings.find((x) => x.id === q.get('listing')); if (l) Object.assign(l, { bedrooms: '2', pref_rent_to_income_max_pct: 40 }, 'property_type' in l ? { property_type: null, bathrooms: null, pets_note: null } : {}); }
@@ -798,12 +819,16 @@ http.createServer(async (req, res) => {
   // TEST ONLY: what the model answers Trent with in a walk (see the top of the file).
   if (req.url.startsWith('/__fake/trent')) {
     const q = new URL(req.url, 'http://localhost').searchParams;
-    if (q.get('reply') === '0') trentScript.reply = null; else if (q.get('reply')) trentScript.reply = JSON.parse(q.get('reply'));
+    if (q.get('reply') === '0') { trentScript.reply = null; trentScript.first = []; } else if (q.get('reply')) trentScript.reply = JSON.parse(q.get('reply'));
+    if (q.get('replies')) trentScript.first = JSON.parse(q.get('replies'));
     if (q.get('fail')) trentScript.fail = q.get('fail') === '1';
     // forget=1: what was asked so far, and the count of turns in the realtor's minute (a walk takes more than 20 turns a minute).
-    if (q.get('forget') === '1') { trentAsked.length = 0; for (const k of Object.keys(stack.kv.values)) if (k.startsWith('rl:trent:')) delete stack.kv.values[k]; }
+    if (q.get('forget') === '1') { trentAsked.length = 0; voice.asked.length = 0; for (const k of Object.keys(stack.kv.values)) if (k.startsWith('rl:trent:')) delete stack.kv.values[k]; }
+    if (q.get('heard') !== null) voice.heard = q.get('heard') === '0' ? '' : q.get('heard');
+    if (q.get('hear')) voice.hearStatus = Number(q.get('hear'));
+    if (q.get('say')) voice.sayStatus = Number(q.get('say'));
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ asked: trentAsked, name: t.profiles[0].assistant_name === undefined ? null : t.profiles[0].assistant_name })); return;
+    res.end(JSON.stringify({ voice: voice.asked, kept: { kv: Object.keys(stack.kv.values).filter((k) => !k.startsWith('rl:trent:')).length, stored: stack.db.storageCalls.filter((c) => c[0] === 'upload').length }, asked: trentAsked, name: t.profiles[0].assistant_name === undefined ? null : t.profiles[0].assistant_name })); return;
   }
   if (req.url.startsWith('/__fake/pipeline')) {
     const n = Number(new URL(req.url, 'http://localhost').searchParams.get('people'));

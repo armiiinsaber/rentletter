@@ -146,14 +146,14 @@ export default function DashShell({ profile, signals = null, onAssistantAction, 
             sidebar and the header's is the one on screen. */}
         <a {...logoProps(home)} aria-label="Rentletter dashboard" className="rl-mark ds-logo"><Wordmark /></a>
         {!locked && (
-          <button ref={newRef} type="button" onClick={newListing} className={`ds-btn ${newPrimary ? 'ds-btn-primary' : 'ds-btn-line'} ds-new`} data-shell-new="">
+          <button ref={newRef} type="button" onClick={newListing} className={`ds-btn ${newPrimary ? 'ds-btn-primary' : 'ds-btn-line'} ds-new`} data-shell-new="" data-trent="dash.new">
             <Icon name="plus" size={16} strokeWidth={2} /> New listing
           </button>
         )}
         {!locked && (
           <nav aria-label="Main" className="ds-nav" data-shell-nav="">
             {places.map(([key, href, label, icon]) => (
-              <a key={key} {...placeProps(key, href)} className="ds-place" aria-current={current === key ? 'page' : undefined} data-shell-place={key}>
+              <a key={key} {...placeProps(key, href)} className="ds-place" aria-current={current === key ? 'page' : undefined} data-shell-place={key} data-trent={`dash.tab.${key}`}>
                 <span className="ds-place-icon" aria-hidden="true"><Icon name={icon} size={18} strokeWidth={current === key ? 2 : 1.6} /></span>
                 <span className="ds-place-label">{label}</span>
                 {key === 'listings' && count != null ? <span className="ds-num" data-shell-count="">{count}</span> : null}

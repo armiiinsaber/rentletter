@@ -34,12 +34,17 @@
 // a, the shorter one by 7s in WebKit and 29s in Chrome on 2026-12-10 (887s and 894s, 882s and
 // 911s), and the listing photos walk (about 50s an engine) moved from lane a to lane b, which
 // leaves the lanes within about 60s of each other.
+// Trent's walk grew with trent-build-2 (the ears, the dashboard, the bubble, every failure line, a
+// screen reader's button and the character's moments: about 185s an engine, from about 110s). The
+// lanes before it were 915s and 924s in WebKit, 904s and 935s in Chrome (2026-12-11), so the
+// landlord page's dates and the profile and Circle layout (two short walks, about 35s together)
+// moved from lane a to lane b, which leaves the lanes within about 60s of each other.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
     'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'touchWebkit',
-    'reconsiderWebkit', 'reportDatesWebkit',
-    'accountsApplyWebkit', 'photosFirstWebkit', 'profileCircleWebkit',
+    'reconsiderWebkit',
+    'accountsApplyWebkit', 'photosFirstWebkit',
     'addressMapWebkit',
     'trentWebkit',
   ]),
@@ -49,6 +54,7 @@ export const LANES = Object.freeze({
     'doorWebkit', 'integrityWebkit', 'billingOffWebkit', 'officeWebkit', 'partiesWebkit', 'creditWebkit', 'dashboardWebkit',
     'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'accountsWebkit',
     'photosWebkit',
+    'reportDatesWebkit', 'profileCircleWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

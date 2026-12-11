@@ -14,8 +14,12 @@
 // GOOGLE_MAP_HOSTS): the Maps script, its tiles and Places. A walk that needs Google answers it in
 // the browser with a route of its own, added after this one, and tells the guard
 // (guard.answered); noSupabaseLeft then also asserts that no request for a Google map host left.
+// Google's speech and text to speech hosts (GOOGLE_VOICE_HOSTS) are stopped the same way and
+// counted with them: a browser never asks them at all, since Trent's voice goes through our server.
 import assert from 'node:assert/strict';
-import { isGoogleMapHost } from './realServices.mjs';
+import { isGoogleMapHost, isGoogleVoiceHost } from './realServices.mjs';
+
+const isGoogle = (h) => isGoogleMapHost(h) || isGoogleVoiceHost(h);
 
 const HOST = /(^|\.)supabase\.co$/i;
 const hostOf = (url) => { try { return new URL(url).hostname; } catch (e) { return ''; } };
@@ -23,9 +27,9 @@ const hostOf = (url) => { try { return new URL(url).hostname; } catch (e) { retu
 export async function blockSupabase(ctx) {
   const seen = []; const kept = new Set();
   const google = [];
-  ctx.on('request', (r) => { const h = hostOf(r.url()); if (HOST.test(h)) seen.push(r); else if (isGoogleMapHost(h)) google.push(r); });
+  ctx.on('request', (r) => { const h = hostOf(r.url()); if (HOST.test(h)) seen.push(r); else if (isGoogle(h)) google.push(r); });
   await ctx.route(/supabase\.co\//, (route) => { kept.add(route.request()); return route.abort(); });
-  await ctx.route((url) => isGoogleMapHost(url.hostname), (route) => { kept.add(route.request()); return route.abort(); });
+  await ctx.route((url) => isGoogle(url.hostname), (route) => { kept.add(route.request()); return route.abort(); });
   const guard = {
     answered: (request) => { kept.add(request); },
     left: () => seen.filter((r) => !kept.has(r)).map((r) => `${r.method()} ${hostOf(r.url())}${new URL(r.url()).pathname}`),
@@ -41,5 +45,5 @@ export function noSupabaseLeft(ctx, tag = '') {
   const guard = ctx && ctx.__noSupabase;
   assert.ok(guard, `${tag}: the context stops supabase.co requests (blockSupabase)`);
   assert.deepEqual(guard.left(), [], `${tag}: no request left the browser for a supabase.co host`);
-  assert.deepEqual(guard.googleLeft(), [], `${tag}: no request left the browser for a Google map or places host`);
+  assert.deepEqual(guard.googleLeft(), [], `${tag}: no request left the browser for a Google map, places or speech host`);
 }

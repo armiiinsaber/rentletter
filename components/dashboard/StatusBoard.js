@@ -71,13 +71,13 @@ export default function StatusBoard({ tiles, now, filter, onFilter, paths, onJum
       </>
     );
     return live
-      ? <a key={key} href={actionHref(item, paths)} onClick={jump(item)} className={`${cls} sb-link`} data-tile={key} data-tile-live="" aria-label={`${n} ${label.toLowerCase()}. ${act}`}>{body}</a>
-      : <button key={key} {...filterBtn(key)} className={cls} data-tile={key}>{body}</button>;
+      ? <a key={key} href={actionHref(item, paths)} onClick={jump(item)} className={`${cls} sb-link`} data-tile={key} data-trent={`dash.tile.${key}`} data-tile-live="" aria-label={`${n} ${label.toLowerCase()}. ${act}`}>{body}</a>
+      : <button key={key} {...filterBtn(key)} className={cls} data-tile={key} data-trent={`dash.tile.${key}`}>{body}</button>;
   };
   // Nothing waiting on the realtor: under 1024 the compact row stands for the four tiles.
   const calm = !(t.toSend > 0) && !(t.toCheck > 0);
   const fig = (key, n, label, one) => (
-    <button key={key} {...filterBtn(key)} className="sb-fig" data-fig={key} aria-label={`${n} ${n === 1 ? one : label.toLowerCase()}`}>
+    <button key={key} {...filterBtn(key)} className="sb-fig" data-fig={key} aria-label={`${n} ${n === 1 ? one : label.toLowerCase()}`} data-trent={`dash.tile.${key}`}>
       <span className="sb-fig-n">{n}</span><span className="sb-fig-l">{label}</span>
     </button>
   );

@@ -143,31 +143,57 @@ alone (`lib/parties.js` landlordPartyFacts, landlordFacts;
 ## Trent (the voice helper)
 
 Trent is the Door drawn as a character (`components/trent`, `lib/trent`,
-`pages/api/trent.js`): a realtor holds the talk control, or the Right Option
-key, and Trent points at, fills or presses what is on screen. Build 1 knows
-the listing form alone.
+`pages/api/trent.js`, `pages/api/trent/transcribe.js`,
+`pages/api/trent/speak.js`): a realtor holds the talk control, or the Right
+Option key, and Trent points at, fills or presses what is on screen. It knows
+the listing form and the dashboard's Listings view.
 
 - Who sees it: `TRENT_FOR_EVERYONE` in `lib/trent/access.js` is the one
   switch. While it is false, only a realtor whose browser also holds a founder
-  office session, and the shell asks the route once a browser session.
+  office session, and the shell asks the route once a browser session. All
+  three routes ask the same gate and refuse a tenant only login.
 - No screenshots: a page registers its own fields and actions
   (`useTrentScreen`, `lib/trent/registry.js`), each element carries
   `data-trent`, and only ids under an allowed prefix leave the page
-  (`lib/trent/rules.js` cleanSnapshot). Never register applicant data,
-  documents, ID details, screening results, Fit data, tenant names or a token.
+  (`lib/trent/rules.js` cleanSnapshot: `listing.` and `dash.`). Never register
+  applicant data, documents, ID details, screening results, Fit data, tenant
+  names or a token. The dashboard registers its four tiles (label and count),
+  its listing cards by their place on the page (address, rent, stage, never a
+  listing's id), New listing and the tabs, as fields of type info, which are
+  read and pointed at and never filled.
 - The server and the browser run the same checks on every tool call
   (`checkCalls`). Trent never fills the photos or the address, never runs a
   confirm action (it rings the control and waits for the realtor's own tap),
-  and opens only the routes in `ROUTES`.
+  and opens only the routes in `ROUTES`. New listing is not a confirm action:
+  Trent presses it and carries the same request on in the form.
 - Trent never says that Rentletter or Trent verified anything. Nothing of a
   turn is logged or stored; the turns live in the page's memory.
-- Speech sits behind `listen` and `speak` in `lib/trent/speech.js`. The model
-  is one constant, `TRENT_MODEL` in `lib/trent/prompt.js`. The name is
-  `profiles.assistant_name` (db/033), Trent by default.
+- Ears, in this order (`listen` in `lib/trent/speech.js`): a recording sent to
+  our server (`/api/trent/transcribe`, Google Speech to Text, English (Canada)
+  first), then the browser's own recognition, then the text field. The sound
+  is never stored or logged, in the browser or on the server.
+- Voice (`speak`): `TRENT_VOICE` in `lib/trent/speech.js` is `'device'` or
+  `'google'` (`GOOGLE_VOICE` names the one voice, through `/api/trent/speak`).
+  The voice is woken inside the press and inside the release. The server only
+  key is `GOOGLE_VOICE_KEY`, read in `lib/trent/voice.js` alone.
+- A reply is one or two sentences and 25 words at most, cut at the end of a
+  sentence on the server and again in the browser (`shortReply`). Trent is
+  never silent: every failure has a line of its own, shown and said
+  (`FAILED` in `lib/trent/rules.js`, `LIMIT_LINE` in `lib/trent/limit.js`).
+- The bubble sits above the talk control, 300px at most, never over what is
+  ringed, put away by a tap, gone four seconds after the voice.
+- The character's small moments (a nod, eyes that follow, a look around, a
+  sleepy look, a hop, a blink that keeps no beat) are transform and opacity
+  only and none happens under reduced motion (`components/trent/TrentDoor.js`).
+- The model is one constant, `TRENT_MODEL` in `lib/trent/prompt.js`. The name
+  is `profiles.assistant_name` (db/033; db/034 lets it hold the letters of any
+  alphabet), Trent by default.
 - Signal red on Trent: the talk control and the listening opening only. The
-  rings are ink. Tests fake the speech and the model
+  rings are ink. Tests fake the microphone, the speech, the model and Google's
+  speech hosts, which the test guard blocks
   (`tests/routes/trentWebkit.test.mjs`, `tests/routes/trent.test.mjs`,
-  `tests/trent.test.mjs`).
+  `tests/trent.test.mjs`, `tests/trentVoice.test.mjs`,
+  `tests/helpers/fakeVoice.mjs`).
 
 ## Brand tokens
 
