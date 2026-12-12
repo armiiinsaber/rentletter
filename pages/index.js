@@ -15,7 +15,7 @@ import HomeDoor from '../components/brand/HomeDoor';
 // one true, is in the commit.
 const HERO_HEADLINE = ['The rental application,', 'rebuilt for realtors.'];
 const META_TITLE = 'Rentletter: the rental application, rebuilt for realtors';
-const META_DESCRIPTION = 'Tenants apply from one link and Rentletter reads every document before you open it, ranked against your listing. For realtors in Ontario and BC.';
+const META_DESCRIPTION = 'Tenants apply from one link and Rentletter reads every document before you open it, ranked against your listing. Built for realtors.';
 const OG_IMAGE = 'https://rentletter.ca/brand/kit/Rentletter-Brand-Kit/social/rentletter-og-1200x630.png'; // the brand kit's (scripts/brand/kit.mjs)
 const DEMO_MAIL = `mailto:info@rentletter.ca?subject=${encodeURIComponent('Rentletter demo request')}&body=${encodeURIComponent('Hi Rentletter team,\n\nI would like to book a 15 minute demo of Rentletter.\n\nMy brokerage: \nMy preferred time: \n\nThanks!')}`;
 const BLOCKS = [
@@ -263,11 +263,9 @@ export default function Home() {
 
               {/* LEFT · text */}
               <div className="lp-hero-text">
+                {/* The red rule alone: no label, and no place, above the headline. */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 28 }}>
                   <span className="rl-rule-draw" style={{ height: 2, background: C.red, borderRadius: 1, display: 'block' }} />
-                  <span style={{ fontSize: 11, color: C.redText, fontWeight: 700, letterSpacing: '0.14em', textTransform: 'uppercase' }}>
-                    Ontario and BC
-                  </span>
                 </div>
 
                 <h1 className="rl-serif lp-h1" style={{
@@ -508,10 +506,10 @@ export default function Home() {
                 <FooterCol title="Company" links={[['Compliance', '/compliance'], ['Privacy', '/privacy'], ['Terms', '/terms'], ['Tenant profile', '/my-application']]} />
                 <FooterCol title="Contact" links={[['info@rentletter.ca', 'mailto:info@rentletter.ca']]} />
               </div>
-              {/* Three facts, a dot between them drawn in the gap and clipped where a line wraps: no line
+              {/* Two facts, a dot between them drawn in the gap and clipped where a line wraps: no line
                   starts or ends with a dot, and no fact breaks across lines. */}
               <div className="lp-legal" style={{ marginTop: 'clamp(32px, 4vw, 48px)', paddingTop: 24, borderTop: `1px solid ${C.rule}`, fontSize: 12.5, color: C.inkMute }}>
-                <span>© {new Date().getFullYear()} Rentletter</span><span>Ontario &amp; BC, Canada</span><span>Not legal advice</span>
+                <span>© {new Date().getFullYear()} Rentletter</span><span>Not legal advice</span>
               </div>
             </div>
           </footer>

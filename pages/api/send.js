@@ -134,7 +134,7 @@ The Rentletter desk
                     ${emailLogoHtml(undefined, 66)}
                   </td>
                   <td align="right" style="font-family: 'Inter', sans-serif; font-size: 12px; color: #86868b;">
-                    Ontario and BC · Not legal advice
+                    Not legal advice
                   </td>
                 </tr>
               </table>

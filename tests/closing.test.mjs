@@ -41,7 +41,7 @@ test('19: no em or en dash, as a character or an entity, in any file under lib a
   assert.ok(builders.length >= 10, `email builders found: ${builders.length}`);
   for (const p of builders) { const s = read(p); assert.equal(/[—–]|&mdash;|&ndash;/.test(s), false, `${p} carries a dash`); }
   const send = read('pages/api/send.js');
-  assert.match(send, /Apply in seconds: open your profile/); assert.match(send, /fresh link, no password needed/); assert.match(send, /\nThe Rentletter desk\n/); assert.match(send, /Ontario and BC · Not legal advice/);
+  assert.match(send, /Apply in seconds: open your profile/); assert.match(send, /fresh link, no password needed/); assert.match(send, /\nThe Rentletter desk\n/); assert.match(send, /\n\s+Not legal advice\n/); assert.doesNotMatch(send, /Ontario and BC/);
   assert.match(read('lib/tenantEmails.js'), /ignore this email; nothing changes/);
 });
 
