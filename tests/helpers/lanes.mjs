@@ -56,12 +56,17 @@
 // the realtor's request (tests/routes/verifyRequestWebkit.test.mjs, port 3211) in lane a, the
 // founder's queue with the result and the landlord's report (verifyOfficeWebkit, port 3212) in
 // lane b, and the tenant's consent (verifyTenantWebkit, port 3213) in lane c.
+// edit-check-copy added three walks of the edit check on a credit report, one a lane again so the
+// lanes stay level: a clean report (tests/routes/editCheckCleanWebkit.test.mjs, port 3214) in
+// lane a, an edited one with Ask for a fresh download (editCheckFreshWebkit, port 3215) in lane b,
+// and a photo (editCheckPhotoWebkit, port 3216) in lane c.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
     'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'touchWebkit',
     'eveningWebkit',
     'verifyRequestWebkit',
+    'editCheckCleanWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
@@ -70,12 +75,14 @@ export const LANES = Object.freeze({
     'applyWebkit', 'accountsWebkit',
     'reportDatesWebkit', 'profileCircleWebkit',
     'verifyOfficeWebkit',
+    'editCheckFreshWebkit',
   ]),
   c: Object.freeze([
     'trentWebkit', 'addressMapWebkit', 'photosFirstWebkit', 'accountsApplyWebkit', 'reconsiderWebkit',
     'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'photosWebkit',
     'tenantPolishWebkit',
     'verifyTenantWebkit',
+    'editCheckPhotoWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

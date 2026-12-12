@@ -68,6 +68,7 @@ import { CREDIT_ONLY_LINE } from '../../lib/stateLabels';
 import { partyFacts, INVITE_CARD } from '../../lib/parties';
 import { Pending } from '../brand/Loader';
 import RentletterCheck from '../verification/RentletterCheck';
+import EditCheck from '../documentCheck/EditCheck';
 import useCredits from '../verification/useCredits';
 
 // One row of the Details fold. The label holds one line on the left edge; the value holds the right
@@ -1177,6 +1178,10 @@ export default function ListingView({ initialProfile, initialListing, initialApp
           {/* The Rentletter check: the request (1 credit, behind its own confirm sheet), its state,
               and what Rentletter confirmed, apart from the realtor's own confirmations above. */}
           <RentletterCheck applicant={a} credits={credits} onChanged={async () => { await refreshApplicant(a.linkId); await reloadCredits(); }} />
+
+          {/* Checked for edits: what the edit check found in the credit report the tenant uploaded,
+              in its own block, apart from every verified label. For the realtor only. */}
+          <EditCheck applicant={a} />
 
           <ApplicantDocIntel
             listingId={listing.id}

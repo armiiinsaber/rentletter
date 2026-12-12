@@ -575,3 +575,28 @@
 --   events.type: the file makes sure verification_done, verification_incomplete and
 --     verification_withdrawn are accepted, reading the list out of events_type_check and adding
 --     whichever is missing at the end, as db/report-snapshots.sql does.
+
+-- ── Edit checks on a credit report (db/037-document-checks.sql) ──────────────────────────────
+--   public.document_checks   one row each time a credit report a tenant uploads is checked for
+--     edits (lib/documentCheck, pages/api/documents). Never rewritten (trigger
+--     document_checks_no_update): a new upload is a new row.
+--     id             uuid primary key
+--     profile_id     uuid not null        references profiles(id) on delete cascade (the realtor)
+--     application_id uuid not null        references applications(id) on delete cascade
+--     link_id        uuid not null        references listing_applicants(id) on delete cascade
+--     document_id    uuid not null        the held file's row, applicant_documents.id (no foreign key)
+--     result         text not null        CHECK (result IN ('no_signs', 'looks_edited', 'could_not_check'))
+--     reasons        text[] not null      CHECK document_checks_reasons_check: codes from the fixed
+--                                         list of lib/documentCheck/rules.js REASONS, never free text
+--     age_days       integer              whole days between the report's date and the upload
+--     mismatch       text                 CHECK (mismatch IN ('name', 'address', 'name_address'))
+--     check_version  integer not null     CHECK (check_version >= 1)
+--     checked_at     timestamptz not null default now()
+--     UNIQUE (document_id, check_version) document_checks_one_per_upload.
+--     Indexes: document_checks_link_idx (link_id, checked_at), document_checks_profile_idx,
+--     document_checks_application_idx.
+--   No column holds a file, text from one, a name, an address, a date or a figure of the report.
+--   Row level security is on. A realtor reads the checks of their own applications
+--     (document_checks_select_own, profile_id = auth.uid()) and writes none: rows are written by
+--     the server routes with the service role. Nothing is granted to anon.
+--   events.type is unchanged by this file.

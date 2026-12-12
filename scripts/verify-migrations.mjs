@@ -19,6 +19,8 @@
 //                         then 035 (the one column, and again)
 //                         then 036 (consent, the append only credit ledger, checks, answers and attempts:
 //                         the rules the file holds are each broken on purpose and must be refused, then again)
+//                         then 037 (the edit checks: what a row may hold, that a realtor reads their own and
+//                         cannot read another realtor's, then again)
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
@@ -80,6 +82,7 @@ const FILES = {
   m034: 'db/034-trent-name-letters.sql',
   m035: 'db/035-profile-shares-opened.sql',
   m036: 'db/036-verification.sql',
+  m037: 'db/037-document-checks.sql',
   reportSnapshots: 'db/report-snapshots.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
@@ -2055,6 +2058,7 @@ async function pathA() {
   await runReportSnapshots(db, 'A31');
   await run035(db, 'A32');
   await run036(db, 'A33');
+  await run037(db, 'A34');
   await db.close();
 }
 
@@ -2237,6 +2241,113 @@ async function run033(db, tag) {
 // changes, no other constraint of any table, and a name stored under db/033's rule is kept.
 // Then the file again: nothing is different.
 const RULE_033 = "CHECK (assistant_name IS NULL OR (assistant_name ~ '^[A-Za-z0-9 '']{1,24}$' AND assistant_name ~ '[A-Za-z0-9]'))";
+// ── db/037-document-checks.sql ───────────────────────────────────────────────────────
+// The edit check on a credit report. One table, proved on a real Postgres by doing the things
+// it must refuse:
+//   a result is one of the three, a reason is one of the fixed codes (no free text can be
+//     stored), the mismatch is which of the two differed, and no column holds a file, a name, an
+//     address, a date of the report or a figure of it
+//   a row is never rewritten, and one upload is checked once a version
+//   row level security: a realtor reads the checks of their own applications and none of another
+//     realtor's, and writes nothing; anon holds nothing
+// then the file again, an applicant and a realtor deleted, and the file where the base tables are not.
+const V037 = { app1: 'f0370000-0000-4000-8000-000000000001', app2: 'f0370000-0000-4000-8000-000000000002', mine1: 'f0370000-0000-4000-8000-000000000011', mine2: 'f0370000-0000-4000-8000-000000000012', theirs: 'f0370000-0000-4000-8000-000000000019', doc1: 'f0370000-0000-4000-8000-0000000000d1', doc2: 'f0370000-0000-4000-8000-0000000000d2', doc3: 'f0370000-0000-4000-8000-0000000000d3' };
+async function catalog037(db) {
+  return {
+    columns: await rows(db, "SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'document_checks' ORDER BY ordinal_position"),
+    constraints: await rows(db, "SELECT c.conname, pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE r.relname = 'document_checks' ORDER BY c.conname"),
+    indexes: await rows(db, "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'document_checks' ORDER BY indexname"),
+    policies: await rows(db, "SELECT policyname, cmd, roles::text AS roles, qual, with_check FROM pg_policies WHERE schemaname = 'public' AND tablename = 'document_checks' ORDER BY policyname"),
+    triggers: await rows(db, "SELECT t.tgname, pg_get_triggerdef(t.oid) AS def FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal AND c.relname = 'document_checks' ORDER BY t.tgname"),
+    grants: await rows(db, "SELECT grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'document_checks' AND grantee IN ('anon', 'authenticated') ORDER BY grantee, privilege_type"),
+    rls: await one(db, "SELECT relrowsecurity FROM pg_class WHERE relname = 'document_checks'"),
+    events: await one(db, "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'events_type_check'"),
+  };
+}
+async function run037(db, tag) {
+  check(!(await hasTable(db, 'document_checks')), `${tag}0: no document_checks before the file`);
+  await step(db, `${tag}1`, FILES.m037);
+  const cat = await catalog037(db);
+  check(cat.rls === true, `${tag}1: document_checks is there with row level security on`);
+  check(same(cat.columns.map((c) => c.column_name), ['id', 'profile_id', 'application_id', 'link_id', 'document_id', 'result', 'reasons', 'age_days', 'mismatch', 'check_version', 'checked_at']), `${tag}1: a row is the application, the upload, the result, the reasons, the age note, the mismatch note, the version and the time`, JSON.stringify(cat.columns.map((c) => c.column_name)));
+  const content = cat.columns.filter((c) => /(^|_)(file|bytes|content|text|body|name|address|score|balance|amount|figure|date|hash|path)(_|$)/i.test(c.column_name));
+  check(content.length === 0 && !cat.columns.some((c) => c.data_type === 'bytea' || c.data_type === 'jsonb'), `${tag}1: no column for a file, its content or a figure of the report`, JSON.stringify(content));
+  check(cat.grants.filter((g) => g.grantee === 'anon').length === 0, `${tag}1: anon holds no privilege on it`);
+  check(same(cat.grants.filter((g) => g.grantee === 'authenticated').map((g) => g.privilege_type), ['SELECT']), `${tag}1: authenticated may only read it`, JSON.stringify(cat.grants));
+  check(same(cat.policies.map((p) => `${p.policyname}:${p.cmd}`), ['document_checks_select_own:SELECT']), `${tag}1: one policy, a read of the realtor's own`, JSON.stringify(cat.policies));
+  // The codes the constraint accepts are the codes the application writes, no more and no fewer.
+  const { REASON_CODES, RESULTS, MISMATCHES } = await import('../lib/documentCheck/rules.js');
+  const inDef = (name) => [...String((cat.constraints.find((c) => c.conname === name) || {}).def).matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]).sort();
+  check(same(inDef('document_checks_reasons_check'), [...REASON_CODES].sort()), `${tag}1: the reasons the table accepts are lib/documentCheck/rules.js REASONS`, JSON.stringify(inDef('document_checks_reasons_check')));
+  check(same(inDef('document_checks_result_check'), [...RESULTS].sort()) && same(inDef('document_checks_mismatch_check'), [...MISMATCHES].sort()), `${tag}1: and so are the three results and the three mismatches`);
+
+  for (const [id, n] of [[V037.app1, 'D1'], [V037.app2, 'D2']]) await db.query('INSERT INTO public.applications (id, application_number, full_name) VALUES ($1, $2, $3)', [id, `RL-2026-V037-${n}`, `Tenant ${n}`]);
+  for (const [id, listing, a] of [[V037.mine1, ID.live, V037.app1], [V037.mine2, ID.live, V037.app2], [V037.theirs, ID.theirs, V037.app1]]) await db.query('INSERT INTO public.listing_applicants (id, listing_id, application_id) VALUES ($1, $2, $3)', [id, listing, a]);
+  const add = (profile, a, l, doc, result, reasons, more = {}) => db.query('INSERT INTO public.document_checks (profile_id, application_id, link_id, document_id, result, reasons, age_days, mismatch, check_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [profile, a, l, doc, result, reasons, more.age ?? null, more.mismatch ?? null, more.version ?? 1]);
+  const refusedAdd = async (...args) => { try { await add(...args); return ''; } catch (e) { return e.message || String(e); } };
+
+  // ── what a row may hold ──
+  await add(ID.me, V037.app1, V037.mine1, V037.doc1, 'looks_edited', ['saved_again', 'different_font'], { age: 45, mismatch: 'address' });
+  await add(ID.me, V037.app1, V037.mine1, V037.doc2, 'no_signs', ['made_once', 'one_set_of_fonts', 'nothing_over_text']);
+  await add(ID.other, V037.app1, V037.theirs, V037.doc3, 'could_not_check', ['photo']);
+  check((await one(db, 'SELECT count(*)::int FROM public.document_checks WHERE link_id = $1', [V037.mine1])) === 2, `${tag}2: a second upload is a second row, and both are kept`);
+  check(/document_checks_result_check/.test(await refusedAdd(ID.me, V037.app2, V037.mine2, V037.doc1, 'edited', [])), `${tag}2: a result is one of the three`);
+  for (const words of [['Saved again after it was made'], ['saved_again', 'Score 712 on a 300 to 900 scale'], ['Jordan Sample']]) check(/document_checks_reasons_check/.test(await refusedAdd(ID.me, V037.app2, V037.mine2, V037.doc1, 'looks_edited', words)), `${tag}2: a reason is a code from the list, never free text (${JSON.stringify(words)})`);
+  check(/document_checks_mismatch_check/.test(await refusedAdd(ID.me, V037.app2, V037.mine2, V037.doc1, 'no_signs', [], { mismatch: 'Casey Otherperson' })), `${tag}2: the mismatch is which of the two differed, never a value`);
+  check(/document_checks_age_check/.test(await refusedAdd(ID.me, V037.app2, V037.mine2, V037.doc1, 'no_signs', [], { age: -3 })), `${tag}2: the age is a count of days`);
+  check(/document_checks_version_check/.test(await refusedAdd(ID.me, V037.app2, V037.mine2, V037.doc1, 'no_signs', [], { version: 0 })), `${tag}2: a check carries its version`);
+  check(/document_checks_one_per_upload/.test(await refusedAdd(ID.me, V037.app1, V037.mine1, V037.doc1, 'no_signs', [])), `${tag}2: one upload is checked once a version`);
+  await add(ID.me, V037.app1, V037.mine1, V037.doc1, 'could_not_check', ['history_unclear'], { version: 2 });
+  check((await one(db, 'SELECT count(*)::int FROM public.document_checks WHERE document_id = $1', [V037.doc1])) === 2, `${tag}2: and again by a later version, beside the first`);
+  check(/never rewritten/.test(await refused(db, "UPDATE public.document_checks SET result = 'no_signs' WHERE document_id = $1", [V037.doc1])), `${tag}2: a row is never rewritten`);
+  check(/never rewritten/.test(await refused(db, "UPDATE public.document_checks SET reasons = '{}' WHERE document_id = $1", [V037.doc1])), `${tag}2: nor its reasons`);
+
+  // ── row level security ──
+  const asUser = async (uid, fn) => { await db.exec(`SET request.jwt.claim.sub = '${uid}'; SET ROLE authenticated`); try { return await fn(); } finally { await db.exec('RESET ROLE; RESET request.jwt.claim.sub'); } };
+  const asAnon = async (fn) => { await db.exec('SET ROLE anon'); try { return await fn(); } finally { await db.exec('RESET ROLE'); } };
+  check((await asUser(ID.me, () => one(db, 'SELECT count(*)::int FROM public.document_checks'))) === 3, `${tag}3: a realtor reads the checks of their own applications`);
+  check((await asUser(ID.me, () => one(db, 'SELECT count(*)::int FROM public.document_checks WHERE link_id = $1', [V037.theirs]))) === 0 && (await asUser(ID.me, () => one(db, 'SELECT count(*)::int FROM public.document_checks WHERE profile_id = $1', [ID.other]))) === 0, `${tag}3: and cannot read another realtor's checks, asked for by applicant or by realtor`);
+  check((await asUser(ID.other, () => one(db, 'SELECT count(*)::int FROM public.document_checks'))) === 1 && (await asUser(ID.other, () => one(db, 'SELECT count(*)::int FROM public.document_checks WHERE link_id = $1', [V037.mine1]))) === 0, `${tag}3: the other realtor reads their one, and none of the first realtor's`);
+  check(same(await asUser(ID.other, () => rows(db, 'SELECT result FROM public.document_checks')), [{ result: 'could_not_check' }]), `${tag}3: on the same application, each realtor sees only their own result`);
+  check(/permission denied/.test(await asUser(ID.me, () => refusedAdd(ID.me, V037.app2, V037.mine2, V037.doc2, 'no_signs', []))), `${tag}3: a realtor cannot write a check past the server`);
+  check(/permission denied/.test(await asUser(ID.me, () => refused(db, "UPDATE public.document_checks SET result = 'no_signs'"))), `${tag}3: nor change one`);
+  check(/permission denied/.test(await asUser(ID.me, () => refused(db, 'DELETE FROM public.document_checks'))), `${tag}3: nor delete one`);
+  for (const sql of ['SELECT count(*) FROM public.document_checks', 'DELETE FROM public.document_checks', "INSERT INTO public.document_checks (profile_id, application_id, link_id, document_id, result, check_version) SELECT profile_id, application_id, link_id, gen_random_uuid(), 'no_signs', 1 FROM public.document_checks LIMIT 1"]) check(/permission denied/.test(await asAnon(() => refused(db, sql))), `${tag}3: anon is refused (${sql.split(' ')[0]})`);
+  check((await one(db, "SELECT has_function_privilege('authenticated', p.oid, 'EXECUTE') FROM pg_proc p WHERE p.proname = 'document_checks_keep'")) === false, `${tag}3: the trigger's function is nobody's to call`);
+
+  // ── the file again ──
+  const held = await rows(db, 'SELECT * FROM public.document_checks ORDER BY id');
+  await step(db, `${tag}4 (037 again)`, FILES.m037);
+  check(same(await catalog037(db), cat), `${tag}4: a second run leaves every column, constraint, index, policy, trigger and grant as they were, and the timeline's types too`);
+  check(same(await rows(db, 'SELECT * FROM public.document_checks ORDER BY id'), held), `${tag}4: and every row`);
+  check(/never rewritten/.test(await refused(db, "UPDATE public.document_checks SET result = 'no_signs'")) && (await asUser(ID.other, () => one(db, 'SELECT count(*)::int FROM public.document_checks'))) === 1, `${tag}4: the rules still hold after it`);
+
+  // ── an applicant leaves a listing, an application is deleted: the checks go with them ──
+  await db.query('DELETE FROM public.listing_applicants WHERE id = $1', [V037.theirs]);
+  check((await one(db, 'SELECT count(*)::int FROM public.document_checks WHERE profile_id = $1', [ID.other])) === 0 && (await one(db, 'SELECT count(*)::int FROM public.document_checks')) === 3, `${tag}5: an applicant taken off a listing takes that listing's checks, and no other`);
+  await db.query('DELETE FROM public.listing_applicants WHERE id = ANY($1)', [[V037.mine1, V037.mine2]]);
+  await db.query('DELETE FROM public.applications WHERE id = ANY($1)', [[V037.app1, V037.app2]]);
+  check((await one(db, 'SELECT count(*)::int FROM public.document_checks')) === 0, `${tag}5: and deleting the application leaves none`);
+
+  // ── a realtor's account is deleted; and the file where the base tables are not ──
+  const fresh = new PGlite();
+  try {
+    await fresh.exec(read(FILES.baseline)); await fresh.exec(read(FILES.m037));
+    check(await hasTable(fresh, 'document_checks'), `${tag}6: on the baseline alone the file runs and makes its table`);
+    const p = '99999999-0000-4000-8000-000000000037', l = '99999999-0000-4000-8000-000000000137', a = '99999999-0000-4000-8000-000000000237', j = '99999999-0000-4000-8000-000000000337';
+    await fresh.query("INSERT INTO public.profiles (id, email) VALUES ($1, 'gone037@example.com')", [p]);
+    await fresh.query("INSERT INTO public.listings (id, profile_id, name) VALUES ($1, $2, 'Unit')", [l, p]);
+    await fresh.query("INSERT INTO public.applications (id, application_number, full_name) VALUES ($1, 'RL-2026-V037-G', 'Tenant G')", [a]);
+    await fresh.query('INSERT INTO public.listing_applicants (id, listing_id, application_id) VALUES ($1, $2, $3)', [j, l, a]);
+    await fresh.query("INSERT INTO public.document_checks (profile_id, application_id, link_id, document_id, result, check_version) VALUES ($1, $2, $3, gen_random_uuid(), 'no_signs', 1)", [p, a, j]);
+    await fresh.query('DELETE FROM public.profiles WHERE id = $1', [p]);
+    check((await one(fresh, 'SELECT count(*)::int FROM public.document_checks')) === 0, `${tag}6: the checks go when the realtor's account is deleted`);
+  } finally { await fresh.close(); }
+  const empty = new PGlite();
+  try { let said = null; try { await empty.exec(read(FILES.m037)); } catch (e) { said = e.message || String(e); } check(/must exist first/.test(String(said)) && (await one(empty, "SELECT to_regclass('public.document_checks') IS NULL")) === true, `${tag}7: where profiles, applications and listing_applicants are not there the file says so and creates nothing`, String(said)); }
+  finally { await empty.close(); }
+}
+
 // ── db/036-verification.sql ──────────────────────────────────────────────────────────
 // Consent, credits and Rentletter checks. Five tables and the rules the file holds in the
 // database itself, proved here on a real Postgres by doing the things they must refuse:

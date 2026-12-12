@@ -30,6 +30,8 @@
 // of turns in the realtor's minute with it); the answer
 // always carries what Trent's route asked the model so far. The walk opens its founder office
 // session through the office's own sign in, with ADMIN_PASSWORD from the environment.
+// GET /__fake/checks?on=1 says db/037-document-checks.sql has run (on=0: not yet), and answers the
+// edit checks as the database holds them (the edit check walks, tests/helpers/editCheckWalk.mjs).
 // GET /__fake/state?assistant=1 says db/033-trent-assistant-name.sql has run (assistant=0: not yet).
 // GET /__fake/state?letters=1 says db/034-trent-name-letters.sql has run too (letters=0: not yet,
 // so the database refuses a name with an accent as db/033's check does).
@@ -662,6 +664,16 @@ http.createServer(async (req, res) => {
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ on: !!t.verification_checks, balance: balanceOf((t.credit_ledger || []).filter((r) => r.profile_id === USER.id)), consents: t.verification_consents || [], ledger: t.credit_ledger || [], checks: t.verification_checks || [], answers: t.verification_answers || [], attempts: t.verification_attempts || [] }));
     return;
+  }
+  // TEST ONLY. The edit check on a credit report (db/037-document-checks.sql, lib/documentCheck).
+  // Until a walk says the file has run its table is not there, so nothing is checked and nothing
+  // of the feature shows. GET /__fake/checks?on=1 puts the table there (empty), on=0 takes it
+  // away; either way it answers { on, rows } as the database holds them.
+  if (req.url.startsWith('/__fake/checks')) {
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    if (q.get('on') === '1' && !t.document_checks) t.document_checks = [];
+    if (q.get('on') === '0') delete t.document_checks;
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ on: !!t.document_checks, rows: t.document_checks || [] })); return;
   }
   // TEST ONLY: GET /__fake/promo?code=spring-2027 makes a live invitation code (pages/join/[code].js),
   // a 30 day trial for Dana; the join code page's layout is measured on it.

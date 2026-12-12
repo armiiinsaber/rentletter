@@ -17,6 +17,8 @@
 // a legible date within 90 days, and (when the tenant added it as one, `expect`) it reads as a
 // credit report. A refused file is never written to the bucket: its bytes end with this request,
 // and document_rejected is recorded for the realtor's listing with the reason.
+// A credit report that is kept is then checked for edits (lib/documentCheck, db/037): the answer
+// is stored for the realtor, never a second copy of the file.
 import { kvReady, kvGetJson, kvSetJson, reqKey, stagingKey, isDocReqToken, STAGING_TTL } from '../../../lib/docRequest';
 import { isSupabaseConfigured } from '../../../lib/supabase/server';
 import { getSupabaseAdminClient } from '../../../lib/supabase/admin';
@@ -27,6 +29,7 @@ import { storeAnalyzedDocuments, kindOf } from '../../../lib/documentStore';
 import { creditRejection, CREDIT_KIND } from '../../../lib/creditShared';
 import { recordForListing } from '../../../lib/events';
 import { fileFacts } from '../../../lib/documentFile';
+import { checkUpload } from '../../../lib/documentCheck/run';
 
 // One document per request → a single base64 file (client-capped at ~3MB raw ≈ 4MB base64, under
 // Vercel's 4.5MB body cap). ONE Claude vision call: allow a modest duration for multi-page PDFs.
@@ -145,6 +148,11 @@ export default async function handler(req, res) {
     const firstOfSubmission = Object.keys(staging.items).length === 0;
     const stored = await storeAnalyzedDocuments(admin, { profileId: listing.profile_id, listingId: rec.listingId, linkId: rec.linkId, applicationId: application.id || rec.applicationId || null, applicantName: application.full_name || null, uploadedBy: 'tenant', replace: firstOfSubmission, partyId: rec.partyId || null, files: [{ mime, bytes: Buffer.from(data, 'base64'), kind: kindOf(run.documents[0]), hash: facts.hash }] });
     documentId = stored && Array.isArray(stored.ids) ? stored.ids[0] || null : null;
+    // A credit report the applicant uploaded is checked for edits, here, from the bytes this
+    // request holds (lib/documentCheck/run.js): in memory, at no cost, asking no model. Only the
+    // answer is stored, under the held file's own row; the tenant is told nothing of it, and the
+    // upload never fails over it. Nothing runs where db/037-document-checks.sql has not.
+    if (documentId && !rec.partyId) await checkUpload(admin, { bytes: Buffer.from(data, 'base64'), mime, document: run.documents[0], application, profileId: listing.profile_id, linkId: rec.linkId, documentId });
   }
 
   // Stage ONLY the extracted facts for this file (no images, no raw bytes).

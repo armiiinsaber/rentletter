@@ -183,7 +183,7 @@ export const defaultExtraction = (filename) => {
   const applicantName = named ? named[1].trim() : 'Test Person';
   if (/letter/.test(f)) return { filename, documentType: 'employment letter', unrecognized: false, extracted: { applicantName, employer: 'Northwind Sample Clinic Inc.', employmentType: 'Full-time', jobTitle: 'Clinic Coordinator', startDate: 'March 1, 2023', annualSalaryPrinted: 85000, documentDate: 'August 25, 2026' }, notes: 'Signed.' };
   if (/credit/.test(f)) {
-    const extracted = { applicantName, provider: 'Equifax', reportDate: /stale/.test(f) ? daysAgo(120) : /nodate/.test(f) ? null : daysAgo(10), creditScore: 712, scoreScale: '300 to 900', openAccounts: 4, collections: 0, bankruptcyOrProposal: false, latePayments: ['2025-03'], currentAddress: '12 Sample St, Toronto' };
+    const extracted = { applicantName, provider: 'Equifax', reportDate: /stale/.test(f) ? daysAgo(120) : /aged/.test(f) ? daysAgo(45) : /nodate/.test(f) ? null : daysAgo(10), creditScore: 712, scoreScale: '300 to 900', openAccounts: 4, collections: 0, bankruptcyOrProposal: false, latePayments: ['2025-03'], currentAddress: '12 Sample St, Toronto' };
     if (/extra/.test(f)) Object.assign(extracted, { accountNumbers: ['4520 1234 5678 9012'], balances: [{ account: 'Visa', balance: 1200 }], previousAddresses: ['1 Old Rd'], employerHistory: ['Old Harbour Logistics'], inquiries: 3, employer: 'Old Harbour Logistics', scoreBand: 'Good' });
     return { filename, documentType: 'credit report', unrecognized: false, extracted, notes: '' };
   }

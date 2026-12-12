@@ -262,7 +262,7 @@ test('before db/036 has run: the consent line is not offered, and nothing crashe
 });
 
 test('Trent never presses Request Rentletter check or its confirm: both ids are dropped by the checks the server and the browser run', () => {
-  assert.deepEqual([...R.NEVER_PRESS], ['listing.requestCheck', 'listing.confirmCheck']);
+  assert.deepEqual([...R.NEVER_PRESS], ['listing.requestCheck', 'listing.confirmCheck', 'listing.askFresh', 'listing.confirmFresh']);
   const ui = src('components/verification/RentletterCheck.js');
   assert.match(ui, /data-trent="listing\.requestCheck" data-rentletter-request=""/); assert.match(ui, /data-trent="listing\.confirmCheck" data-rentletter-confirm=""/);
   // Even a page that registered them, as plain actions or as confirm actions, sends neither.

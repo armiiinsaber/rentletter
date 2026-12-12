@@ -156,6 +156,11 @@ through an invite link needs no account.
   file goes in the shortest lane and takes a port no other walk uses.
 - No em dash, en dash or hyphen as punctuation, in copy, comments or commit
   messages.
+- Selling copy never names Ontario and BC: the landing page, the FAQ's general
+  answers, meta and social tags, the emails' footers and the sign up flow. The
+  provinces stay wherever they are legal or functional: the terms, the privacy
+  policy, the compliance page, consent wording, province pickers, the LTB and
+  RTB forms, the province clocks and the app's own rules.
 - Layout: no line break may leave one word or a few words alone on the next
   line. Check changed copy at 320 and 390 and at the desktop widths 1440 and
   1920, in WebKit and in Chrome.
@@ -222,6 +227,48 @@ landlord's report (`lib/verification`, `pages/api/verification`,
 - Before `db/036-verification.sql` has run, every part of this stays hidden
   and the server logs one line (`lib/verification/store.js`).
 - New copy here never says "Ontario and BC".
+
+## Checked for edits (the edit check on a credit report)
+
+When a tenant uploads a credit report, the server checks the file for signs of
+editing, at no cost to anyone, and the realtor sees the answer on the applicant
+(`lib/documentCheck`, `pages/api/documents/checks.js` and `ask-fresh.js`,
+`components/documentCheck/EditCheck.js`, `db/037-document-checks.sql`).
+
+- It runs in `pages/api/upload/analyze-file.js`, after the file is held, from
+  the bytes the request already has. The file is read in memory with
+  pdfjs-dist, the one PDF library that parses it. No model is asked and
+  nothing leaves the server. Only the answer is stored: the result, coded
+  reasons, the report's age in whole days and which of the name and the address
+  differed. No file content, no text, no date and no figure of the report.
+- Exactly one of three results (`lib/documentCheck/rules.js`): "No signs of
+  editing found", "Looks edited, ask for a fresh download", "Couldn't check
+  this file". It is conservative: only a clear signal says looks edited. A weak
+  or unclear one, a photo, a scan and a file that cannot be read all say
+  couldn't check.
+- The report's age (past 30 days) and a name or address that differs from the
+  application are notes of their own. On their own they never change the
+  result.
+- Never the words fake, fraud, forged, verified or AI in a result, a label, a
+  reason, a note or an email (`BANNED_WORDS`,
+  `tests/documentCheckWords.test.mjs`).
+- The realtor sees it under the label Checked for edits, in its own block on
+  paper: no tick, no icon, no red and no ink surface, and never in the place of
+  a verified label, of Employer confirmed or of Confirmed by Rentletter. A
+  check never changes Fit or the verified label.
+- Ask for a fresh download is a real button, offered when the latest result
+  says looks edited or the report is past 30 days. Its confirm sheet sends the
+  tenant one plain email with a new upload link and no word about what was
+  found: one email an application in 24 hours. A new upload is checked again
+  and both results show. A row is never rewritten.
+- Nothing of it reaches the landlord: not the report page, the PDF, the pasted
+  text or the snapshot.
+- Trent never presses Ask for a fresh download or its confirm: both ids are on
+  `NEVER_PRESS` in `lib/trent/rules.js`.
+- Before `db/037-document-checks.sql` has run nothing is checked, nothing of
+  it shows, and the server logs one line (`lib/documentCheck/store.js`).
+- It has not been proved on real Equifax and TransUnion downloads. Until it
+  has, treat a result as a prompt to look, never as a finding.
 
 ## Trent (the voice helper)
 
