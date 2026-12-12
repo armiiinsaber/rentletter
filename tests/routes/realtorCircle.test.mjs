@@ -392,7 +392,8 @@ test('the timeline lines: a request on the asked realtor\'s, a connection on bot
   const sql = src('db/021-realtor-circle.sql');
   const listed = [...sql.split('CHECK (type IN (')[1].split('));')[0].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]);
   assert.deepEqual(listed, [...E.EVENT_TYPES], 'db/021 holds the whole vocabulary, in order');
-  assert.deepEqual(listed.slice(-6), ['circle_connection_requested', 'circle_connected', 'circle_connection_removed', 'brokerage_added', 'brokerage_confirmed', 'brokerage_disputed']);
+  // The six of the circle, then the three a Rentletter check added after them (db/036-verification.sql).
+  assert.deepEqual(listed.slice(-9), ['circle_connection_requested', 'circle_connected', 'circle_connection_removed', 'brokerage_added', 'brokerage_confirmed', 'brokerage_disputed', 'verification_done', 'verification_incomplete', 'verification_withdrawn']);
   assert.match(sql, /IF to_regclass\('public\.events'\) IS NULL THEN RETURN; END IF;/);
   assert.match(sql, /IF cdef IS NOT NULL AND cdef LIKE '%brokerage_disputed%' THEN RETURN; END IF;/);
   assert.match(sql, /CREATE UNIQUE INDEX IF NOT EXISTS circle_connections_pair_idx\s+ON public\.circle_connections \(LEAST\(requester_id, addressee_id\), GREATEST\(requester_id, addressee_id\)\);/);

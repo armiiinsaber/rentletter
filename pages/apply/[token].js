@@ -41,6 +41,7 @@ import { ageRuleFor, AGE_ROLE, ageStepValid, ageForSubmit, withdrawnForSubmit, a
 import { runSubmitChain, SAVING_COPY } from '../../lib/submitChain';
 import { ARCHIVED_LINE, ARCHIVED_CODE } from '../../lib/listingArchiveRule';
 import Loader, { Pending, ScreenLoader } from '../../components/brand/Loader';
+import ConsentBox, { useConsentReady } from '../../components/verification/ConsentBox';
 
 // ?from={prefillToken}: the invite from Pipeline (pages/api/pipeline/invite.js). Resolved on the
 // server through the service role (lib/pipeline.js readPrefill): the token maps to an application
@@ -134,6 +135,11 @@ export default function ApplyPage({ invited = null, archived = false }) {
   // saving: the number exists and the tag and mirror are on their way (lib/submitChain.js); the
   // done page shows only once the mirror answered. saveHeld: every try failed, Try again shows.
   const [status, setStatus] = useState(archived ? 'archived' : 'loading');
+  // The consent for a Rentletter check (lib/verification/consent.js): a box on the last step that
+  // starts unticked. Optional: nothing about submitting reads it. Shown only once db/036 has run
+  // (useConsentReady), and never on a sandbox link.
+  const [verificationConsent, setVerificationConsent] = useState(false);
+  const consentReady = useConsentReady(!archived);
   const [saveHeld, setSaveHeld] = useState(false);
   // The single use ticket the server handed over when the form was filled from somewhere
   // (lib/prefillRecord.js): sent with the submission, so the record of where the answers came from
@@ -480,7 +486,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
         headers: { 'Content-Type': 'application/json' },
         // The date of birth stays on this device: only the age of majority answer travels.
         // The offer to pay rent upfront goes only when this page asked for it. The name's two parts are the profile's and never go with an application.
-        body: JSON.stringify({ ...form, prepayMonths: invite?.asksPrepay ? form.prepayMonths : undefined, firstName: undefined, lastName: undefined, withdrawnFromParentalControl: withdrawnForSubmit(form, ageRule), dateOfBirth: undefined, age: undefined, ageConfirmed: ageForSubmit(form, ageRule), mode: 'application', inviteToken: token }),
+        body: JSON.stringify({ ...form, prepayMonths: invite?.asksPrepay ? form.prepayMonths : undefined, firstName: undefined, lastName: undefined, withdrawnFromParentalControl: withdrawnForSubmit(form, ageRule), dateOfBirth: undefined, age: undefined, ageConfirmed: ageForSubmit(form, ageRule), mode: 'application', inviteToken: token, verificationConsent: consentReady && !invite?.sandbox && verificationConsent === true ? true : undefined }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || json?.error || !json?.applicationNumber) {
@@ -550,6 +556,15 @@ export default function ApplyPage({ invited = null, archived = false }) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ applicationNumber: g.applicationNumber, ownerToken: g.ownerToken }),
     }).catch(() => {});
+    // 3c. The consent for a Rentletter check, when the box was ticked: the application carries the
+    // moment (pages/api/generate.js) and this records it against the application's row, now that
+    // the mirror made one. Best effort: the application stands either way.
+    if (consentReady && !invite?.sandbox && verificationConsent) {
+      fetch('/api/verification/consent', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ applicationNumber: g.applicationNumber, ownerToken: g.ownerToken, action: 'sync' }),
+      }).catch(() => {});
+    }
     // 4. Best effort: email the tenant their number and owner token, the confirmation only
     // (the /my-application recovery path depends on this email).
     if (form.email) {
@@ -771,6 +786,8 @@ export default function ApplyPage({ invited = null, archived = false }) {
         <div className="mp-step">{`Step ${n} of ${STEPS.length}: ${STEPS[n - 1].title}`}</div>
         <div className="mp-progress" aria-hidden="true"><span style={{ width: `${Math.round((n / STEPS.length) * 100)}%` }} /></div>
         <div className="mp-form">{last ? reviewCard() : fieldsFor(n)}</div>
+        {/* The consent for a Rentletter check: unticked, optional, above Submit. */}
+        {last && consentReady && !invite?.sandbox ? <ConsentBox checked={verificationConsent} onChange={setVerificationConsent} disabled={submitting} style={{ marginTop: 'var(--gap-card)' }} /> : null}
         {error && n === step && <p role="alert" className="mp-alert" style={{ marginTop: 'var(--gap-card)' }}>{noWidow(error)}</p>}
         {last ? (
           <div className="mp-actions">

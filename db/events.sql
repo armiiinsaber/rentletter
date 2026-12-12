@@ -70,7 +70,10 @@ DO $$ BEGIN
       'circle_connection_removed',
       'brokerage_added',
       'brokerage_confirmed',
-      'brokerage_disputed'
+      'brokerage_disputed',
+      'verification_done',
+      'verification_incomplete',
+      'verification_withdrawn'
     ));
   END IF;
 END $$;

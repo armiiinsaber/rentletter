@@ -11,6 +11,7 @@ import { isSandboxToken } from '../../lib/features';
 import { ageRuleFor, AGE_ROLE, submittedAge } from '../../lib/applyAge';
 import { inviteArchived, ARCHIVED_REFUSAL } from '../../lib/listingArchive';
 import { applicationPrepay } from '../../lib/tenantProfile';
+import { consentStamp } from '../../lib/verification/consent';
 
 // The listing's province, for the age rule (lib/applyAge.js): the owning realtor's, from the
 // listings row by invite token, the KV invite record when there is no row. The sandbox listing is
@@ -190,6 +191,8 @@ export default async function handler(req, res) {
     pets,
     reference1Name, reference1Relationship, reference1Contact,
     reference2Name, reference2Relationship, reference2Contact,
+    // The consent box for a Rentletter check (lib/verification/consent.js): true only when ticked.
+    verificationConsent,
   } = formData;
   // The free text "about yourself" field was removed from every form; the stored shape keeps the
   // key and writes null.
@@ -342,6 +345,10 @@ export default async function handler(req, res) {
       // ── Owner token: a secret only the tenant knows; lets them view audit log & revoke ──
       ownerToken: newOwnerToken(),
       revoked: false,
+      // The tenant's consent for a Rentletter check, when the box was ticked: the wording's
+      // version and this moment. Null otherwise. Optional: nothing above reads it, and it is
+      // recorded against the application's row by /api/verification/consent once there is one.
+      verificationConsent: consentStamp(verificationConsent === true),
       coverLetter: null, // the cover letter is no longer generated; the key stays, always null
     };
 

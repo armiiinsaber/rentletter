@@ -17,6 +17,8 @@
 //                         then report-snapshots: with no events table, on an events table whose check lacks
 //                         its two types, again, and on the checks it must leave alone,
 //                         then 035 (the one column, and again)
+//                         then 036 (consent, the append only credit ledger, checks, answers and attempts:
+//                         the rules the file holds are each broken on purpose and must be refused, then again)
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
@@ -77,6 +79,7 @@ const FILES = {
   m033: 'db/033-trent-assistant-name.sql',
   m034: 'db/034-trent-name-letters.sql',
   m035: 'db/035-profile-shares-opened.sql',
+  m036: 'db/036-verification.sql',
   reportSnapshots: 'db/report-snapshots.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
@@ -888,7 +891,7 @@ async function run021(db, tag) {
   const before = await rows(db, 'SELECT * FROM public.profiles ORDER BY id');
   const policies = await profilesPolicies(db);
   const oldTypes = typeList(read(FILES.m020)); const newTypes = typeList(read(FILES.m021));
-  check(same(newTypes, [...oldTypes, ...CIRCLE_EVENTS]), `${tag}: db/021 lists every type db/020 listed, in order, and the six new ones`);
+  check(same(newTypes, [...oldTypes, ...CIRCLE_EVENTS, ...V036_TYPES]), `${tag}: db/021 lists every type db/020 listed, in order, the six new ones, and after them the three of db/036`);
   // Four realtors of this check's own: b joined through a's invite link before the file ran.
   await db.query("INSERT INTO public.profiles (id, email, full_name) VALUES ($1, 'circle-a@example.com', 'Circle A'), ($2, 'circle-b@example.com', 'Circle B'), ($3, 'circle-c@example.com', 'Circle C'), ($4, 'circle-d@example.com', 'Circle D')", [CIR.a, CIR.b, CIR.c, CIR.d]);
   await db.query('UPDATE public.profiles SET invited_by = $2 WHERE id = $1', [CIR.b, CIR.a]);
@@ -2051,6 +2054,7 @@ async function pathA() {
   await run034(db, 'A30');
   await runReportSnapshots(db, 'A31');
   await run035(db, 'A32');
+  await run036(db, 'A33');
   await db.close();
 }
 
@@ -2233,6 +2237,239 @@ async function run033(db, tag) {
 // changes, no other constraint of any table, and a name stored under db/033's rule is kept.
 // Then the file again: nothing is different.
 const RULE_033 = "CHECK (assistant_name IS NULL OR (assistant_name ~ '^[A-Za-z0-9 '']{1,24}$' AND assistant_name ~ '[A-Za-z0-9]'))";
+// ── db/036-verification.sql ──────────────────────────────────────────────────────────
+// Consent, credits and Rentletter checks. Five tables and the rules the file holds in the
+// database itself, proved here on a real Postgres by doing the things they must refuse:
+//   the ledger is append only (no update, no delete, no truncate), and a row goes only with its realtor
+//   one request is one check and one credit: a second request finds the first, a second credit
+//     for one check is refused, a check with no credit cannot be committed, and no credit is
+//     spent on a grant that has none left or has expired
+//   a check that could not complete, or whose tenant withdrew, is refunded once, to its own grant
+//   a finished check never changes, and neither do its answers and attempts
+//   no column anywhere holds an amount of income, an employer's answer never carries one, and
+//     no column holds a recording
+//   row level security: a realtor reads their own ledger and checks and writes neither; a tenant
+//     reads and withdraws their own consent and nothing else; answers and attempts are closed to
+//     every browser role; anon holds nothing
+// then the timeline's three new types, the file again, and the file where the base tables are not.
+const V036 = { app1: 'f0360000-0000-4000-8000-000000000001', app2: 'f0360000-0000-4000-8000-000000000002', app3: 'f0360000-0000-4000-8000-000000000003', link1: 'f0360000-0000-4000-8000-000000000011', link2: 'f0360000-0000-4000-8000-000000000012', link3: 'f0360000-0000-4000-8000-000000000013', theirs: 'f0360000-0000-4000-8000-000000000019', tenant: 'f0360000-0000-4000-8000-0000000000a1', stranger: 'f0360000-0000-4000-8000-0000000000a2', tprofile: 'f0360000-0000-4000-8000-0000000000b1' };
+const V036_TABLES = ['verification_consents', 'credit_ledger', 'verification_checks', 'verification_answers', 'verification_attempts'];
+const V036_TYPES = ['verification_done', 'verification_incomplete', 'verification_withdrawn'];
+async function catalog036(db) {
+  const list = V036_TABLES.map((t) => `'${t}'`).join(', ');
+  return {
+    columns: await rows(db, `SELECT table_name, column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN (${list}) ORDER BY table_name, ordinal_position`),
+    constraints: await rows(db, `SELECT c.conname, pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE r.relname IN (${list}) ORDER BY c.conname`),
+    indexes: await rows(db, `SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename IN (${list}) ORDER BY indexname`),
+    policies: await rows(db, `SELECT tablename, policyname, cmd, roles::text AS roles, qual, with_check FROM pg_policies WHERE schemaname = 'public' AND tablename IN (${list}) ORDER BY tablename, policyname`),
+    triggers: await rows(db, `SELECT c.relname, t.tgname, pg_get_triggerdef(t.oid) AS def FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal AND c.relname IN (${list}) ORDER BY c.relname, t.tgname`),
+    grants: await rows(db, `SELECT table_name, grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name IN (${list}) AND grantee IN ('anon', 'authenticated') ORDER BY table_name, grantee, privilege_type`),
+    columnGrants: await rows(db, `SELECT table_name, column_name, grantee, privilege_type FROM information_schema.column_privileges WHERE table_schema = 'public' AND table_name = 'verification_consents' AND grantee = 'authenticated' AND privilege_type = 'UPDATE' ORDER BY column_name`),
+    rls: await rows(db, `SELECT relname, relrowsecurity FROM pg_class WHERE relname IN (${list}) ORDER BY relname`),
+    events: await one(db, "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'events_type_check'"),
+  };
+}
+async function run036(db, tag) {
+  for (const t of V036_TABLES) check(!(await hasTable(db, t)), `${tag}0: no ${t} before the file`);
+  // The timeline as a database that ran db/events.sql before this work holds it: every type of
+  // that file but the three. The verifier's own table, made here and dropped at the end.
+  const hadEvents = await hasTable(db, 'events');
+  check(!hadEvents, `${tag}0: no events table is left from an earlier step`);
+  const heldBefore = typeList(read('db/events.sql')).filter((t) => !V036_TYPES.includes(t));
+  check(heldBefore.length > 20 && V036_TYPES.every((t) => typeList(read('db/events.sql')).includes(t)), `${tag}0: db/events.sql names the three new types beside ${heldBefore.length} others`);
+  await db.exec(`CREATE TABLE public.events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), profile_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, type text NOT NULL, payload jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now(), CONSTRAINT events_type_check CHECK (type IN (${heldBefore.map((t) => `'${t}'`).join(', ')})))`);
+  for (const t of V036_TYPES) check(/events_type_check/.test(await refused(db, 'INSERT INTO public.events (profile_id, type) VALUES ($1, $2)', [ID.me, t])), `${tag}0: before the file the timeline refuses ${t}`);
+
+  await step(db, `${tag}1`, FILES.m036);
+  const cat = await catalog036(db);
+  for (const t of V036_TABLES) check(cat.rls.some((r) => r.relname === t && r.relrowsecurity === true), `${tag}1: ${t} is there with row level security on`);
+  check(cat.grants.filter((g) => g.grantee === 'anon').length === 0, `${tag}1: anon holds no privilege on any of the five tables`);
+  check(same(cat.grants.filter((g) => g.grantee === 'authenticated').map((g) => `${g.table_name}:${g.privilege_type}`), ['credit_ledger:SELECT', 'verification_checks:SELECT', 'verification_consents:SELECT']), `${tag}1: authenticated may only read the ledger, the checks and the consents`, JSON.stringify(cat.grants));
+  check(same(cat.columnGrants.map((g) => g.column_name), ['withdrawn_at']), `${tag}1: and may update one column of a consent, withdrawn_at`, JSON.stringify(cat.columnGrants));
+  check(same(cat.policies.map((p) => `${p.tablename}:${p.policyname}:${p.cmd}`), ['credit_ledger:credit_ledger_select_own:SELECT', 'verification_checks:verification_checks_select_own:SELECT', 'verification_consents:verification_consents_select_own:SELECT', 'verification_consents:verification_consents_withdraw_own:UPDATE']), `${tag}1: four policies, none on answers or attempts`, JSON.stringify(cat.policies.map((p) => p.policyname)));
+  const money = cat.columns.filter((c) => /income|salary|wage|earn|amount|pay|dollar|recording|audio|transcript|voice/i.test(c.column_name));
+  check(money.length === 0, `${tag}1: no column for an amount of income, and none for a recording`, JSON.stringify(money));
+  check(same(cat.columns.filter((c) => c.table_name === 'credit_ledger').map((c) => c.column_name), ['id', 'profile_id', 'delta', 'reason', 'actor', 'grant_id', 'check_id', 'expires_at', 'note', 'created_at']), `${tag}1: a ledger row is the realtor, the change, the reason, who made it, the time and a grant's expiry`);
+  for (const fn of ['request_verification_check', 'credit_balance']) for (const role of ['anon', 'authenticated']) check((await one(db, `SELECT has_function_privilege('${role}', p.oid, 'EXECUTE') FROM pg_proc p WHERE p.proname = '${fn}'`)) === false, `${tag}1: ${role} may not call ${fn}`);
+  const eventsNow = [...String(cat.events).matchAll(/'([a-z0-9_]+)'::text/g)].map((m) => m[1]);
+  check(same(eventsNow, [...heldBefore, ...V036_TYPES]), `${tag}1: the timeline keeps every type it had, in order, and gains the three at the end`);
+
+  // The people: three applicants on a listing of ID.me's, one on a listing of ID.other's.
+  for (const [id, n] of [[V036.app1, 'V1'], [V036.app2, 'V2'], [V036.app3, 'V3']]) await db.query('INSERT INTO public.applications (id, application_number, full_name) VALUES ($1, $2, $3)', [id, `RL-2026-V036-${n}`, `Tenant ${n}`]);
+  for (const [id, listing, a] of [[V036.link1, ID.live, V036.app1], [V036.link2, ID.live, V036.app2], [V036.link3, ID.live, V036.app3], [V036.theirs, ID.theirs, V036.app1]]) await db.query('INSERT INTO public.listing_applicants (id, listing_id, application_id) VALUES ($1, $2, $3)', [id, listing, a]);
+  const req = async (profile, l) => one(db, 'SELECT public.request_verification_check($1, $2)', [profile, l]);
+  const balance = (profile = ID.me) => one(db, 'SELECT public.credit_balance($1)', [profile]);
+  const ledger = () => rows(db, 'SELECT reason, delta, actor FROM public.credit_ledger WHERE profile_id = $1 ORDER BY created_at, id', [ID.me]);
+
+  // ── consent ──
+  check((await req(ID.me, V036.link1)).status === 'no_consent', `${tag}2: no consent, no check`);
+  check(/verification_consents_version_check/.test(await refused(db, "INSERT INTO public.verification_consents (application_id, consent_version) VALUES ($1, 'latest')", [V036.app1])), `${tag}2: a consent carries a version`);
+  const consent1 = await one(db, "INSERT INTO public.verification_consents (application_id, consent_version) VALUES ($1, '2026-12-12.1') RETURNING id", [V036.app1]);
+  check(/verification_consents_one_active/.test(await refused(db, "INSERT INTO public.verification_consents (application_id, consent_version) VALUES ($1, '2026-12-12.1')", [V036.app1])), `${tag}2: one consent in force an application`);
+  check(/never rewritten/.test(await refused(db, "UPDATE public.verification_consents SET consent_version = '2027-01-01.1' WHERE id = $1", [consent1])), `${tag}2: a consent's version is never rewritten`);
+  check(/never rewritten/.test(await refused(db, "UPDATE public.verification_consents SET consented_at = now() - interval '1 day' WHERE id = $1", [consent1])), `${tag}2: nor its moment`);
+
+  // ── credits: grant, spend, no double spend ──
+  check((await req(ID.me, V036.link1)).status === 'no_credit', `${tag}3: consent but no credit, no check`);
+  check((await one(db, 'SELECT count(*)::int FROM public.verification_checks')) === 0 && (await one(db, 'SELECT count(*)::int FROM public.credit_ledger')) === 0, `${tag}3: and nothing was written`);
+  check(/credit_ledger_grant_shape/.test(await refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor) VALUES ($1, 0, 'grant', 'founder')", [ID.me])), `${tag}3: a grant is at least one credit`);
+  check(/credit_ledger_reason_check|names its check/.test(await refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor) VALUES ($1, 5, 'gift', 'founder')", [ID.me])), `${tag}3: a reason is grant, check_requested or refund`);
+  const grant = await one(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, expires_at) VALUES ($1, 2, 'grant', 'founder', now() + interval '90 days') RETURNING id", [ID.me]);
+  check((await balance()) === 2, `${tag}3: a grant of 2 is a balance of 2`);
+  check((await req(ID.other, V036.link1)).status === 'not_found', `${tag}3: another realtor cannot ask for a check on this applicant`);
+  check((await req(ID.me, V036.theirs)).status === 'not_found', `${tag}3: nor this realtor on another realtor's listing`);
+  const first = await req(ID.me, V036.link1);
+  check(first.status === 'requested' && !!first.check_id, `${tag}3: the request makes a check`);
+  check((await balance()) === 1 && same(await ledger(), [{ reason: 'grant', delta: 2, actor: 'founder' }, { reason: 'check_requested', delta: -1, actor: 'realtor' }]), `${tag}3: and spends exactly one credit`);
+  const again = await req(ID.me, V036.link1);
+  check(again.status === 'already' && again.check_id === first.check_id, `${tag}3: a second request (a double tap, a second tab) gets the same check back`);
+  check((await balance()) === 1 && (await one(db, 'SELECT count(*)::int FROM public.verification_checks')) === 1, `${tag}3: and spends nothing more`);
+  check(/credit_ledger_one_spend_per_check/.test(await refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, grant_id, check_id) VALUES ($1, -1, 'check_requested', 'realtor', $2, $3)", [ID.me, grant, first.check_id])), `${tag}3: a second credit for one check is refused`);
+  check(/credit_ledger_spend_shape/.test(await refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, grant_id, check_id) VALUES ($1, -2, 'check_requested', 'realtor', $2, $3)", [ID.me, grant, first.check_id])), `${tag}3: a check costs one credit, never two`);
+  check(/verification_checks_one_open/.test(await refused(db, 'INSERT INTO public.verification_checks (profile_id, application_id, consent_id) VALUES ($1, $2, $3)', [ID.me, V036.app1, consent1])), `${tag}3: one open check an applicant a realtor`);
+  // A check with no credit behind it cannot be committed.
+  const consent2 = await one(db, "INSERT INTO public.verification_consents (application_id, consent_version) VALUES ($1, '2026-12-12.1') RETURNING id", [V036.app2]);
+  let bare = null;
+  try { await db.exec(`BEGIN; INSERT INTO public.verification_checks (profile_id, application_id, consent_id) VALUES ('${ID.me}', '${V036.app2}', '${consent2}'); COMMIT;`); } catch (e) { bare = e.message; await db.exec('ROLLBACK'); }
+  check(/needs the credit that paid for it/.test(String(bare)), `${tag}3: a check with no credit cannot be committed`, String(bare));
+  check((await one(db, 'SELECT count(*)::int FROM public.verification_checks')) === 1, `${tag}3: and none was kept`);
+  check(/has not consented/.test(await refused(db, 'INSERT INTO public.verification_checks (profile_id, application_id, consent_id) VALUES ($1, $2, $3)', [ID.me, V036.app3, consent2])), `${tag}3: a check stands on a consent for its own application`);
+
+  // ── the ledger is append only ──
+  check(/append only/.test(await refused(db, 'UPDATE public.credit_ledger SET delta = 500 WHERE id = $1', [grant])), `${tag}4: a ledger row is never updated`);
+  check(/append only/.test(await refused(db, "UPDATE public.credit_ledger SET expires_at = now() + interval '10 years' WHERE id = $1", [grant])), `${tag}4: not even its expiry`);
+  check(/append only/.test(await refused(db, 'DELETE FROM public.credit_ledger WHERE profile_id = $1', [ID.me])), `${tag}4: and never deleted`);
+  check(/append only/.test(await refused(db, 'TRUNCATE public.credit_ledger')), `${tag}4: nor truncated`);
+  check((await one(db, 'SELECT count(*)::int FROM public.credit_ledger')) === 2 && (await balance()) === 1, `${tag}4: every row is as it was`);
+
+  // ── the founder's work: answers and attempts, and no amount of income ──
+  check(/verification_answers_question_check/.test(await refused(db, "INSERT INTO public.verification_answers (check_id, party, question, answer) VALUES ($1, 'employer', 'income', '85000')", [first.check_id])), `${tag}5: no question about income exists`);
+  check(/verification_answers_question_check/.test(await refused(db, "INSERT INTO public.verification_answers (check_id, party, question, answer) VALUES ($1, 'employer', 'paid_on_time', 'yes')", [first.check_id])), `${tag}5: a landlord's question is not an employer's`);
+  for (const answer of ['Clerk, $85,000', 'Clerk at 85k', 'About 85,000 a year', '70000 dollars']) check(/verification_answers_no_amount/.test(await refused(db, "INSERT INTO public.verification_answers (check_id, party, question, answer) VALUES ($1, 'employer', 'role_title', $2)", [first.check_id, answer])), `${tag}5: an employer's answer never carries an amount ("${answer}")`);
+  await db.query("INSERT INTO public.verification_answers (check_id, party, question, answer) VALUES ($1, 'employer', 'works_there_now', 'yes'), ($1, 'employer', 'start_date', 'March 2023'), ($1, 'landlord', 'rented_from', '2021')", [first.check_id]);
+  check(/verification_answers_one_per_question/.test(await refused(db, "INSERT INTO public.verification_answers (check_id, party, question, answer) VALUES ($1, 'employer', 'works_there_now', 'no')", [first.check_id])), `${tag}5: one answer a question`);
+  check(/verification_attempts_outcome_check/.test(await refused(db, "INSERT INTO public.verification_attempts (check_id, party, outcome) VALUES ($1, 'employer', 'recorded')", [first.check_id])), `${tag}5: an attempt's outcome is one of the five`);
+  await db.query("INSERT INTO public.verification_attempts (check_id, party, outcome, note) VALUES ($1, 'employer', 'voicemail', 'Left a message'), ($1, 'employer', 'reached', null)", [first.check_id]);
+  check(/verification_checks_employer_source_set/.test(await refused(db, "UPDATE public.verification_checks SET employer_phone = '416 555 0100' WHERE id = $1", [first.check_id])), `${tag}5: a phone number is kept with where it came from`);
+  await db.query("UPDATE public.verification_checks SET status = 'in_progress', employer_phone = '416 555 0100', employer_phone_source = 'independent' WHERE id = $1", [first.check_id]);
+  check(/never goes back/.test(await refused(db, "UPDATE public.verification_checks SET status = 'requested' WHERE id = $1", [first.check_id])), `${tag}5: a check never goes back to requested`);
+  check(/never change/.test(await refused(db, 'UPDATE public.verification_checks SET profile_id = $2 WHERE id = $1', [first.check_id, ID.other])), `${tag}5: nor to another realtor`);
+
+  // ── could not complete: the reason, the refund, and a finished check stays as it is ──
+  check(/verification_checks_incomplete_reason/.test(await refused(db, "UPDATE public.verification_checks SET status = 'could_not_complete' WHERE id = $1", [first.check_id])), `${tag}6: could not complete needs its one line why`);
+  check(/only a check that could not complete/.test(await refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, grant_id, check_id) VALUES ($1, 1, 'refund', 'founder', $2, $3)", [ID.me, grant, first.check_id])), `${tag}6: a check still open is not refunded`);
+  await db.query("UPDATE public.verification_checks SET status = 'could_not_complete', reason = 'Neither number answered after three calls.' WHERE id = $1", [first.check_id]);
+  check((await balance()) === 2 && same(await ledger(), [{ reason: 'grant', delta: 2, actor: 'founder' }, { reason: 'check_requested', delta: -1, actor: 'realtor' }, { reason: 'refund', delta: 1, actor: 'founder' }]), `${tag}6: could not complete refunds the credit by itself`);
+  check(/credit_ledger_one_refund_per_check/.test(await refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, grant_id, check_id) VALUES ($1, 1, 'refund', 'founder', $2, $3)", [ID.me, grant, first.check_id])), `${tag}6: and only once`);
+  check((await one(db, 'SELECT finished_at IS NOT NULL FROM public.verification_checks WHERE id = $1', [first.check_id])) === true, `${tag}6: the check carries when it finished`);
+  check(/finished check never changes/.test(await refused(db, "UPDATE public.verification_checks SET status = 'done' WHERE id = $1", [first.check_id])), `${tag}6: a finished check never changes`);
+  check(/finished check never changes/.test(await refused(db, "UPDATE public.verification_checks SET reason = 'Something else.' WHERE id = $1", [first.check_id])), `${tag}6: nor its reason`);
+  check(/keeps its answers and attempts/.test(await refused(db, "INSERT INTO public.verification_answers (check_id, party, question, answer) VALUES ($1, 'employer', 'hours', 'full_time')", [first.check_id])), `${tag}6: no answer is added to it`);
+  check(/keeps its answers and attempts/.test(await refused(db, "UPDATE public.verification_answers SET answer = 'no' WHERE check_id = $1", [first.check_id])), `${tag}6: none is changed`);
+  check(/keeps its answers and attempts/.test(await refused(db, 'DELETE FROM public.verification_attempts WHERE check_id = $1', [first.check_id])), `${tag}6: and no attempt is removed`);
+
+  // ── done stays on record; withdrawing stops what has not finished and refunds it ──
+  const done = await req(ID.me, V036.link1);
+  check(done.status === 'requested' && done.check_id !== first.check_id && (await balance()) === 1, `${tag}7: a new request after one that could not complete is a new check and a new credit`);
+  await db.query("INSERT INTO public.verification_answers (check_id, party, question, answer) VALUES ($1, 'employer', 'works_there_now', 'yes')", [done.check_id]);
+  await db.query("UPDATE public.verification_checks SET status = 'done' WHERE id = $1", [done.check_id]);
+  check((await balance()) === 1, `${tag}7: a check that is done keeps its credit`);
+  const open2 = await req(ID.me, V036.link2);
+  check(open2.status === 'requested' && (await balance()) === 0, `${tag}7: the second applicant's check takes the last credit`);
+  await db.query("INSERT INTO public.verification_consents (application_id, consent_version) VALUES ($1, '2026-12-12.1')", [V036.app3]);
+  check((await req(ID.me, V036.link3)).status === 'no_credit', `${tag}7: with zero credits nothing is requested`);
+  // A check and a credit written by hand, past the function, on a grant with nothing left.
+  const consent3 = await one(db, 'SELECT id FROM public.verification_consents WHERE application_id = $1 AND withdrawn_at IS NULL', [V036.app3]);
+  let empty0 = null;
+  try { await db.exec(`BEGIN; WITH c AS (INSERT INTO public.verification_checks (profile_id, application_id, consent_id) VALUES ('${ID.me}', '${V036.app3}', '${consent3}') RETURNING id) INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, grant_id, check_id) SELECT '${ID.me}', -1, 'check_requested', 'realtor', '${grant}', id FROM c; COMMIT;`); } catch (e) { empty0 = e.message; await db.exec('ROLLBACK'); }
+  check(/no credit left|is not this realtor/.test(String(empty0)), `${tag}7: a credit cannot be spent on a grant that has none left, even by hand`, String(empty0));
+  check((await balance()) === 0 && (await one(db, 'SELECT count(*)::int FROM public.verification_checks WHERE application_id = $1', [V036.app3])) === 0, `${tag}7: and nothing of it was kept`);
+  await db.query('UPDATE public.verification_consents SET withdrawn_at = now() WHERE id = $1', [consent2]);
+  check((await one(db, 'SELECT status FROM public.verification_checks WHERE id = $1', [open2.check_id])) === 'withdrawn', `${tag}7: withdrawing consent stops the check that had not finished`);
+  check((await balance()) === 1 && (await ledger()).at(-1).reason === 'refund' && (await ledger()).at(-1).actor === 'tenant', `${tag}7: and refunds its credit`);
+  await db.query('UPDATE public.verification_consents SET withdrawn_at = now() WHERE id = $1', [consent1]);
+  check((await one(db, 'SELECT status FROM public.verification_checks WHERE id = $1', [done.check_id])) === 'done' && (await balance()) === 1, `${tag}7: a finished check stays on record when its consent is withdrawn later, with no refund`);
+  check(/stays withdrawn/.test(await refused(db, 'UPDATE public.verification_consents SET withdrawn_at = NULL WHERE id = $1', [consent1])), `${tag}7: a withdrawn consent stays withdrawn`);
+  check((await req(ID.me, V036.link1)).status === 'no_consent', `${tag}7: and no new check is made on it`);
+  await db.query("INSERT INTO public.verification_consents (application_id, consent_version) VALUES ($1, '2026-12-12.2')", [V036.app1]);
+  check((await one(db, 'SELECT count(*)::int FROM public.verification_consents WHERE application_id = $1', [V036.app1])) === 2, `${tag}7: consenting again is a new row; the withdrawn one is kept`);
+
+  // ── expiry: what is left of a grant goes with it, and nothing else ──
+  await db.exec("SET session_replication_role = replica; UPDATE public.credit_ledger SET created_at = now() - interval '100 days', expires_at = now() - interval '10 days' WHERE reason = 'grant'; SET session_replication_role = origin;");
+  check((await balance()) === 0, `${tag}8: an expired grant leaves a balance of zero, never less`);
+  check((await req(ID.me, V036.link1)).status === 'no_credit', `${tag}8: and nothing is spent on it`);
+  const open3 = (await db.query("INSERT INTO public.credit_ledger (profile_id, delta, reason, actor) VALUES ($1, 3, 'grant', 'founder') RETURNING id", [ID.me])).rows[0].id;
+  check((await balance()) === 3, `${tag}8: a grant with no end is counted on its own`);
+  check(/credit_ledger_expiry_after/.test(await refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, expires_at) VALUES ($1, 3, 'grant', 'founder', now() - interval '1 day')", [ID.me])), `${tag}8: a grant cannot be made already expired`);
+  void open3;
+
+  // ── row level security ──
+  const asUser = async (uid, fn) => { await db.exec(`SET request.jwt.claim.sub = '${uid}'; SET ROLE authenticated`); try { return await fn(); } finally { await db.exec('RESET ROLE; RESET request.jwt.claim.sub'); } };
+  const asAnon = async (fn) => { await db.exec('SET ROLE anon'); try { return await fn(); } finally { await db.exec('RESET ROLE'); } };
+  check((await asUser(ID.me, () => one(db, 'SELECT count(*)::int FROM public.credit_ledger'))) === (await one(db, 'SELECT count(*)::int FROM public.credit_ledger WHERE profile_id = $1', [ID.me])), `${tag}9: a realtor reads their own ledger`);
+  check((await asUser(ID.other, () => one(db, 'SELECT count(*)::int FROM public.credit_ledger'))) === 0 && (await asUser(ID.other, () => one(db, 'SELECT count(*)::int FROM public.verification_checks'))) === 0, `${tag}9: another realtor reads none of it, and none of the checks`);
+  check((await asUser(ID.me, () => one(db, 'SELECT count(*)::int FROM public.verification_checks'))) === 3, `${tag}9: a realtor reads their own checks`);
+  check(/permission denied/.test(await asUser(ID.me, () => refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor) VALUES ($1, 100, 'grant', 'founder')", [ID.me]))), `${tag}9: a realtor cannot grant themselves a credit`);
+  check(/permission denied/.test(await asUser(ID.me, () => refused(db, "UPDATE public.verification_checks SET status = 'done' WHERE profile_id = $1", [ID.me]))), `${tag}9: nor change a check`);
+  check(/permission denied/.test(await asUser(ID.me, () => refused(db, 'SELECT public.request_verification_check($1, $2)', [ID.me, V036.link3]))), `${tag}9: nor call the request function past the server`);
+  for (const t of ['verification_answers', 'verification_attempts']) for (const sql of [`SELECT count(*) FROM public.${t}`, `DELETE FROM public.${t}`]) check(/permission denied/.test(await asUser(ID.me, () => refused(db, sql))), `${tag}9: authenticated is refused on ${t} (${sql.split(' ')[0]})`);
+  for (const t of V036_TABLES) check(/permission denied/.test(await asAnon(() => refused(db, `SELECT count(*) FROM public.${t}`))), `${tag}9: anon is refused on ${t}`);
+  // The tenant: an account (db/031) whose profile owns the first application.
+  if ((await one(db, "SELECT to_regclass('auth.users') IS NOT NULL")) === true) await db.query("INSERT INTO auth.users (id, email, raw_app_meta_data) VALUES ($1, 'tenant036@mail.ca', '{\"account_kind\":\"tenant\"}'), ($2, 'stranger036@mail.ca', '{\"account_kind\":\"tenant\"}')", [V036.tenant, V036.stranger]);
+  await db.query("INSERT INTO public.tenant_profiles (id, email, email_key, facts, profile_revision, auth_user_id) VALUES ($1, 'tenant036@mail.ca', 'k036', '{}', 1, $2)", [V036.tprofile, V036.tenant]);
+  await db.query('UPDATE public.applications SET tenant_profile_id = $1 WHERE id = $2', [V036.tprofile, V036.app1]);
+  check((await asUser(V036.tenant, () => one(db, 'SELECT count(*)::int FROM public.verification_consents'))) === 2, `${tag}9: a tenant reads the consents of their own application`);
+  check((await asUser(V036.stranger, () => one(db, 'SELECT count(*)::int FROM public.verification_consents'))) === 0 && (await asUser(ID.me, () => one(db, 'SELECT count(*)::int FROM public.verification_consents'))) === 0, `${tag}9: another tenant reads none, and neither does a realtor`);
+  check(/permission denied/.test(await asUser(V036.tenant, () => refused(db, "UPDATE public.verification_consents SET consent_version = '2030-01-01.1'"))), `${tag}9: a tenant cannot rewrite a consent`);
+  check(/permission denied/.test(await asUser(V036.tenant, () => refused(db, "INSERT INTO public.verification_consents (application_id, consent_version) VALUES ($1, '2026-12-12.1')", [V036.app2]))), `${tag}9: nor make one past the server`);
+  await asUser(V036.stranger, () => db.query('UPDATE public.verification_consents SET withdrawn_at = now() WHERE withdrawn_at IS NULL'));
+  check((await one(db, 'SELECT count(*)::int FROM public.verification_consents WHERE application_id = $1 AND withdrawn_at IS NULL', [V036.app1])) === 1, `${tag}9: another tenant's withdrawal touches nothing`);
+  await asUser(V036.tenant, () => db.query('UPDATE public.verification_consents SET withdrawn_at = now() WHERE withdrawn_at IS NULL'));
+  check((await one(db, 'SELECT count(*)::int FROM public.verification_consents WHERE application_id = $1 AND withdrawn_at IS NULL', [V036.app1])) === 0 && (await one(db, 'SELECT count(*)::int FROM public.verification_consents WHERE application_id = $1 AND withdrawn_at IS NULL', [V036.app3])) === 1, `${tag}9: the tenant withdraws their own consent, and only their own`);
+  for (const t of V036_TYPES) await db.query('INSERT INTO public.events (profile_id, type) VALUES ($1, $2)', [ID.me, t]);
+  check((await one(db, `SELECT count(*)::int FROM public.events WHERE type IN (${V036_TYPES.map((t) => `'${t}'`).join(', ')})`)) === 3, `${tag}9: the timeline takes the three new types`);
+
+  // ── the file again ──
+  const shape = await catalog036(db);
+  const held = {}; for (const t of V036_TABLES) held[t] = await rows(db, `SELECT * FROM public.${t} ORDER BY id`);
+  await step(db, `${tag}10 (036 again)`, FILES.m036);
+  check(same(await catalog036(db), shape), `${tag}10: a second run leaves every column, constraint, index, policy, trigger and grant as they were`);
+  for (const t of V036_TABLES) check(same(await rows(db, `SELECT * FROM public.${t} ORDER BY id`), held[t]), `${tag}10: and every row of ${t}`);
+  check((await balance()) === 3 && /append only/.test(await refused(db, 'DELETE FROM public.credit_ledger')), `${tag}10: the rules still hold after it`);
+
+  // ── an applicant is deleted, then the realtor: the ledger lets go, then goes with its realtor ──
+  await db.query('DELETE FROM public.applications WHERE id = $1', [V036.app2]);
+  check((await one(db, 'SELECT count(*)::int FROM public.verification_checks WHERE application_id = $1', [V036.app2])) === 0 && (await balance()) === 3, `${tag}11: deleting an applicant takes their checks, and the balance is what it was`);
+  check((await one(db, "SELECT count(*)::int FROM public.credit_ledger WHERE reason <> 'grant' AND check_id IS NULL")) === 2, `${tag}11: the two ledger rows of that check stay, without it`);
+  // Put back what this function added (the rows of ID.me are needed by nothing after it).
+  await db.exec('SET session_replication_role = replica');
+  try {
+    for (const t of ['verification_attempts', 'verification_answers', 'credit_ledger', 'verification_checks', 'verification_consents']) await db.exec(`DELETE FROM public.${t}`);
+    await db.query('DELETE FROM public.listing_applicants WHERE id = ANY($1)', [[V036.link1, V036.link2, V036.link3, V036.theirs]]);
+    await db.query('DELETE FROM public.applications WHERE id = ANY($1)', [[V036.app1, V036.app2, V036.app3]]);
+    await db.query('DELETE FROM public.tenant_profiles WHERE id = $1', [V036.tprofile]);
+    await db.exec('DROP TABLE public.events');
+    if ((await one(db, "SELECT to_regclass('auth.users') IS NOT NULL")) === true) await db.query('DELETE FROM auth.users WHERE id = ANY($1)', [[V036.tenant, V036.stranger]]);
+  } finally { await db.exec('SET session_replication_role = origin'); }
+
+  // ── a realtor's account is deleted: the ledger goes with it, and only then ──
+  const fresh = new PGlite();
+  try {
+    await fresh.exec(read(FILES.baseline)); await fresh.exec(read(FILES.m036));
+    check((await one(fresh, "SELECT to_regclass('public.events') IS NULL")) === true && (await hasTable(fresh, 'credit_ledger')), `${tag}12: with no events table and no tenant accounts the file still runs, and makes its five tables`);
+    check((await one(fresh, "SELECT count(*)::int FROM pg_policies WHERE tablename = 'verification_consents'")) === 0, `${tag}12: the tenant's policies wait for the tenant accounts`);
+    const p = '99999999-0000-4000-8000-000000000036';
+    await fresh.query("INSERT INTO public.profiles (id, email) VALUES ($1, 'gone@example.com')", [p]);
+    await fresh.query("INSERT INTO public.credit_ledger (profile_id, delta, reason, actor) VALUES ($1, 5, 'grant', 'founder')", [p]);
+    check(/append only/.test(await refused(fresh, 'DELETE FROM public.credit_ledger')), `${tag}12: while the realtor is there the row cannot be deleted`);
+    await fresh.query('DELETE FROM public.profiles WHERE id = $1', [p]);
+    check((await one(fresh, 'SELECT count(*)::int FROM public.credit_ledger')) === 0, `${tag}12: it goes when the realtor's account is deleted`);
+  } finally { await fresh.close(); }
+  const empty = new PGlite();
+  try { let said = null; try { await empty.exec(read(FILES.m036)); } catch (e) { said = e.message || String(e); } check(/must exist first/.test(String(said)) && (await one(empty, "SELECT to_regclass('public.credit_ledger') IS NULL")) === true, `${tag}13: where profiles, listings and applications are not there the file says so and creates nothing`, String(said)); }
+  finally { await empty.close(); }
+}
+
 // ── db/035-profile-shares-opened.sql ───────────────────────────────────────────────────────────
 // One nullable column on tenant_profiles, shares_opened_at, with its comment. No existing row
 // moves, no other column, constraint or view changes, the view a realtor facing read goes through

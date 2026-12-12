@@ -66,6 +66,9 @@ import TenantAuthForm from '../components/tenant/TenantAuthForm';
 import ConfirmBanner from '../components/tenant/ConfirmBanner';
 import AccountSettings from '../components/tenant/AccountSettings';
 import SwitchSide from '../components/SwitchSide';
+import ConsentWithdraw from '../components/verification/ConsentWithdraw';
+import ConsentCard from '../components/verification/ConsentCard';
+import { WITHDRAWN_TEXT } from '../lib/verification/consent';
 
 const LS_APP = 'rentletter_app_number';
 const LS_TOKEN = 'rentletter_owner_token';
@@ -86,6 +89,10 @@ export default function MyProfile() {
   // Whether accounts can be used (db/031 has run): the answer of the profile route to a request
   // with no session. Until it says yes the entry is the emailed link alone.
   const [accounts, setAccounts] = useState(false);
+  // The link in the email a realtor's Ask for consent sends (pages/api/verification/ask-consent.js):
+  // the application and the tenant's own key to it. The key leaves the address bar at once; the
+  // page then shows the consent box for that one application. Opening it changes nothing.
+  const [consentFor, setConsentFor] = useState(null);
 
   const loadProfile = async () => {
     const r = await fetch('/api/tenant/profile');
@@ -97,6 +104,7 @@ export default function MyProfile() {
   useEffect(() => {
     if (!router.isReady) return;
     const q = router.query;
+    if (q.consent && q.token) { setConsentFor({ rl: String(q.consent).toUpperCase(), token: String(q.token) }); setPhase('consent'); router.replace('/my-application', undefined, { shallow: true }); return; }
     // Legacy email deep link → that application's page (the token leaves the URL there).
     if (q.app && q.token) { router.replace(`/my-application/${String(q.app).toUpperCase()}?token=${encodeURIComponent(String(q.token))}`); return; }
     const flags = {
@@ -158,6 +166,20 @@ export default function MyProfile() {
   );
 
   if (phase === 'boot') return shell('My profile · Rentletter', null, <ScreenLoader label="Opening your profile" />);
+
+  // ── the consent for a Rentletter check, from the email's link: the box for that application ──
+  if (phase === 'consent' && consentFor) {
+    return shell('Rentletter check · Rentletter', <a href="/my-application" className="mp-link">My profile</a>, (
+      <div className="mp-stack" data-consent-page="">
+        <div className="rl-card mp-card">
+          <Eyebrow>Your application</Eyebrow>
+          <h1 className="mp-h1" style={{ marginTop: 'var(--gap-line)' }}>{noWidow('Your realtor asked for a Rentletter check.')}</h1>
+          <p className="mp-p" style={{ marginTop: 'var(--gap-line)' }}>{noWidow('It is your choice. Your application stays as it is either way, and nothing changes until you tick the box and save.')}</p>
+        </div>
+        <ConsentCard applicationNumber={consentFor.rl} ownerToken={consentFor.token} away={<div className="rl-card mp-card"><p className="mp-note" data-consent-away="">{noWidow('This application cannot be opened from this link any more. Open your profile to see your applications.')}</p></div>} />
+      </div>
+    ));
+  }
 
   // ── the entry page: one card, the email, the link; the legacy pair on a second card ──
   // With accounts: the sign in, with its way to the emailed link and to a new account. A person
@@ -291,6 +313,12 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
   const f = profile.facts || null;
   const empty = noFacts(f);
   const apps = profile.applications || [];
+  // Withdraw the consent for a Rentletter check on one application (POST /api/tenant/profile
+  // withdraw-consent). It throws with the line to show; the row then says it was withdrawn.
+  const withdrawConsent = async (applicationNumber) => {
+    await post({ action: 'withdraw-consent', applicationNumber });
+    setProfile((x) => ({ ...x, applications: (x.applications || []).map((a) => (a.applicationNumber === applicationNumber ? { ...a, consent: { ...(a.consent || {}), ready: true, given: false, endedAt: new Date().toISOString() } } : a)) }));
+  };
   const p = personal.data && !personal.data.failed ? personal.data : null;
   const vault = store.vault && !store.vault.failed ? store.vault : null;
   const strength = p ? p.strength : null;
@@ -616,6 +644,10 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
                               {sent ? <span className="tp-app-line">{noWidow(sent)}</span> : null}
                               {a.updatedAt ? <span className="tp-app-line">{`Edited ${dateLong(a.updatedAt)}`}</span> : null}
                               {a.referral && <span className="tp-app-line">{noWidow(`Shared with ${a.referral.toName || 'another realtor'} by ${a.referral.fromName || 'your realtor'} with your approval.`)}</span>}
+                              {/* The consent for a Rentletter check on this application, once given: Withdraw
+                                  consent, behind its confirm step (components/verification/ConsentWithdraw.js). */}
+                              {a.consent && a.consent.ready && a.consent.given ? <ConsentWithdraw compact at={a.consent.at} onWithdraw={() => withdrawConsent(a.applicationNumber)} /> : null}
+                              {a.consent && a.consent.ready && !a.consent.given && a.consent.endedAt ? <span className="tp-app-line" data-consent-withdrawn="">{noWidow(WITHDRAWN_TEXT)}</span> : null}
                               <span className="tp-app-num">
                                 <span data-application-number="">{a.applicationNumber}</span>
                                 <button type="button" className="tp-app-copy" onClick={() => copyNumber(a.applicationNumber)} aria-label={`Copy application number ${a.applicationNumber}`} data-copy-number="">Copy</button>

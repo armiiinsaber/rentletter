@@ -123,6 +123,12 @@ await stack.db.storage.from('applicant-documents').upload('realtor-2/J9/d9.pdf',
 const { mintRequest, kvSetJson } = await import('../../lib/docRequest.js');
 const { newOwnerToken } = await import('../../lib/applicationIds.js');
 globalThis.__rlFakeStackFor = stack;
+// TEST ONLY. db/036-verification.sql (consent, credits and Rentletter checks): until a walk says it
+// has run (GET /__fake/verification?on=1, below) its five tables are not there, so the
+// application's own paths for a file that has not run are the ones walked. The rules the file
+// holds in the database with triggers and functions are tests/helpers/fakeVerification.mjs.
+const { verificationRules, verificationTables } = await import('./fakeVerification.mjs');
+stack.db.rules.push(verificationRules());
 // TEST ONLY. The listing photos (db/028-listing-details-photos.sql): the fake bucket hands out a
 // link this server answers itself (GET /__fake/photo/<path>, below), so a browser in a walk can
 // draw what was stored. Nothing here exists in the real application.
@@ -632,6 +638,37 @@ http.createServer(async (req, res) => {
     }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ photos: [...t.listing_photos].sort((a, b) => a.position - b.position).map((r) => ({ ...r, base64: bucket[r.storage_path] ? bucket[r.storage_path].bytes.toString('base64') : null })), objects: Object.keys(bucket).length })); return;
+  }
+  // TEST ONLY. Rentletter checks (db/036-verification.sql). GET /__fake/verification answers
+  // { on, balance, consents, ledger, checks, answers, attempts } as the database holds them, after
+  // doing what its query asks, in this order:
+  //   on=1 | on=0        the five tables are there (empty) | are not there, as before the file ran
+  //   consent=J1         the tenant of that applicant consents (lib/verification/consent.js)
+  //   withdraw=J1        and withdraws
+  //   credits=5&days=90  the founder grants the fixture's realtor that many credits (days: when
+  //                      they end; left out, no end), through lib/verification/credits.js
+  //   expire=1           every grant made so far ran out a day ago
+  if (req.url.startsWith('/__fake/verification')) {
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    if (q.get('on') === '1') for (const [name, rows] of Object.entries(verificationTables())) if (!t[name]) t[name] = rows;
+    if (q.get('on') === '0') for (const name of Object.keys(verificationTables())) delete t[name];
+    const appOf = (link) => { const j = (t.listing_applicants || []).find((x) => x.id === link); return j ? j.application_id : null; };
+    const { giveConsent, withdrawConsent } = await import('../../lib/verification/consent.js');
+    const { grantCredits, balanceOf } = await import('../../lib/verification/credits.js');
+    if (q.get('consent') && appOf(q.get('consent'))) await giveConsent(stack.db, appOf(q.get('consent')));
+    if (q.get('withdraw') && appOf(q.get('withdraw'))) await withdrawConsent(stack.db, appOf(q.get('withdraw')));
+    if (q.get('credits')) await grantCredits(stack.db, { profileId: USER.id, amount: Number(q.get('credits')), days: q.get('days') ? Number(q.get('days')) : null });
+    if (q.get('expire') === '1') for (const g of t.credit_ledger || []) if (g.reason === 'grant') { g.created_at = new Date(Date.now() - 3 * 86400000).toISOString(); g.expires_at = new Date(Date.now() - 86400000).toISOString(); }
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ on: !!t.verification_checks, balance: balanceOf((t.credit_ledger || []).filter((r) => r.profile_id === USER.id)), consents: t.verification_consents || [], ledger: t.credit_ledger || [], checks: t.verification_checks || [], answers: t.verification_answers || [], attempts: t.verification_attempts || [] }));
+    return;
+  }
+  // TEST ONLY: GET /__fake/promo?code=spring-2027 makes a live invitation code (pages/join/[code].js),
+  // a 30 day trial for Dana; the join code page's layout is measured on it.
+  if (req.url.startsWith('/__fake/promo')) {
+    const code = String(new URL(req.url, 'http://localhost').searchParams.get('code') || '').toLowerCase();
+    t.promo_codes = [{ id: 'promo-1', code, recipient_name: 'Dana', grant_type: 'trial', trial_days: 30, active: true, max_redemptions: 1, redemption_count: 0 }];
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ code })); return;
   }
   // TEST ONLY: GET /__fake/rows?table=listings|applications|listing_applicants|tenant_profiles|profiles|profile_shares
   // answers that table's rows as the database holds them, for a walk to read what a page saved.

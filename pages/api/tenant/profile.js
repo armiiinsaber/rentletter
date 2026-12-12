@@ -10,6 +10,8 @@
 //     link-application       → manually attach an application ({applicationNumber, ownerToken}).
 //     request-email-change   → email a confirmation to the NEW address (old keeps access until
 //                              confirmed). Rate-limited.
+//     withdraw-consent       → withdraw the consent for a Rentletter check on one of the
+//                              profile's own applications ({applicationNumber}).
 //     sign-out               → destroy the session + clear the cookie.
 import { Resend } from 'resend';
 import { TENANT_STATUS, tenantStatusFor, applicantStanding } from '../../../lib/application-state';
@@ -26,6 +28,7 @@ import { isSupabaseConfigured } from '../../../lib/supabase/server';
 import { logServerError } from '../../../lib/serverLog';
 import { isApplicationNumber } from '../../../lib/applicationIds';
 import { displayLabel } from '../../../lib/listingAddress';
+import { consentsOfApplications, withdrawForApplication } from '../../../lib/verification/tenant';
 
 function safeEqual(a, b) { const x = Buffer.from(String(a || '')), y = Buffer.from(String(b || '')); return x.length > 0 && x.length === y.length && timingSafeEqual(x, y); }
 
@@ -50,6 +53,11 @@ async function enrich(apps) {
     else a.missing = true; // expired from KV (1-year TTL)
   }));
   if (!isSupabaseConfigured() || !process.env.SUPABASE_SERVICE_ROLE_KEY || !out.length) return out;
+  // The consent for a Rentletter check on each application (lib/verification/tenant.js): whether
+  // one is in force and since when. Left off where db/036 has not run, and the profile then shows
+  // nothing of it.
+  const consents = await consentsOfApplications(out.map((a) => a.applicationNumber));
+  for (const a of out) { const c = consents.get(a.applicationNumber); if (c) a.consent = c; }
   try {
     const admin = getSupabaseAdminClient();
     const { data: rows } = await admin.from('applications').select('id, application_number').in('application_number', out.map((a) => a.applicationNumber));
@@ -151,6 +159,17 @@ export default async function handler(req, res) {
     if (action === 'shares-opened') {
       await recordSharesOpened(p.id);
       return res.status(200).json({ ok: true, sharesOpened: true });
+    }
+
+    // The tenant withdraws the consent for a Rentletter check on one of their own applications
+    // (lib/verification/tenant.js): any check that has not finished stops, its credit goes back
+    // and the realtor is told. A finished check stays on record.
+    if (action === 'withdraw-consent') {
+      const appNum = String(req.body?.applicationNumber || '').trim().toUpperCase();
+      if (!isApplicationNumber(appNum) || !(p.applications || []).some((a) => a && a.applicationNumber === appNum)) return res.status(404).json({ error: 'That application is not on your profile.' });
+      const r = await withdrawForApplication(appNum);
+      if (!r.ok) return res.status(503).json({ error: 'Not available yet.', code: 'not_ready' });
+      return res.status(200).json({ ok: true, withdrawn: r.withdrawn });
     }
 
     if (action === 'cancel-email-change') {

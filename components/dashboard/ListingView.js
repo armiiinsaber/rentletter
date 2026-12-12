@@ -67,6 +67,8 @@ import { creditLines } from '../../lib/creditShared';
 import { CREDIT_ONLY_LINE } from '../../lib/stateLabels';
 import { partyFacts, INVITE_CARD } from '../../lib/parties';
 import { Pending } from '../brand/Loader';
+import RentletterCheck from '../verification/RentletterCheck';
+import useCredits from '../verification/useCredits';
 
 // One row of the Details fold. The label holds one line on the left edge; the value holds the right
 // edge. A value that fits beside its label whole sits there; one that does not wraps (flex wrap) to
@@ -99,6 +101,9 @@ const markOf = (name) => String(name || '').trim().split(/\s+/).filter(Boolean).
 
 export default function ListingView({ initialProfile, initialListing, initialApplicants }) {
   const adapter = useAdapter();
+  // The realtor's credits for Rentletter checks (components/verification): null until read, and
+  // not ready where db/036 has not run, so the request shows nothing.
+  const { credits, reload: reloadCredits } = useCredits();
   const router = useRouter();
   const [profile, setProfile] = useState(initialProfile);
   // Access verdict (lib/entitlements.js) — read only; the paywall replaces the page when false.
@@ -1168,6 +1173,10 @@ export default function ListingView({ initialProfile, initialListing, initialApp
           )}
 
           <ScreeningChecklist applicant={a} listing={listing} profile={profile} onChange={(conf) => patchConfirmations(a.linkId, conf)} onReference={(resp) => setApplicants((prev) => prev.map((x) => (x.linkId === a.linkId ? { ...x, referenceResponse: resp } : x)))} heldDocuments={(a.storedDocuments || []).filter((d) => !d.partyId)} partyDocuments={(a.storedDocuments || []).filter((d) => d && d.partyId && !d.deletedAt)} onViewDocument={viewDocument} />
+
+          {/* The Rentletter check: the request (1 credit, behind its own confirm sheet), its state,
+              and what Rentletter confirmed, apart from the realtor's own confirmations above. */}
+          <RentletterCheck applicant={a} credits={credits} onChanged={async () => { await refreshApplicant(a.linkId); await reloadCredits(); }} />
 
           <ApplicantDocIntel
             listingId={listing.id}

@@ -130,6 +130,8 @@ BEGIN
   END IF;
 
   -- The realtor's timeline gains six types (lib/eventTypes.js, db/events.sql).
+  -- The list below also names the three types db/036-verification.sql adds, so a database set up
+  -- from nothing accepts them from here on; a database that already ran this file gets them from db/036.
   IF to_regclass('public.events') IS NULL THEN RETURN; END IF;
   SELECT pg_get_constraintdef(oid) INTO cdef FROM pg_constraint WHERE conname = 'events_type_check';
   IF cdef IS NOT NULL AND cdef LIKE '%brokerage_disputed%' THEN RETURN; END IF;
@@ -181,6 +183,9 @@ BEGIN
     'circle_connection_removed',
     'brokerage_added',
     'brokerage_confirmed',
-    'brokerage_disputed'
+    'brokerage_disputed',
+    'verification_done',
+    'verification_incomplete',
+    'verification_withdrawn'
   ));
 END $$;

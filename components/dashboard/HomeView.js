@@ -46,6 +46,9 @@ import { go, goView, linkProps, rememberListings, rememberProfile, rememberSigna
 import { useLoadWatch, LoadFailed } from '../nav/RouteLoader';
 import { Reveal } from '../brand/Loader';
 import { useAdapter } from '../../lib/dashboardAdapter';
+import useCredits from '../verification/useCredits';
+import { creditLine } from '../../lib/verification/credits';
+import { noWidow } from '../../lib/typeset.js';
 import { listingOpen } from '../../lib/listingState';
 import { referralsEnabled } from '../../lib/features';
 import { displayLabel } from '../../lib/listingAddress';
@@ -142,6 +145,8 @@ let coversSeen = {};
 
 export default function HomeView({ userId, userEmail, initialProfile, initialListings, listingsError: initialListingsError = null, entitlement: initialEntitlement = null, initialSignals = null }) {
   const adapter = useAdapter();
+  // The realtor's credits for Rentletter checks: a line under the board once any were granted.
+  const { credits } = useCredits();
   const router = useRouter();
   const [profile, setProfile] = useState(initialProfile);
   useEffect(() => { rememberProfile(profile); }, [profile]);
@@ -694,6 +699,9 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
             {/* THE STATUS BOARD: the date and the four tiles, across the main area's whole width. */}
             {hasListings ? <StatusBoard tiles={board.tiles} now={now} province={province} filter={filter} onFilter={(f) => { setFilter(f); if (shelf !== 'active') switchShelf('active'); }} paths={adapter.paths} onJump={onTile} /> : null}
             {trialDays != null && <p className="hv-note">{trialDays === 1 ? '1 day' : `${trialDays} days`} left on your trial. <a href="/billing" style={{ color: C.ink, fontWeight: 700 }}>See plans</a></p>}
+            {/* Rentletter checks: the balance and the day the pilot ends, in plain words. Nothing
+                before db/036 has run, and nothing for a realtor who was never granted a credit. */}
+            {credits && credits.ready && creditLine(credits, province) ? <p className="hv-note" data-credit-line="">{noWidow(creditLine(credits, province))}</p> : null}
             {error && <div className="hv-error" role="alert">{error}</div>}
 
             <div className="hv-cols">

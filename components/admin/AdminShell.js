@@ -16,6 +16,7 @@ export const NAV = [
   { key: 'realtors', href: '/admin', label: 'Realtors' },
   { key: 'updates', href: '/admin/updates', label: 'Updates' },
   { key: 'crm', href: '/admin/crm', label: 'CRM' },
+  { key: 'checks', href: '/admin/checks', label: 'Checks' },
   { key: 'promos', href: '/admin/promos', label: 'Promos' },
   { key: 'brokerages', href: '/admin/brokerages', label: 'Brokerages' },
   { key: 'mockups', href: '/admin/mockups', label: 'Mockups' },

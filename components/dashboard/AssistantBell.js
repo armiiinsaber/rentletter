@@ -25,12 +25,20 @@ export default function AssistantBell({ profile, signals: given = null, onAction
   useEffect(() => { loadAssistant(adapter, given); }, [adapter, given]);
   useEffect(() => { const h = () => setOpen(true); window.addEventListener(OPEN_EVENT, h); return () => window.removeEventListener(OPEN_EVENT, h); }, []);
   const close = useCallback(() => setOpen(false), []);
+  // The realtor's finished Rentletter checks (lib/verification/notices.js): asked for once, here,
+  // so the dashboard's own load is what it was. Nothing comes back before db/036 has run.
+  const [checks, setChecks] = useState([]);
+  useEffect(() => {
+    let gone = false;
+    (async () => { try { const r = await adapter.fetch('/api/verification/notices'); const j = r.ok ? await r.json() : null; if (!gone && j && Array.isArray(j.items)) setChecks(j.items); } catch (e) { /* the bell goes without them */ } })();
+    return () => { gone = true; };
+  }, [adapter]);
 
   const signals = given || store.signals;
   const items = useMemo(() => {
     if (!signals) return [];
-    try { return visibleActions(buildActions({ listings: signals.listings || [], applicantsByListing: signals.applicantsByListing || {}, people: signals.people || [], province }), store.dismissed); } catch (e) { return []; }
-  }, [signals, store.dismissed, province]);
+    try { return visibleActions([...checks, ...buildActions({ listings: signals.listings || [], applicantsByListing: signals.applicantsByListing || {}, people: signals.people || [], province })], store.dismissed); } catch (e) { return []; }
+  }, [signals, store.dismissed, province, checks]);
   const count = items.length;
   // Something arrived since the panel was last opened: the badge pulses (the rl-dot keyframes,
   // components/ui.js, inside the reduced motion query).

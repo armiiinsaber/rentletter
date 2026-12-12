@@ -16,6 +16,7 @@ import { fitLines } from '../../lib/fitScore';
 import { Pending } from '../../components/brand/Loader';
 import ReportBrand from '../../components/ReportBrand';
 import AboutText from '../../components/AboutText';
+import ConfirmedByRentletter from '../../components/verification/ConfirmedByRentletter';
 import { translatedLabel, writtenLabel } from '../../lib/aboutTranslation';
 import { formatListingDate, LONG_DATE } from '../../lib/dates';
 
@@ -232,6 +233,9 @@ export default function ReportPage({ token, payload, answers: initial, state, sa
                 ))}
               </ul>
             ) : null}
+            {/* What a finished Rentletter check found, frozen with the report: its own block under the
+                rules, apart from the realtor's confirmed line above. No tick, no red. */}
+            <ConfirmedByRentletter rentletter={a.rentletter} province={province} />
             {/* The answer: two controls, or the given answer as an ink pill with the red tick, tap to change. */}
             <div className="rl-ctrl-row" style={{ marginTop: 'var(--s-4)' }}>
               {given && !isEditing ? (

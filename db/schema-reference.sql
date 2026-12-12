@@ -51,7 +51,8 @@
 --     'reference_requested', 'reference_answered', 'form_data_opened',
 --     'profile_share_approved', 'profile_share_revoked',   (db/020-share-events.sql)
 --     'circle_connection_requested', 'circle_connected', 'circle_connection_removed',
---     'brokerage_added', 'brokerage_confirmed', 'brokerage_disputed'))   (db/021-realtor-circle.sql)
+--     'brokerage_added', 'brokerage_confirmed', 'brokerage_disputed',   (db/021-realtor-circle.sql)
+--     'verification_done', 'verification_incomplete', 'verification_withdrawn'))   (db/036-verification.sql)
 --   The single source of truth in code is lib/eventTypes.js (EVENT_TYPES). tests/events.test.mjs
 --   reads db/events.sql and fails when the two lists differ.
 --   Append only: service role inserts (lib/events.js recordEvent); realtors SELECT their own rows
@@ -511,3 +512,66 @@
 --   events.type: the file makes sure report_opened and landlord_answered are accepted. It reads
 --     the list out of events_type_check and adds whichever is missing at the end; it holds no
 --     list of its own, so the list above stays the one in db/events.sql and lib/eventTypes.js.
+--
+-- ── Rentletter checks (db/036-verification.sql) ──────────────────────────────────────────────
+--   Consent, credits, checks, answers and attempts (lib/verification, pages/api/verification).
+--   The application works without the file: the feature stays hidden (lib/verification/store.js).
+--   No column in these tables holds an amount of income, and none holds a recording.
+--   public.verification_consents   a tenant's consent for one application. Only withdrawn_at
+--     ever changes, once (trigger verification_consent_update); withdrawing stops the open checks
+--     of that consent (trigger verification_consent_withdrawn).
+--     id               uuid         not null  default gen_random_uuid()  primary key
+--     application_id   uuid         not null  references applications(id) on delete cascade
+--     consent_version  text         not null  CHECK verification_consents_version_check (2026-12-12.1)
+--     consented_at     timestamptz  not null  default now()
+--     withdrawn_at     timestamptz            CHECK verification_consents_withdrawn_after
+--     Indexes: verification_consents_one_active UNIQUE (application_id) WHERE withdrawn_at IS NULL,
+--     verification_consents_application_idx (application_id, consented_at DESC).
+--   public.credit_ledger   a realtor's credits, append only: never updated, deleted only with the
+--     realtor (trigger function credit_ledger_append_only on UPDATE, DELETE and TRUNCATE). The
+--     balance is public.credit_balance(profile): the sum of the rows whose grant has not expired.
+--     id          uuid         not null  default gen_random_uuid()  primary key
+--     profile_id  uuid         not null  references profiles(id) on delete cascade
+--     delta       integer      not null  grant: 1 to 10000; check_requested: -1; refund: 1
+--     reason      text         not null  CHECK (reason IN ('grant', 'check_requested', 'refund'))
+--     actor       text         not null  CHECK (actor IN ('founder', 'realtor', 'tenant', 'system'))
+--     grant_id    uuid                   references credit_ledger(id) on delete cascade: the grant a spent or refunded credit belongs to
+--     check_id    uuid                   references verification_checks(id) on delete set null
+--     expires_at  timestamptz            a grant's end, optional; null on every other row
+--     note        text                   200 characters at most
+--     created_at  timestamptz  not null  default now()
+--     Indexes: credit_ledger_one_spend_per_check UNIQUE (check_id) WHERE reason = 'check_requested',
+--     credit_ledger_one_refund_per_check UNIQUE (check_id) WHERE reason = 'refund',
+--     credit_ledger_profile_idx (profile_id, created_at), credit_ledger_grant_idx (grant_id).
+--   public.verification_checks   one row a request (public.request_verification_check: one request,
+--     one check, one credit, under a lock on the realtor's row). A finished check never changes
+--     (trigger verification_check_update); could_not_complete and withdrawn are refunded by
+--     trigger verification_check_refund; a check with no credit cannot be committed (constraint
+--     trigger verification_check_needs_credit).
+--     id, profile_id (profiles, cascade), application_id (applications, cascade), listing_id
+--     (listings, set null), link_id (listing_applicants, set null), consent_id
+--     (verification_consents, cascade), status CHECK (status IN ('requested', 'in_progress',
+--     'done', 'could_not_complete', 'withdrawn')), reason (the one line why, required for
+--     could_not_complete), employer_phone, employer_phone_source, landlord_phone,
+--     landlord_phone_source (source: 'applicant' or 'independent'), requested_at, started_at,
+--     finished_at.
+--     Indexes: verification_checks_one_open UNIQUE (application_id, profile_id) WHERE status IN
+--     ('requested', 'in_progress'), verification_checks_profile_idx, verification_checks_open_idx,
+--     verification_checks_consent_idx.
+--   public.verification_answers   what was said, one row a question: check_id, party ('employer'
+--     or 'landlord'), question (employer: works_there_now, start_date, role_title, hours; landlord:
+--     rented_from, rented_to, paid_on_time, proper_notice, rent_again, open_dispute), answer,
+--     recorded_at. UNIQUE (check_id, question). An employer's answer never carries an amount
+--     (CHECK verification_answers_no_amount). Frozen once the check is finished.
+--   public.verification_attempts   each call: check_id, party, outcome CHECK (outcome IN
+--     ('reached', 'voicemail', 'no_answer', 'wrong_number', 'declined')), note, attempted_at.
+--     Frozen once the check is finished.
+--   Row level security is on for all five. A realtor reads their own ledger rows and checks
+--     (credit_ledger_select_own, verification_checks_select_own) and writes neither. A tenant
+--     with an account reads their own consents and may set withdrawn_at on them
+--     (verification_consents_select_own, verification_consents_withdraw_own, through
+--     public.verification_consent_is_mine). Answers and attempts have no policy: service role
+--     only, behind the founder office's session. Nothing is granted to anon.
+--   events.type: the file makes sure verification_done, verification_incomplete and
+--     verification_withdrawn are accepted, reading the list out of events_type_check and adding
+--     whichever is missing at the end, as db/report-snapshots.sql does.

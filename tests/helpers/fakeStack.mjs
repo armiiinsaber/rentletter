@@ -47,6 +47,11 @@ const missingColumnError = (table, col) => ({ code: '42703', message: `column ${
 export function fakeDb(tables, { absentColumns = [], onQuery = null, failWhen = null } = {}) {
   const db = tables; const deletions = []; const updates = []; const inserts = []; const queries = [];
   const api = { failWhen }; // api.failWhen = (q) => error | null lets a test make a query fail
+  // api.rules: what a migration holds in the database with triggers and functions, for a fake
+  // that runs neither (tests/helpers/fakeVerification.mjs is one). Each entry may carry
+  // before(q, tables, hit) -> error | null (hit: the rows an update or a delete would touch),
+  // after(q, tables) once a write went through, and rpc: { name: async (args, tables) => result }.
+  api.rules = [];
   const from = (table) => {
     const q = { table, select: '*', filters: [], order: null, limit: null, single: false, op: 'select', payload: null, onConflict: '' };
     const run = async () => {
@@ -64,14 +69,20 @@ export function fakeDb(tables, { absentColumns = [], onQuery = null, failWhen = 
         if (bad) return { data: null, error: { code: 'PGRST204', message: `Could not find the '${bad}' column of '${table}' in the schema cache` } };
       }
       const matches = (r) => q.filters.every(([op, k, v]) => cmp(op, r[k], v));
-      if (q.op === 'update') { const hit = rows.filter(matches); hit.forEach((r) => Object.assign(r, q.payload)); updates.push({ table, n: hit.length, payload: q.payload }); const out = hit.map((r) => ({ ...r })); return { data: q.single ? out[0] || null : out, error: null }; }
-      if (q.op === 'insert') { const added = (Array.isArray(q.payload) ? q.payload : [q.payload]).map((r) => ({ id: `${table}-${rows.length + 1}`, created_at: new Date().toISOString(), ...r })); rows.push(...added); inserts.push({ table, rows: added }); return { data: q.single ? added[0] : added, error: null }; }
+      if (api.rules.length && q.op !== 'select') {
+        const hit = q.op === 'update' || q.op === 'delete' ? rows.filter(matches) : [];
+        for (const rule of api.rules) { const err = rule.before ? rule.before(q, db, hit) : null; if (err) return { data: null, error: err }; }
+      }
+      const settle = () => { if (q.op !== 'select') for (const rule of api.rules) if (rule.after) rule.after(q, db); };
+      if (q.op === 'update') { const hit = rows.filter(matches); hit.forEach((r) => Object.assign(r, q.payload)); updates.push({ table, n: hit.length, payload: q.payload }); settle(); const out = hit.map((r) => ({ ...r })); return { data: q.single ? out[0] || null : out, error: null }; }
+      if (q.op === 'insert') { const added = (Array.isArray(q.payload) ? q.payload : [q.payload]).map((r) => ({ id: `${table}-${rows.length + 1}`, created_at: new Date().toISOString(), ...r })); rows.push(...added); inserts.push({ table, rows: added }); settle(); return { data: q.single ? added[0] : added, error: null }; }
       if (q.op === 'upsert') {
         const cols = q.onConflict.split(',').map((c) => c.trim()).filter(Boolean); const list = Array.isArray(q.payload) ? q.payload : [q.payload];
         const out = list.map((p) => { const hit = cols.length ? rows.find((r) => cols.every((c) => String(r[c]) === String(p[c]))) : null; if (hit) { Object.assign(hit, p); return { ...hit }; } const row = { id: `${table}-${rows.length + 1}`, created_at: new Date().toISOString(), ...p }; rows.push(row); inserts.push({ table, rows: [row] }); return { ...row }; });
+        settle();
         return { data: q.single ? out[0] || null : out, error: null };
       }
-      if (q.op === 'delete') { const keep = rows.filter((r) => !matches(r)); const n = rows.length - keep.length; db[table] = keep; deletions.push({ table, n }); return { data: null, error: null }; }
+      if (q.op === 'delete') { const keep = rows.filter((r) => !matches(r)); const n = rows.length - keep.length; db[table] = keep; deletions.push({ table, n }); settle(); return { data: null, error: null }; }
       let out = rows.filter(matches);
       if (q.order) out = [...out].sort((a, b) => (String(a[q.order.col] || '') < String(b[q.order.col] || '') ? -1 : 1) * (q.order.asc ? 1 : -1));
       if (q.limit) out = out.slice(0, q.limit);
@@ -116,7 +127,7 @@ export function fakeDb(tables, { absentColumns = [], onQuery = null, failWhen = 
     createSignedUrl: async (path, seconds) => { storageCalls.push(['sign', bucket, path]); return objects[bucket] && objects[bucket][path] ? { data: { signedUrl: `https://signed.example/${bucket}/${path}?exp=${seconds}` }, error: null } : { data: null, error: { message: 'Object not found' } }; },
     getPublicUrl: (path) => ({ data: { publicUrl: `https://public.example/${bucket}/${path}` } }),
   }) };
-  const rpc = async (fn, args) => { queries.push({ table: `rpc:${fn}`, op: 'rpc' }); return { data: null, error: { code: '42883', message: `function ${fn} does not exist` } }; };
+  const rpc = async (fn, args) => { queries.push({ table: `rpc:${fn}`, op: 'rpc' }); await sleep(latency()); for (const rule of api.rules) if (rule.rpc && rule.rpc[fn]) return rule.rpc[fn](args || {}, db); return { data: null, error: { code: '42883', message: `function ${fn} does not exist` } }; };
   return Object.assign(api, { from, rpc, storage, deletions, updates, inserts, queries, objects, storageCalls, tables: db, auth: { getUser: async () => ({ data: { user: null } }), signOut: async () => ({ error: null }) } });
 }
 
