@@ -131,7 +131,8 @@ export default function ResetPassword() {
         heading="That link has expired."
         footer={<a href="/signin" className="rl-act rl-act-tight" data-back-signin="">Back to sign in</a>}
       >
-        <div style={authNoticeStyle}>Reset links last one hour and work once. <a href="/forgot-password" data-inline-link="" style={{ color: C.redText, fontWeight: 700, textDecoration: 'underline' }}>Request another</a> and we will email a fresh one.</div>
+        <div style={{ ...authNoticeStyle, textWrap: 'balance' }}>Reset links last one hour and work once. Ask for another and we will email a fresh one.</div>
+        <a href="/forgot-password" className="rl-act rl-act-tight" data-request-another="">Request another</a>
       </AuthShell>
     );
   }

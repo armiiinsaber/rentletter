@@ -134,7 +134,10 @@ through an invite link needs no account.
 - Every action is a button, never bold or underlined text, on every page
   (`.rl-act` in `components/ui.js`, `.ds-btn` on the dashboard, `.mp-btn` and the
   quiet `.mp-link` on the tenant pages). An underline is left to a link inside a
-  running sentence (`data-inline-link`), an email address and a phone number;
+  running sentence (`data-inline-link`) that leads to a page to read (the terms,
+  the privacy policy, the compliance page, the FAQ or another site), an email
+  address and a phone number; a sentence link that leads into the product is an
+  action, and fails the scan: the sentence is plain text with the button under it;
   `tests/nativeTouch.test.mjs` scans every page and component. The paywall and its
   promo code keep their links while billing is off.
 - A realtor's screens read every date on the realtor's province's clock, the
@@ -232,9 +235,9 @@ the listing form and the dashboard's Listings view.
   destructive actions use danger `#a8161c` (never brand red). Used today for
   the wordmark's bar, primary action buttons, the focus ring and the text
   selection, the red tick on a confirmed or done state and on the TickMeter,
-  the rank numerals on the landlord report, the links inside a sentence on the
-  sign up and reset pages (Terms, Privacy, Request another; every other link
-  there is an outlined button, never red text), the Trial ended badge, and on the realtor's Listings view the
+  the rank numerals on the landlord report, the two links inside a sentence on
+  the sign up page (Terms, Privacy; every other link there, and every link on
+  the reset and join pages, is an outlined button, never red text), the Trial ended badge, and on the realtor's Listings view the
   red dot that marks what needs the realtor (a status board tile, a listing
   card, Circle in the sidebar and the tab bar) and the current stage of a
   listing card's strip.

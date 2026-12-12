@@ -293,10 +293,15 @@ test('links to other websites open in the browser\'s sheet; no outside site in a
 // never underlined text. The scan reads every page and every component and finds each underline,
 // in an inline style, in a style object and in a style sheet, hover rules included:
 //   in a tag            the tag is a link that says what it is: data-inline-link="" (a link inside a
-//                       sentence), or its href is mailto: or tel:. A <button> is never underlined.
+//                       sentence, which leads only to a page to read: the terms, the privacy
+//                       policy, the compliance page, the FAQ or another site; one that leads into
+//                       the product is an action and fails), or its href is mailto: or tel:. A
+//                       <button> is never underlined.
 //   in a style sheet    the rule's selector is the one class for a sentence link (.rl-inline), or
 //                       names [data-inline-link]
 //   anywhere else       (a style kept in a constant, handed to a tag out of the scan's sight): refused
+// Where a link inside a sentence may lead: the pages that are read, or another site.
+const READING = /href="(?:\/(?:terms|privacy|compliance|faq)(?:[#?\/][^"]*)?|https?:\/\/[^"]+)"/;
 export function underlinedActions(files, read) {
   const bad = [];
   const UNDERLINE = /textDecoration(?:Line)?: ?['"]underline['"]|text-decoration(?:-line)?: ?underline/g;
@@ -328,6 +333,10 @@ export function underlinedActions(files, read) {
       const tag = s.slice(tagAt, end < 0 ? at + 200 : end + 1);
       const name = (/^<([A-Za-z][\w.]*)/.exec(tag) || [])[1];
       const sentence = /\bdata-inline-link=""/.test(tag); const contact = /href=(?:"|\{`)(?:mailto:|tel:)/.test(tag);
+      // A link inside a sentence leads to something to read (READING). One that leads into the
+      // product (sign in, sign up, a reset) is an action, and an action is a button under the
+      // sentence, never underlined words inside it.
+      if ((name === 'a' || name === 'Link') && sentence && !contact && !READING.test(tag)) { bad.push(`${p}:${line}: <${name}> is an underlined action inside a sentence (an action is a button under the sentence; a sentence link only leads to a page to read)`); continue; }
       if ((name === 'a' || name === 'Link') && (sentence || contact)) continue;
       bad.push(`${p}:${line}: <${name}> is underlined text${name === 'button' ? ' (a button is never underlined)' : ' (an action is a button; a link inside a sentence carries data-inline-link)'}`);
     }
@@ -350,9 +359,13 @@ test('the scan finds an underlined action in every form it can take, and leaves 
     'ok/class.js': '<style jsx global>{`\n  .rl-inline { color: inherit; text-decoration: underline; }\n  .mp-p a[data-inline-link] { text-decoration: underline; }\n`}</style>',
     'ok/none.js': `<a href="/faq" style={{ textDecoration: 'none' }}>FAQ</a>`,
     'bad/marked-button.js': `<button data-inline-link="" style={{ textDecoration: 'underline' }}>Edit</button>`,
+    'bad/sentence-action.js': `<p>Already have an account? <a href="/signin" data-inline-link="" style={{ textDecoration: 'underline' }}>Sign in</a> and your access is applied.</p>`,
+    'bad/sentence-request.js': `<div>Reset links last one hour. <a href="/forgot-password" data-inline-link="" style={{ color: C.redText, textDecoration: 'underline' }}>Request another</a> and we will email a fresh one.</div>`,
+    'bad/sentence-expression.js': '<p>Lost it? <Link href={next} data-inline-link="" style={{ textDecoration: \'underline\' }}>Start again</Link>.</p>',
+    'ok/sentence-site.js': `<p>Read the <a href="https://www.ontario.ca/laws/statute/90h19" data-inline-link="" style={{ textDecoration: 'underline' }}>Human Rights Code</a>.</p>`,
   };
   const found = underlinedActions(Object.keys(samples), (p) => samples[p]).map((x) => x.split(':')[0]);
-  assert.deepEqual(found.sort(), ['a/arrow.js', 'a/button.js', 'a/const.js', 'a/hover.js', 'a/line.js', 'a/link.js', 'a/sheet.js', 'bad/marked-button.js']);
+  assert.deepEqual(found.sort(), ['a/arrow.js', 'a/button.js', 'a/const.js', 'a/hover.js', 'a/line.js', 'a/link.js', 'a/sheet.js', 'bad/marked-button.js', 'bad/sentence-action.js', 'bad/sentence-expression.js', 'bad/sentence-request.js']);
 });
 
 test('no underlined text action on any page or in any component: each is a button', () => {
@@ -364,6 +377,11 @@ test('no underlined text action on any page or in any component: each is a butto
   for (const must of ['pages/index.js', 'pages/signin.js', 'pages/my-application.js', 'pages/apply/[token].js', 'pages/party/[token].js', 'pages/ref/[token].js', 'pages/r/[token].js', 'pages/admin.js', 'pages/admin/crm.js', 'pages/circle.js', 'pages/profile.js', 'components/ui.js', 'components/tenant/ProfileFacts.js', 'components/dashboard/ListingView.js', 'components/dashboard/CircleView.js', 'components/dashboard/PeopleList.js']) assert.ok(files.includes(must), `${must} is scanned`);
   for (const p of Object.keys(EXCEPT)) assert.ok(files.includes(p), `${p} still exists`);
   assert.deepEqual(underlinedActions(files.filter((p) => !EXCEPT[p]), code), []);
+  // The last two: Request another on the reset page and Sign in on the join code page are outlined
+  // buttons under their sentence, and the sentence is plain text.
+  assert.match(code('pages/reset-password.js'), /<a href="\/forgot-password" className="rl-act rl-act-tight" data-request-another="">Request another<\/a>/);
+  assert.match(code('pages/join/[code].js'), /Already have an account\? Sign in and your access is applied\.<\/p>\s*<a href="\/signin" className="rl-act rl-act-tight" data-join-signin=""[^>]*>Sign in<\/a>/);
+  for (const p of ['pages/reset-password.js', 'pages/join/[code].js']) assert.doesNotMatch(code(p), /data-inline-link|underline/, `${p}: no link inside a sentence, nothing underlined`);
   // The two button classes the text actions became.
   assert.match(code('components/ui.js'), /\.rl-act \{ display: inline-flex; align-items: center; justify-content: center; gap: var\(--s-2\); box-sizing: border-box; min-height: 44px; padding: 0 var\(--gap-card\); border-radius: var\(--btn-radius\); border: 1px solid \$\{C\.ruleDark\}; background: \$\{C\.card\}; color: \$\{C\.ink\};[^}]*font-weight: 700;[^}]*text-decoration: none;/);
   assert.match(code('components/tenant/ProfileFacts.js'), /\.mp-link \{ box-sizing: border-box; background: rgba\(var\(--c-ink-rgb\), 0\.05\); border: 1px solid transparent; border-radius: var\(--btn-radius\); padding: 0 var\(--s-3\); min-height: 44px;.*font-weight: 700;.*text-decoration: none;/);
