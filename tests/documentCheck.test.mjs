@@ -86,6 +86,11 @@ test('a weak or unclear signal says could_not_check, never looks_edited', async 
   assert.deepEqual(RULES.resolve([]), { result: RESULT.NONE, reasons: PASSED });
   assert.deepEqual(RULES.resolve(['history_unclear', 'saved_again', 'photo']), { result: RESULT.EDITED, reasons: ['saved_again'] }, 'a clear one is listed alone');
   assert.deepEqual(RULES.resolve(['made up']), { result: RESULT.NONE, reasons: PASSED }, 'an unknown code is nothing');
+  // A file too long to read whole: what was read is weighed, and no signs is never said of it.
+  const long = await checkCreditReport({ bytes: fixture('clean'), mime: 'application/pdf', applicant: PERSON, now: TODAY, limits: { maxPages: 0, budgetMs: 6000 } });
+  assert.deepEqual([long.result, long.reasons], [RESULT.UNCHECKED, ['no_text', 'too_long']]);
+  const { READ_LIMITS } = await import('../lib/documentCheck/pdf.js');
+  assert.ok(READ_LIMITS.maxPages >= 40 && READ_LIMITS.budgetMs <= 8000, 'an upload never waits long on its check');
   // The thresholds the check states.
   assert.ok(LIMITS.compareWith >= 8 && LIMITS.compareWithFew >= 3 && LIMITS.coverShare >= 0.6);
 });

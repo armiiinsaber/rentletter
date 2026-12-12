@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS public.document_checks (
   document_id    uuid NOT NULL,
   result         text NOT NULL CONSTRAINT document_checks_result_check CHECK (result IN ('no_signs', 'looks_edited', 'could_not_check')),
   reasons        text[] NOT NULL DEFAULT '{}'::text[]
-                 CONSTRAINT document_checks_reasons_check CHECK (reasons <@ ARRAY['saved_again', 'different_font', 'covered', 'history_unclear', 'font_unclear', 'cover_unclear', 'picture_page', 'photo', 'no_text', 'not_opened', 'made_once', 'one_set_of_fonts', 'nothing_over_text']::text[]),
+                 CONSTRAINT document_checks_reasons_check CHECK (reasons <@ ARRAY['saved_again', 'different_font', 'covered', 'history_unclear', 'font_unclear', 'cover_unclear', 'picture_page', 'photo', 'no_text', 'not_opened', 'too_long', 'made_once', 'one_set_of_fonts', 'nothing_over_text']::text[]),
   age_days       integer CONSTRAINT document_checks_age_check CHECK (age_days IS NULL OR age_days BETWEEN 0 AND 36500),
   mismatch       text CONSTRAINT document_checks_mismatch_check CHECK (mismatch IS NULL OR mismatch IN ('name', 'address', 'name_address')),
   check_version  integer NOT NULL CONSTRAINT document_checks_version_check CHECK (check_version >= 1),
