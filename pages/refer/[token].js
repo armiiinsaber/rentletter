@@ -84,7 +84,7 @@ export default function ReferralConsent() {
               <p style={{ fontSize: 15, color: C.inkSoft, lineHeight: 1.6 }}>
                 {data?.status === 'approved' ? 'If you change your mind, you can revoke it from your profile at any time.' : data?.status === 'declined' ? 'Nothing was shared. Your current application is unaffected.' : 'Referral links work once and expire after 7 days. If a realtor still wants to refer you, they can send a new request, and you can still decline it.'}
               </p>
-              <a href="/my-application" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 18, color: C.redText, fontWeight: 700, textDecoration: 'none' }}>My profile <Icon name="arrow" size={14} /></a>
+              <a href="/my-application" className="rl-act" style={{ marginTop: 18 }}>My profile <Icon name="arrow" size={14} /></a>
             </div>
           )}
 
@@ -99,7 +99,7 @@ export default function ReferralConsent() {
                   ? `${data?.to?.name || 'The receiving realtor'} gets a copy of your details to match against their listings. It appears in your profile as its own application, with its own lookup history, and you can revoke it there at any time, which removes their access going forward.`
                   : `${data?.from?.name || 'Your realtor'} will only see that you declined, no reason is collected. Your existing application with them is unchanged.`}
               </p>
-              <a href="/my-application" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginTop: 18, color: C.redText, fontWeight: 700, textDecoration: 'none' }}>Open my profile <Icon name="arrow" size={14} /></a>
+              <a href="/my-application" className="rl-act" style={{ marginTop: 18 }}>Open my profile <Icon name="arrow" size={14} /></a>
             </div>
           )}
 

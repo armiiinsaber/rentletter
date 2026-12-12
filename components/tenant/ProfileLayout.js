@@ -56,14 +56,11 @@ export function factState(key, facts) {
 }
 
 // Who can see your profile is nothing to fill in: it counts as done once the tenant has opened it
-// (sharesOpened, kept on the device, below), or once anything was ever shared. How many realtors
+// (sharesOpened: the profile's own answer, kept on the server by POST /api/tenant/profile
+// shares-opened, so it holds on every device), or once anything was ever shared. How many realtors
 // the profile is shared with is said as a count of its own (sharedLine), never as a missing tick.
 export const sharedCount = (shares) => (shares || []).filter((s) => s && s.live).length;
 export const sharedLine = (shares) => { const n = sharedCount(shares); return `Shared with ${n} ${n === 1 ? 'realtor' : 'realtors'}`; };
-// The tenant has opened the section: remembered on this device, per profile.
-const OPENED_KEY = (id) => `rl-tp-shares-opened:${id || 'me'}`;
-export function sharesOpened(profileId) { try { return window.localStorage.getItem(OPENED_KEY(profileId)) === '1'; } catch (e) { return false; } }
-export function noteSharesOpened(profileId) { try { window.localStorage.setItem(OPENED_KEY(profileId), '1'); } catch (e) { /* private mode: it counts for this visit */ } }
 
 // All nine, from what the page holds: the profile, the vault (documents), the personal answer
 // (photo, words, offer) and the shares. A part not loaded yet reads empty.

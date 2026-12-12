@@ -26,6 +26,17 @@ const EXEMPT = {
   'pages/api/promos/redeem.js': 'the unlock path: a locked realtor redeems a promo code here',
 };
 
+// One route holds a realtor's session and is not a realtor write at all, named here with the
+// reason. It is left out of the three checks below, and the test at the foot of this file holds
+// what it may do, so the exemption cannot grow into a way around the gate.
+//   pages/api/auth/switch.js   one login, two sides (lib/tenantAccount.js): with the realtor's
+//     session it opens the tenant's own cookie for the tenant profile that same login owns, and
+//     nothing else. It writes no realtor row, no listing, no applicant and no document, and a
+//     realtor whose product is locked must still reach their own tenant profile.
+const NOT_A_REALTOR_WRITE = {
+  'pages/api/auth/switch.js': 'the switch to the tenant side: it sets the tenant cookie of the profile the same login owns, and writes nothing as a realtor',
+};
+
 // lib/signalsCache.js holds a derived cache of the realtor's own dashboard reads (filled on a
 // read, cleared on a write): not a write of record, so it does not make a read route a writer.
 const NOT_A_WRITE = ['lib/signalsCache.js'];
@@ -53,6 +64,7 @@ export function realtorWriteRoutes() {
     const rel = relative(ROOT, p);
     const text = readFileSync(p, 'utf8');
     if (!SESSION.test(text)) continue; // public, cron, admin and tenant routes are not realtor routes
+    if (NOT_A_REALTOR_WRITE[rel]) continue; // named above, and held by its own test below
     const helpers = importedLibFunctions(rel, text);
     const writesHere = WRITE.test(text);
     const writingHelpers = helpers.filter((h) => WRITE.test(h.body)).map((h) => `${h.file} ${h.name}`);
@@ -85,4 +97,27 @@ test('the two routes the audit named gate on entitlement after the session, befo
     const session = text.indexOf('requireRealtor('); const gate = text.indexOf('requireEntitlement(req, res, ctx.supabase, ctx.user)'); const write = text.search(WRITE) >= 0 ? text.search(WRITE) : text.indexOf('claimReferrals(');
     assert.ok(session > 0 && gate > session && write > gate, `${route}: session, then entitlement, then the write (${session}, ${gate}, ${write})`);
   }
+});
+
+test('the one route named as not a realtor write does only what its exemption says', () => {
+  assert.deepEqual(Object.keys(NOT_A_REALTOR_WRITE), ['pages/api/auth/switch.js'], 'one route, and no other');
+  const text = src('pages/api/auth/switch.js');
+  // It reads the realtor's session through the shared check, like every realtor route.
+  assert.match(text, /realtor = await realtorUser\(getSupabaseServerClient\(req, res\)\)/);
+  // It touches no table, no storage, no mail and no key value store of its own.
+  assert.ok(!/\.from\(|\.rpc\(|storage\.|\.emails\.send\(|\bkv[A-Z]\w*\(|getSupabaseAdminClient/.test(text), 'the route itself reads and writes no row');
+  // Its imports: the session helpers and the four functions of lib/tenantAccount.js, nothing else from lib.
+  const libs = [...text.matchAll(/from '(?:\.\.\/)+lib\/([^']+)'/g)].map((m) => m[1]).sort();
+  assert.deepEqual(libs, ['realtorSession', 'serverLog', 'supabase/server', 'tenantAccount', 'tenantProfileStore']);
+  assert.match(text, /import \{ sidesOffered, tenantSideOf, openTenantSession, COPY \} from '\.\.\/\.\.\/\.\.\/lib\/tenantAccount';/);
+  assert.match(text, /import \{ sessionProfile \} from '\.\.\/\.\.\/\.\.\/lib\/tenantProfileStore';/);
+  // The one thing it sets is the tenant's cookie, and only for the profile the realtor's own login owns.
+  assert.match(text, /const profile = await tenantOf\(realtor\);\n\s+if \(!profile\) return res\.status\(403\)/);
+  assert.equal((text.match(/await open\(/g) || []).length, 1, 'one place opens a session');
+  assert.match(text, /if \(!tenant \|\| tenant\.id !== profile\.id\) await open\(res, profile, \{ proved: false \}\);/);
+  const account = src('lib/tenantAccount.js');
+  assert.match(account, /export async function tenantSideOf\(user\) \{\n  if \(!user \|\| !user\.id \|\| isTenantOnly\(user\)\) return null;/);
+  assert.match(account, /const profile = await getProfileByAuthUser\(user\.id\);\n  return profile && !profile\.draft \? profile : null;/);
+  // And it never opens a realtor session.
+  assert.ok(!/openRealtorSession|setSession|signInWith/.test(text), 'no realtor session is ever opened here');
 });

@@ -206,12 +206,24 @@ async function hold(page, words, during = null) {
 }
 const spoken = (page) => page.evaluate(() => window.__speech.said.map((x) => x.text));
 const bubble = (page) => page.evaluate(() => { const b = document.querySelector('[data-trent-said]'); return b ? b.textContent : null; });
+// The bubble once React has drawn it. Trent sets the line and speaks it in the same turn
+// (components/trent/Trent.js show, then speak), so the voice is recorded a render before the
+// bubble is on the page: a walk that reads the bubble the moment the voice is heard can read
+// before that render on a loaded run (the polish-signin-buttons gate read null twice, at two
+// different checks, and the same file alone passed). This waits for the line the check expects
+// (null: for the bubble to be gone), within the 10 seconds each of these steps already gives the
+// voice, then answers what is there: a wait that runs out leaves the check to fail as before, on
+// the same value and with the same message.
+const shown = async (page, line) => {
+  try { await page.waitForFunction((want) => { const b = document.querySelector('[data-trent-said]'); return (b ? b.textContent : null) === want; }, line, { timeout: 10000 }); } catch (e) { /* the check below says what is there */ }
+  return bubble(page);
+};
 // Hold, and wait for the one line Trent says when the turn could not be heard or answered.
 async function failed(page, words, line, who, what) {
   const n = (await spoken(page)).length;
   await hold(page, words);
   await page.waitForFunction((k) => window.__speech.said.length > k, n, { timeout: 10000 });
-  assert.equal(await bubble(page), line, `${who}: ${what}: the line is shown`);
+  assert.equal(await shown(page, line), line, `${who}: ${what}: the line is shown`);
   assert.equal((await spoken(page)).slice(-1)[0], line, `${who}: ${what}: and said`);
   await waitState(page, 'idle');
 }
@@ -357,7 +369,7 @@ async function phoneTurns(browser, tag, dark) {
   assert.deepEqual([sent.transcript, sent.screen.title, sent.turns.length], ['what can I do here', 'Listings', 0], `${who}: the words our server heard, and the dashboard as the screen`);
   assert.ok(sent.screen.actions.some((a) => a.id === 'dash.new' && a.label === 'New listing' && a.confirm === false), `${who}: with New listing on it`);
   await waitState(page, 'speaking'); await shot(page, `${look}-state-speaking`);
-  assert.equal(await page.locator('[data-trent-said]').textContent(), 'You are on your listings. Press the plus to start a new one.', `${who}: what it said is on screen`);
+  assert.equal(await shown(page, 'You are on your listings. Press the plus to start a new one.'), 'You are on your listings. Press the plus to start a new one.', `${who}: what it said is on screen`);
   await waitState(page, 'idle');
   assert.deepEqual(await page.evaluate(() => window.__speech.said), [{ text: 'You are on your listings. Press the plus to start a new one.', voice: 'Walk voice' }], `${who}: said once, with a voice on the device`);
   assert.equal(await page.locator('[data-trent-talk]').getAttribute('aria-pressed'), 'false');
@@ -366,7 +378,7 @@ async function phoneTurns(browser, tag, dark) {
   const beforeTap = (await spoken(page)).length;
   await page.locator('[data-trent-talk]').tap();
   await page.waitForFunction((k) => window.__speech.said.length > k, beforeTap, { timeout: 10000 });
-  assert.equal(await bubble(page), L.nothing, `${who}: a quick tap: the line says to hold the button`);
+  assert.equal(await shown(page, L.nothing), L.nothing, `${who}: a quick tap: the line says to hold the button`);
   await waitState(page, 'idle');
   assert.deepEqual([await page.locator('[data-trent-field]').count(), (await asked()).length], [0, 1], `${who}: it asks nothing and keeps the talk control`);
   // The form. Photos: highlighted, never filled.
@@ -484,7 +496,7 @@ async function desktopTurns(browser, tag, dark) {
   await page.waitForTimeout(900);
   assert.deepEqual([await page.locator('#lf-unit').inputValue(), await ringed(page), await doorState(page)], ['9C', ['listing.save'], 'needsTap'], `${who}: filled, Save changes ringed, Trent waits`);
   assert.deepEqual([saves.length, (await rowsOf('listings')).find((l) => l.id === 'L1').unit ?? null], [0, unitBefore], `${who}: nothing was saved without the realtor's tap`);
-  assert.equal(await page.locator('[data-trent-said]').textContent(), 'The unit is 9C. Press Save changes to save it.', `${who}: it says what the tap will do`);
+  assert.equal(await shown(page, 'The unit is 9C. Press Save changes to save it.'), 'The unit is 9C. Press Save changes to save it.', `${who}: it says what the tap will do`);
   assert.deepEqual(await page.evaluate(() => window.__states.filter((s, i, a) => a[i - 1] !== s)), ['listening', 'thinking', 'working', 'speaking', 'needsTap'], `${who}: working, speaking, then needsTap`);
   await shot(page, `${look}-state-needsTap`);
   // An answer the browser did not expect (a press of the confirm action, a fill of the address, a
@@ -515,7 +527,7 @@ async function desktopTurns(browser, tag, dark) {
   await dashboard(page);
   const down = await say(page, 'hello', null);
   assert.deepEqual([down.status, down.body.reply, down.body.calls], [503, L.other, []], `${who}: a provider that fails is a plain line`);
-  assert.equal(await page.locator('[data-trent-said]').textContent(), L.other);
+  assert.equal(await shown(page, L.other), L.other);
   await fake('/__fake/trent?fail=0');
   assert.deepEqual(errors, [], `${who}: no page error`);
   await ctx.close();
@@ -551,7 +563,7 @@ async function ears(browser, tag) {
   assert.deepEqual(voice, [{ text: 'Your listings, and four tiles above them.', voice: 'Walk voice' }], `${who}: the reply is said, once, with a voice on the device`);
   const voiced = await page.evaluate(() => window.__speech.voiced);
   assert.ok(voiced.length >= 3 && voiced[voiced.length - 1] === 'say' && voiced.slice(0, -1).every((v) => v === 'wake'), `${who}: after the voice was woken inside the press and inside the release (${voiced.join(', ')})`);
-  assert.equal(await bubble(page), 'Your listings, and four tiles above them.');
+  assert.equal(await shown(page, 'Your listings, and four tiles above them.'), 'Your listings, and four tiles above them.');
   // The sound is kept nowhere: not in the page's storage, not on the server.
   const storage = await page.evaluate(async () => {
     const dump = (st) => Object.keys(st).map((k) => [k, String(st.getItem(k)).length]);
@@ -588,7 +600,7 @@ async function ears(browser, tag) {
   const n = (await spoken(page)).length;
   const b = await box(page, '[data-trent-talk]'); await page.mouse.move(b.left + 28, b.top + 28); await page.mouse.down(); await page.locator('[data-trent-field]').waitFor({ timeout: 5000 }); await page.mouse.up();
   await page.waitForFunction((k) => window.__speech.said.length > k, n, { timeout: 10000 });
-  assert.deepEqual([await bubble(page), (await spoken(page)).slice(-1)[0], await page.locator('[data-trent-talk]').count()], [L.type, L.type, 0], `${who}: then the text field, and Trent says so`);
+  assert.deepEqual([await shown(page, L.type), (await spoken(page)).slice(-1)[0], await page.locator('[data-trent-talk]').count()], [L.type, L.type, 0], `${who}: then the text field, and Trent says so`);
   await script({ text: 'Typed and heard.', calls: [] });
   const typed = page.waitForResponse((r) => r.url().endsWith('/api/trent') && !/"action":"on"/.test(r.request().postData() || ''), { timeout: 20000 });
   await page.locator('[data-trent-field]').fill('can you hear me'); await page.keyboard.press('Enter');
@@ -701,12 +713,12 @@ async function known(browser, tag, [width, height]) {
   // A tap puts the bubble away.
   if (width < 1024) await page.locator('[data-trent-said]').tap(); else await page.locator('[data-trent-said]').click();
   await page.waitForTimeout(150);
-  assert.equal(await bubble(page), null, `${who}: a tap puts the bubble away`);
+  assert.equal(await shown(page, null), null, `${who}: a tap puts the bubble away`);
   // Left alone, it goes four seconds after Trent stops speaking.
   await page.evaluate(() => { window.__speech.long = 120; });
   await say(page, 'thanks', { text: 'Any time.', calls: [] });
   const quietAt = Date.now() - 450;
-  assert.equal(await bubble(page), 'Any time.');
+  assert.equal(await shown(page, 'Any time.'), 'Any time.');
   assert.equal((await covers(page)), null, `${who}: nothing is ringed now`);
   assert.equal(await page.locator('[data-trent-said]').getAttribute('data-side'), 'bottom', `${who}: with nothing pointed at it sits above the talk control`);
   assert.ok(await page.evaluate(() => { const b = document.querySelector('[data-trent-said]').getBoundingClientRect(); const t = document.querySelector('[data-trent-talk]').getBoundingClientRect(); return b.bottom <= t.top && Math.abs(b.right - t.right) <= 1; }), `${who}: above the talk control, their right edges together`);
@@ -727,7 +739,7 @@ async function known(browser, tag, [width, height]) {
     assert.deepEqual(legs.map((a) => [a.said, a.screen.title, a.carried]), [['make a listing for me', 'Listings', false], ['make a listing for me', 'New listing', true]], `${who}: one request, asked twice: on the dashboard, then in the form it opened`);
     assert.equal(legs[1].turns, Math.min(6, legs[0].turns + 2), `${who}: the second half knows what the first one did (the last six turns at most)`);
     assert.ok(legs[1].screen.fields.some((f) => f.id === 'listing.photos') && legs[1].screen.fields.every((f) => f.id.startsWith('listing.')), `${who}: and sees the form alone`);
-    assert.deepEqual([await bubble(page), (await spoken(page)).slice(n)], ['Add your photos first, then the address.', ['Add your photos first, then the address.']], `${who}: it carries on there, and says the one line that matters`);
+    assert.deepEqual([await shown(page, 'Add your photos first, then the address.'), (await spoken(page)).slice(n)], ['Add your photos first, then the address.', ['Add your photos first, then the address.']], `${who}: it carries on there, and says the one line that matters`);
     assert.deepEqual(await ringed(page), ['listing.photos'], `${who}: the photos are ringed in the form`);
     const inForm = await covers(page);
     assert.deepEqual([inForm.ring, inForm.door, inForm.inside], [0, 0, true], `${who}: the bubble covers neither the photos nor Trent (${JSON.stringify(inForm)})`);
@@ -1040,7 +1052,7 @@ async function words(browser, tag) {
     await shot(page, `${tag}-${width}-words-reply`);
     assert.ok((await page.locator('[data-trent-said]').evaluate((el) => el.getBoundingClientRect().width)) <= 300, `${who}: the bubble is 300px wide at most`);
     // Every failure: a line of its own, shown and said, with no line left short.
-    const lineOf = async (what, line) => { await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); assert.equal(await bubble(page), line, `${who}: ${what}`); await short('[data-trent-said]', `the line when ${what}`); };
+    const lineOf = async (what, line) => { await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); assert.equal(await shown(page, line), line, `${who}: ${what}`); await short('[data-trent-said]', `the line when ${what}`); };
     // Anything else: the provider fails.
     await fake('/__fake/trent?fail=1'); await failed(page, 'words', L.other, who, 'the answer could not be had'); await lineOf('the answer could not be had', L.other); await fake('/__fake/trent?fail=0');
     // Nothing heard.

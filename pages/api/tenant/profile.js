@@ -17,7 +17,7 @@ import { timingSafeEqual } from 'crypto';
 import { kvGet } from '../../../lib/kv';
 import {
   sessionProfile, saveProfile, cleanFacts, attachApplication, clientProfile, isEmail, normalizeEmail,
-  createEmailChange, rateLimited, clientIp, destroySession, readCookie, setSessionCookie, accountsReady,
+  createEmailChange, rateLimited, clientIp, destroySession, readCookie, setSessionCookie, accountsReady, recordSharesOpened,
 } from '../../../lib/tenantProfileStore';
 import { COPY as ACCOUNT_COPY } from '../../../lib/tenantAccount';
 import { emailChangeEmail } from '../../../lib/tenantEmails';
@@ -144,6 +144,13 @@ export default async function handler(req, res) {
         await resend.emails.send({ from: 'Rentletter <hello@rentletter.ca>', to: newEmail, subject: 'Confirm your new Rentletter email', html: emailChangeEmail(url, p.email) });
       } else if (process.env.NODE_ENV !== 'production') console.warn('[tenant/profile] RESEND_API_KEY not set: dev-only link:', url);
       return res.status(200).json({ ok: true, pendingEmail: newEmail });
+    }
+
+    // The tenant opened Who can see your profile: recorded once on their own profile, so the
+    // section counts as done on every device (lib/tenantProfileStore.js recordSharesOpened).
+    if (action === 'shares-opened') {
+      await recordSharesOpened(p.id);
+      return res.status(200).json({ ok: true, sharesOpened: true });
     }
 
     if (action === 'cancel-email-change') {

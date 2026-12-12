@@ -6,7 +6,8 @@
 //     rebuilds the full name from the first and the last and shows on the card at once;
 //   every text action on the page is a button: none is underlined, each is 44px tall;
 //   Who can see your profile: not done before the tenant has opened it, done once opened, with
-//     nobody shared with, and still done after a reload; sharing is said as a count of its own
+//     nobody shared with, still done after a reload, and done in a second browser (the profile
+//     keeps it); sharing is said as a count of its own
 //     ("Shared with 0 realtors") and the section is never left started;
 //   progress saves as the tenant goes: half a step typed in the guided setup in one browser, never
 //     Continue pressed, is on the profile when the same tenant signs in in a second browser context.
@@ -181,6 +182,9 @@ async function walkOne(browser, tag, [w, h, phone]) {
   assert.equal(there.previousLandlordName, 'Morgan Whitfield', `${who}: the half step is on the profile in the second browser`);
   assert.deepEqual([there.fullName, there.jobTitle, there.employer], ['Dana Maria Reyes Ortiz', 'Head Nurse', 'Lakeside Clinic'], `${who}: with everything saved before it`);
   await second.getByText('Morgan Whitfield').first().waitFor({ timeout: 15000 });
+  // Who can see your profile was opened in the first browser: done here too, on a device that never opened it.
+  assert.equal(await second.locator('[data-menu-item="shares"]').getAttribute('data-state'), 'done', `${who}: the opened section is done on a second device`);
+  assert.equal((await api(second, '/api/tenant/profile', null, 'GET')).body.sharesOpened, true);
   await shot(second, `second-browser-${who}`);
   assert.deepEqual(errors2, [], `${who}: no page error in the second browser`);
   await ctx2.close();

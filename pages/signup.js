@@ -142,7 +142,7 @@ export default function SignUp() {
         eyebrow="Almost there"
         heading="Check your email."
         sub="We sent a confirmation link to your inbox. Click it to activate your account and sign in."
-        footer={<>Wrong address? <a href="/signup" style={{ color: C.redText, fontWeight: 700, textDecoration: 'none' }}>Start over</a></>}
+        footer={<><span>Wrong address?</span> <a href="/signup" className="rl-act rl-act-tight" data-start-over="">Start over</a></>}
       >
         <div style={authNoticeStyle}>
           Confirmation sent to <strong>{email.trim()}</strong>. The link expires soon, if it doesn't arrive, check spam or try again.
@@ -162,7 +162,7 @@ export default function SignUp() {
       sub={referral
         ? `${referral.from || 'A realtor'} referred an applicant to you, with the applicant’s approval, their full application is already waiting in your dashboard. Sign up with this email address and assign them to a listing in seconds.`
         : "Organize your applicants, rank everyone against your landlord's criteria, and send a polished report to your landlord client."}
-      footer={<>Already have an account? <a href="/signin" style={{ color: C.redText, fontWeight: 700, textDecoration: 'none' }}>Sign in</a></>}
+      footer={<><span>Already have an account?</span> <a href="/signin" className="rl-act rl-act-tight" data-to-signin="">Sign in</a></>}
     >
       <form onSubmit={submit} noValidate>
         {/* Render the error ONLY when it's a non-empty string, never a raw object (an

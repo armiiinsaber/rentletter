@@ -116,7 +116,7 @@ export default function ResetPassword() {
         title="Reset password"
         eyebrow="Realtor dashboard"
         heading="Set a new password."
-        footer={<a href="/signin" style={{ color: C.redText, fontWeight: 700, textDecoration: 'none' }}>Back to sign in</a>}
+        footer={<a href="/signin" className="rl-act rl-act-tight" data-back-signin="">Back to sign in</a>}
       >
         <ScreenLoader label="Opening your reset link" fill={false} />
       </AuthShell>
@@ -129,9 +129,9 @@ export default function ResetPassword() {
         title="Reset password"
         eyebrow="Link expired"
         heading="That link has expired."
-        footer={<a href="/signin" style={{ color: C.redText, fontWeight: 700, textDecoration: 'none' }}>Back to sign in</a>}
+        footer={<a href="/signin" className="rl-act rl-act-tight" data-back-signin="">Back to sign in</a>}
       >
-        <div style={authNoticeStyle}>Reset links last one hour and work once. <a href="/forgot-password" style={{ color: C.redText, fontWeight: 700 }}>Request another</a> and we will email a fresh one.</div>
+        <div style={authNoticeStyle}>Reset links last one hour and work once. <a href="/forgot-password" data-inline-link="" style={{ color: C.redText, fontWeight: 700, textDecoration: 'underline' }}>Request another</a> and we will email a fresh one.</div>
       </AuthShell>
     );
   }
@@ -141,7 +141,7 @@ export default function ResetPassword() {
       title="Reset password"
       eyebrow="Realtor dashboard"
       heading="Set a new password."
-      footer={<a href="/signin" style={{ color: C.redText, fontWeight: 700, textDecoration: 'none' }}>Back to sign in</a>}
+      footer={<a href="/signin" className="rl-act rl-act-tight" data-back-signin="">Back to sign in</a>}
     >
       <form onSubmit={submit} noValidate>
         {error && <div style={authErrorStyle}>{error}</div>}

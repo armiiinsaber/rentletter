@@ -76,3 +76,21 @@ test('the year of a new application number is the year in Toronto, on a server i
   assert.match(referrals, /const rl = `RL-\$\{applicationYear\(\)\}-/);
   assert.ok(!/RL-\$\{new Date\(\)\.getFullYear\(\)\}/.test(referrals));
 });
+
+test('a British Columbia listing takes its own year and its own day: the application number and the renewal email', async () => {
+  const { applicationYear } = await import('../lib/applicationIds.js');
+  // 9:30 in the evening in Vancouver on December 31: Toronto is already in the new year.
+  const lateWest = new Date('2027-01-01T05:30:00Z');
+  assert.equal(applicationYear('ON', lateWest), 2027); assert.equal(applicationYear('BC', lateWest), 2026, 'a BC listing is still in 2026');
+  const generate = readFileSync(new URL('../pages/api/generate.js', import.meta.url), 'utf8');
+  assert.match(generate, /applicationNumber = newApplicationNumber\(applicationYear\(province \|\| await submitProvince\(inviteToken, /, 'the number is minted with the listing\'s province\'s year');
+  assert.ok(!/newApplicationNumber\(\);/.test(generate), 'never with the server\'s own');
+  // The renewal email's last day reads on the listing's clock.
+  const { renewalEmail } = await import('../lib/pipelineState.js');
+  const ends = '2026-12-13T05:30:00Z'; // December 12 in the evening in Vancouver, already December 13 in Toronto
+  const mail = (province) => renewalEmail({ realtorName: 'Sam', applicantName: 'Priya Shah', email: 'p@example.com', expiresAt: ends, keepUrl: 'https://rentletter.test/keep/x', province }).text;
+  assert.match(mail('BC'), /ends on December 12, 2026\./); assert.match(mail('ON'), /ends on December 13, 2026\./); assert.match(mail(null), /ends on December 13, 2026\./, 'Toronto when the province is not known');
+  const pipeline = readFileSync(new URL('../lib/pipeline.js', import.meta.url), 'utf8');
+  assert.match(pipeline, /province: listingProvince\(place, prof\) \}\);/);
+  assert.match(pipeline, /\.select\('id, full_name, email, province'\)/);
+});

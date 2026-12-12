@@ -55,7 +55,7 @@ export default function Join({ valid, recipientName, grantType, trialDays }) {
               </h1>
               <p style={{ fontSize: 16.5, color: C.inkSoft, lineHeight: 1.55, marginBottom: 26, textWrap: 'balance' }}>{grantLine(grantType, trialDays)}</p>
               <a href="/signup" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 52, padding: '0 var(--gap-card)', background: C.redFill, color: C.onRed, borderRadius: 'var(--btn-radius)', fontSize: 16, fontWeight: 700, textDecoration: 'none', width: '100%', maxWidth: 320 }}>Create your account</a>
-              <p style={{ fontSize: 13, color: C.inkMute, marginTop: 16, lineHeight: 1.5, textWrap: 'balance' }}>Already have an account? <a href="/signin" style={{ color: C.ink, fontWeight: 600 }}>Sign in</a> and your access is applied.</p>
+              <p style={{ fontSize: 13, color: C.inkMute, marginTop: 16, lineHeight: 1.5, textWrap: 'balance' }}>Already have an account? <a href="/signin" data-inline-link="" style={{ color: C.ink, fontWeight: 600, textDecoration: 'underline' }}>Sign in</a> and your access is applied.</p>
             </>
           ) : (
             <>

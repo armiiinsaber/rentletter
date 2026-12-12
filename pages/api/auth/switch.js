@@ -14,19 +14,28 @@
 // A request with no session at all is answered 401, to GET as well, and a side the login does not
 // have 403. A tenant only login never reaches the realtor side: the shared check refuses its
 // session, and the tenant's cookie alone opens nothing here. Nothing here writes as a realtor:
-// the one thing it can set is the tenant's own cookie, for the profile the same login owns.
-import { sessionsOf, sidesOffered, tenantSideOf, openTenantSession, COPY } from '../../../lib/tenantAccount';
+// the one thing it can set is the tenant's own cookie, for the profile the same login owns, so the
+// route is named in the entitlement scan as not a realtor write
+// (tests/routes/entitlementScan.test.mjs NOT_A_REALTOR_WRITE): a realtor whose product is locked
+// still reaches their own tenant profile.
+import { getSupabaseServerClient, isSupabaseConfigured } from '../../../lib/supabase/server';
+import { realtorUser } from '../../../lib/realtorSession';
+import { sessionProfile } from '../../../lib/tenantProfileStore';
+import { sidesOffered, tenantSideOf, openTenantSession, COPY } from '../../../lib/tenantAccount';
 import { logServerError } from '../../../lib/serverLog';
 
 export const SWITCH_COPY = Object.freeze({ none: 'Please sign in first.', noSide: 'This account has no other side to switch to.' });
 
-export function createHandler({ sessions = sessionsOf, sides = sidesOffered, tenantOf = tenantSideOf, open = openTenantSession } = {}) {
+export function createHandler({ sides = sidesOffered, tenantOf = tenantSideOf, open = openTenantSession } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     if (req.method !== 'GET' && req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
     try {
-      // The realtor's session is read through the shared check (lib/realtorSession.js), in the library.
-      const { realtor, tenant } = await sessions(req, res);
+      // The realtor's session, through the shared check (a tenant only login is refused there), and
+      // the tenant's own cookie.
+      let realtor = null; let tenant = null;
+      if (isSupabaseConfigured()) { try { realtor = await realtorUser(getSupabaseServerClient(req, res)); } catch (e) { realtor = null; } }
+      try { tenant = await sessionProfile(req); } catch (e) { tenant = null; }
       if (!realtor && !tenant) return res.status(401).json({ error: SWITCH_COPY.none });
       if (req.method === 'GET') return res.status(200).json(await sides({ realtor, tenant }));
       const to = req.body && req.body.to;

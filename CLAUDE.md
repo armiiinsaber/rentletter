@@ -81,7 +81,9 @@ through an invite link needs no account.
   founding, trialing, trial_expired, paid, past_due (with a grace period) or
   none. `requireEntitlement` applies it on every realtor write route under
   `pages/api` and answers 402 when the product is locked (three unlock routes
-  are exempt by name, `tests/routes/entitlementScan.test.mjs`). A locked
+  are exempt by name, and `pages/api/auth/switch.js` is named there as not a
+  realtor write: it only opens the same login's tenant cookie,
+  `tests/routes/entitlementScan.test.mjs`). A locked
   realtor sees the paywall (`components/dashboard/Paywall.js`) in place of the
   dashboard, the listing page and Circle. `billingOff()` reads `BILLING_OFF`:
   left unset, billing is off in production and on everywhere else. Billing is
@@ -120,6 +122,10 @@ through an invite link needs no account.
   that login owns; Switch to realtor in the tenant's account area opens nothing and
   uses the realtor session the password already set, or goes to the realtor's door.
   There is no chooser page: `pages/choose.js` only redirects an old link.
+- Who can see your profile counts as done once the tenant has opened it, kept on
+  the profile (`lib/tenantProfileStore.js` recordSharesOpened, `shares_opened_at`
+  after `db/035-profile-shares-opened.sql`, the KV record until then), and
+  sharing is said as a count of its own, never as a missing tick.
 - A tenant profile is never linked to an unconfirmed email. An account that
   has not confirmed builds on a draft keyed by the account
   (`lib/tenantProfileStore.js` createDraft); `lib/tenantAccount.js`
@@ -226,8 +232,9 @@ the listing form and the dashboard's Listings view.
   destructive actions use danger `#a8161c` (never brand red). Used today for
   the wordmark's bar, primary action buttons, the focus ring and the text
   selection, the red tick on a confirmed or done state and on the TickMeter,
-  the rank numerals on the landlord report, the text links on the sign in and
-  sign up pages, the Trial ended badge, and on the realtor's Listings view the
+  the rank numerals on the landlord report, the links inside a sentence on the
+  sign up and reset pages (Terms, Privacy, Request another; every other link
+  there is an outlined button, never red text), the Trial ended badge, and on the realtor's Listings view the
   red dot that marks what needs the realtor (a status board tile, a listing
   card, Circle in the sidebar and the tab bar) and the current stage of a
   listing card's strip.

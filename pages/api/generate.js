@@ -1,4 +1,4 @@
-import { newApplicationNumber, newOwnerToken } from '../../lib/applicationIds';
+import { newApplicationNumber, newOwnerToken, applicationYear } from '../../lib/applicationIds';
 import { bump, logEvent, COUNTERS } from '../../lib/stats';
 import { kvIncr, kvExpire, kvGet } from '../../lib/kv';
 import { checkSubmitLimits } from '../../lib/rateLimit';
@@ -247,7 +247,8 @@ export default async function handler(req, res) {
     });
 
     // ─── Generate application number + scorecard + store for landlord dashboard ───
-    applicationNumber = newApplicationNumber();
+    // The year on the listing's province's clock (lib/applicationIds.js applicationYear): a BC listing's number takes BC's year, and Toronto's when the province is not known.
+    applicationNumber = newApplicationNumber(applicationYear(province || await submitProvince(inviteToken, /^[a-f0-9]{20}$/.test(String(inviteToken || '')) ? await kvGet(`linvite:${inviteToken}`) : null).catch(() => null)));
     // Score on HOUSEHOLD income (primary + co-applicant) — the honest affordability signal for a
     // dual-income household. The display `rentToIncomeRatio` above is left untouched.
     const coApplicantIncomeNum = hasCoApplicant ? (parseInt(coApplicantIncome) || 0) : 0;

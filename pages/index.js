@@ -375,7 +375,7 @@ export default function Home() {
               <div className="rl-card lp-objection" style={{ padding: 'var(--card-pad)' }}>
                 <h2 className="lp-q" style={{ fontWeight: 700, lineHeight: 1.3, letterSpacing: '-0.01em', color: C.ink, margin: '0 0 var(--gap-line)' }}>{noWidow(FEW_RENTALS.q)}</h2>
                 <p className="lp-body lp-read" style={{ margin: 0, lineHeight: 'var(--lh-body)', color: C.inkSoft, textWrap: 'balance' }}>{noWidow(FEW_RENTALS.a)}</p>
-                <a href="/faq" className="lp-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, marginTop: 'var(--s-1)', fontWeight: 700, color: C.ink }}>
+                <a href="/faq" className="rl-act lp-small" style={{ marginTop: 'var(--s-3)' }}>
                   More questions <Icon name="arrow" size={14} />
                 </a>
               </div>

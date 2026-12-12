@@ -9,8 +9,10 @@
 // (GET /__fake/clock, tests/helpers/fakeNextServer.mjs); the browser is in America/Toronto with its
 // clock fixed at the same moment.
 //   23:30 UTC (6:30 in the evening in Toronto, the same day) and 01:30 UTC (8:30 in the evening in
-//   Toronto, the server already on the next day): the dashboard, a listing and the profile each
-//   hydrate with no page error and no console error, and the dashboard's date line is Toronto's day.
+//   Toronto, the server already on the next day): a listing is leased at that moment, so its day
+//   differs between the two zones; the dashboard, that listing, another listing and the profile
+//   each hydrate with no page error and no console error, the leased day is Toronto's in the page
+//   the server sent and in the browser, and the dashboard's date line is Toronto's day.
 //   December 31, 9 in the evening in Toronto (the server already in the next year): the previous
 //   landlord's form offers the years counted from Toronto's year, the same list from the server
 //   and in the browser, with no hydration error.
@@ -80,6 +82,16 @@ async function walk(browserType, launch, tag) {
       const server = await clock(eve.at);
       assert.equal(server.zone, 'UTC', `${tag}: the server runs in UTC`);
       assert.equal(server.now.slice(0, 10), eve.serverDay, `${tag}: the server's day`);
+      // A date that falls on two days: a listing leased at that moment. At 01:30 UTC its day is the
+      // 13th on the server and the 12th in Toronto, so a page that reads it on the clock of the
+      // machine that draws it is drawn twice with different words. (The fixture's own dates are a
+      // whole number of days before the server started, and for most of the day they read the same
+      // in both zones: without this the walk could pass over the very code it is here to hold.)
+      const leased = await fetch(`${BASE}/api/listings/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listingId: 'L2', status: 'rented' }) }).then((r) => r.json());
+      assert.ok(leased.ok && leased.closedAt, `${tag}: the listing is leased at that moment (${JSON.stringify(leased).slice(0, 200)})`);
+      assert.equal(String(leased.closedAt).slice(0, 10), eve.serverDay, `${tag}: on the server's day`);
+      const leasedWords = `Leased ${formatListingDate(leased.closedAt, 'ON')}`;
+      assert.equal(leasedWords, eve.torontoDay === '2026-12-12' ? 'Leased Dec 12' : leasedWords, `${tag}: which is December 12 in Toronto`);
       for (const width of [390, 1280]) {
         const who = `${tag} ${eve.at} ${width}`;
         const { ctx, page, errors } = await pageAt(browser, eve.at, width);
@@ -96,6 +108,19 @@ async function walk(browserType, launch, tag) {
         assert.ok(/data-status-board/.test(html), `${who}: the server drew the board`);
         assert.deepEqual(errors, [], `${who}: the dashboard hydrates with no page error and no console error`);
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/evening-${tag}-${eve.at.slice(11, 13)}-${width}.png` });
+        // The leased listing's own page: the day it was leased is Toronto's, in the page the server
+        // sent and in the browser.
+        {
+          const p2 = await ctx.newPage(); await p2.clock.setFixedTime(new Date(eve.at));
+          const errs = []; p2.on('pageerror', (e) => errs.push(String((e && e.message) || e))); p2.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+          const sent = await (await p2.goto('/listing/L2', { waitUntil: 'load', timeout: 120000 })).text(); await p2.locator('[data-shell]').waitFor({ timeout: 60000 }); await settle(p2);
+          const drawn = (await p2.locator('body').innerText()).replace(/\s+/g, ' ');
+          assert.ok(drawn.includes(leasedWords), `${who}: the listing page says ${leasedWords} (Toronto's day)`);
+          const serverSaid = [...sent.replace(/<!-- -->/g, '').matchAll(/Leased (?:<[^>]+>)*([A-Z][a-z]{2} \d{1,2})/g)].map((m) => `Leased ${m[1]}`);
+          assert.deepEqual(serverSaid.filter((x) => x !== leasedWords), [], `${who}: and the server never drew another day for it`);
+          assert.deepEqual(errs, [], `${who}: /listing/L2 hydrates with no page error and no console error`);
+          await p2.close();
+        }
         // A listing and the profile, the same way.
         for (const path of ['/listing/L1', '/profile']) {
           const p2 = await ctx.newPage(); await p2.clock.setFixedTime(new Date(eve.at));
@@ -109,6 +134,7 @@ async function walk(browserType, launch, tag) {
       }
     }
 
+    await fetch(`${BASE}/api/listings/status`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listingId: 'L2', status: 'active' }) }); // open again, as the fixture has it
     // December 31, 9 in the evening in Toronto: the server is already in the next year.
     walkStep(`${tag}: December 31 in the evening, the previous landlord's years`);
     const server = await clock(NEW_YEARS_EVE);

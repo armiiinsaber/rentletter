@@ -46,7 +46,7 @@ export default function AuthShell({ title, eyebrow, heading, sub, children, foot
             {children}
           </div>
           {footer && (
-            <div style={{ marginTop: 20, textAlign: 'center', fontSize: 13.5, color: C.inkSoft }}>
+            <div data-auth-footer="" style={{ marginTop: 20, display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 'var(--s-2) var(--s-3)', textAlign: 'center', fontSize: 13.5, color: C.inkSoft }}>
               {footer}
             </div>
           )}

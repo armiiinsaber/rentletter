@@ -59,7 +59,7 @@ export default function SignIn() {
       title="Sign in"
       eyebrow="Realtor dashboard"
       heading="Sign in to Rentletter."
-      footer={<>New here? <a href="/signup" style={{ color: C.redText, fontWeight: 700, textDecoration: 'none' }}>Create an account</a></>}
+      footer={<><span>New here?</span> <a href="/signup" className="rl-act rl-act-tight" data-to-signup="">Create an account</a></>}
     >
       <form onSubmit={submit} noValidate>
         {error && <div style={authErrorStyle}>{error}</div>}

@@ -48,7 +48,7 @@ import TenantBar from '../components/tenant/TenantBar';
 import { ProfileStyles, FactSections, FactSourceContext, FieldStatusContext, Eyebrow, Chevron, noWidow, dateLong } from '../components/tenant/ProfileFacts';
 import ProfileVault, { youLine, useVault, realtorSees } from '../components/tenant/ProfileVault';
 import ProfilePersonal, { usePersonal } from '../components/tenant/ProfilePersonal';
-import { ProfileLayoutStyles, SECTIONS, sectionStates, sharesOpened, noteSharesOpened, SectionMenu, SectionChips, useCurrentSection, goToSection } from '../components/tenant/ProfileLayout';
+import { ProfileLayoutStyles, SECTIONS, sectionStates, SectionMenu, SectionChips, useCurrentSection, goToSection } from '../components/tenant/ProfileLayout';
 import { StrengthPanel, StrengthBar, StrengthSheet, nextStep } from '../components/tenant/ProfileStrength';
 import ProfileCard from '../components/tenant/ProfileCard';
 import FirstRun from '../components/tenant/FirstRun';
@@ -296,10 +296,16 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
   const strength = p ? p.strength : null;
   const current = useCurrentSection(SECTIONS.map((s) => s.key));
   // Who can see your profile counts as done once the tenant has opened it: gone to from the menu
-  // or the chips, or scrolled to. Remembered on this device (components/tenant/ProfileLayout.js).
-  const [sharesSeen, setSharesSeen] = useState(false);
-  useEffect(() => { if (sharesOpened(profile.id)) setSharesSeen(true); }, [profile.id]);
-  useEffect(() => { if (!setup && mode === 'edit' && current === 'shares' && !sharesSeen) { noteSharesOpened(profile.id); setSharesSeen(true); } }, [current, setup, mode, sharesSeen, profile.id]);
+  // or the chips, or scrolled to. The profile keeps it (POST /api/tenant/profile shares-opened), so
+  // it holds on every device; the page marks it at once and says nothing if the save fails (the
+  // next opening saves it again).
+  const sharesSeen = !!profile.sharesOpened;
+  const markShares = () => {
+    if (profile.sharesOpened) return;
+    setProfile((x) => (x.sharesOpened ? x : { ...x, sharesOpened: true }));
+    post({ action: 'shares-opened' }).catch(() => {});
+  };
+  useEffect(() => { if (!setup && mode === 'edit' && current === 'shares' && !sharesSeen) markShares(); }, [current, setup, mode, sharesSeen]); // eslint-disable-line react-hooks/exhaustive-deps
   const states = sectionStates({ profile, vault, personal: p, shares: store.shares, sharesOpened: sharesSeen });
   // A typed field whose value a document agrees with says so on the field, once.
   const fieldStatus = {};
@@ -458,7 +464,7 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
       contactName saveLabel="Save to my profile" only={only} saveError={saveError}
       onInvite={f ? null : openLink} invite={f ? null : { line: 'This fills in from your first application, or from one you already sent.', button: 'Add an application you sent before' }} />
   );
-  const toSection = (key) => inEdit(() => { if (key === 'shares') { noteSharesOpened(profile.id); setSharesSeen(true); } goToSection(key); });
+  const toSection = (key) => inEdit(() => { if (key === 'shares') markShares(); goToSection(key); });
   // Copy an application number, said in the toast.
   const copyNumber = async (n) => {
     let ok = false;

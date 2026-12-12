@@ -15,7 +15,8 @@
 //                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
 //                         and on to 027 (before and after db/crm.sql), 028, 029, 030, 031, 032, 033 and 034,
 //                         then report-snapshots: with no events table, on an events table whose check lacks
-//                         its two types, again, and on the checks it must leave alone
+//                         its two types, again, and on the checks it must leave alone,
+//                         then 035 (the one column, and again)
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
@@ -75,6 +76,7 @@ const FILES = {
   m032: 'db/032-listing-location.sql',
   m033: 'db/033-trent-assistant-name.sql',
   m034: 'db/034-trent-name-letters.sql',
+  m035: 'db/035-profile-shares-opened.sql',
   reportSnapshots: 'db/report-snapshots.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
@@ -2048,6 +2050,7 @@ async function pathA() {
   await run033(db, 'A29');
   await run034(db, 'A30');
   await runReportSnapshots(db, 'A31');
+  await run035(db, 'A32');
   await db.close();
 }
 
@@ -2230,6 +2233,47 @@ async function run033(db, tag) {
 // changes, no other constraint of any table, and a name stored under db/033's rule is kept.
 // Then the file again: nothing is different.
 const RULE_033 = "CHECK (assistant_name IS NULL OR (assistant_name ~ '^[A-Za-z0-9 '']{1,24}$' AND assistant_name ~ '[A-Za-z0-9]'))";
+// ── db/035-profile-shares-opened.sql ───────────────────────────────────────────────────────────
+// One nullable column on tenant_profiles, shares_opened_at, with its comment. No existing row
+// moves, no other column, constraint or view changes, the view a realtor facing read goes through
+// does not carry it, a moment written before a second run survives it, and where the table is not
+// there the file does nothing. A second run changes nothing.
+const P035 = 'eeeeeeee-0000-4000-8000-000000000035';
+async function run035(db, tag) {
+  check((await one(db, "SELECT to_regclass('public.tenant_profiles') IS NOT NULL")) === true, `${tag}0: tenant_profiles is there`);
+  const hasColumn = () => one(db, "SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tenant_profiles' AND column_name = 'shares_opened_at'");
+  check((await hasColumn()) === 0, `${tag}0: no shares_opened_at before the file`);
+  await db.query("INSERT INTO public.tenant_profiles (id, email, email_key, facts, profile_revision) VALUES ($1, 'opened@mail.ca', 'k35', '{\"fullName\":\"Opened\"}', 2)", [P035]);
+  const before = await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id');
+  const shapeBefore = await profileCatalog(db); const constraints = await profileConstraints(db);
+  const viewDef = await one(db, "SELECT pg_get_viewdef('public.tenant_profile_shareable'::regclass)");
+  await step(db, `${tag}1`, FILES.m035);
+  const col = (await rows(db, "SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tenant_profiles' AND column_name = 'shares_opened_at'"))[0];
+  check(!!col && col.data_type === 'timestamp with time zone' && col.is_nullable === 'YES' && col.column_default == null, `${tag}1: shares_opened_at is a nullable timestamptz with no default`, JSON.stringify(col));
+  check(/Who can see your profile/.test((await one(db, "SELECT col_description('public.tenant_profiles'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.tenant_profiles'::regclass AND attname = 'shares_opened_at'))")) || ''), `${tag}1: the column says what it is`);
+  const strip = (list) => list.map((r) => { const o = { ...r }; delete o.shares_opened_at; return o; });
+  check((await one(db, 'SELECT count(*)::int FROM public.tenant_profiles WHERE shares_opened_at IS NOT NULL')) === 0, `${tag}1: no existing profile has opened anything (null)`);
+  check(same(strip(await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id')), before), `${tag}1: no other column of any profile moved`);
+  const others = (list) => list.filter((r) => r.attname !== 'shares_opened_at');
+  check(same(others(await profileCatalog(db)), shapeBefore), `${tag}1: every other column of the table and its views is as it was`);
+  check(same(await profileConstraints(db), constraints), `${tag}1: and every constraint`);
+  check((await one(db, "SELECT pg_get_viewdef('public.tenant_profile_shareable'::regclass)")) === viewDef, `${tag}1: the view a realtor facing read goes through is unchanged`);
+  check((await one(db, "SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'tenant_profile_shareable' AND column_name = 'shares_opened_at'")) === 0, `${tag}1: and does not carry the column`);
+  // Written the way lib/tenantProfileStore.js writes it.
+  await db.query("UPDATE public.tenant_profiles SET shares_opened_at = '2026-12-12T15:00:00Z' WHERE id = $1", [P035]);
+  const shape = await profileCatalog(db); const held = await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id');
+  await step(db, `${tag}2 (035 again)`, FILES.m035);
+  check(same(await profileCatalog(db), shape), `${tag}2: a second run leaves every column of tenant_profiles and its views, its type, NOT NULL and default as they were`);
+  check(same(await profileConstraints(db), constraints), `${tag}2: and every constraint`);
+  check((await one(db, "SELECT pg_get_viewdef('public.tenant_profile_shareable'::regclass)")) === viewDef, `${tag}2: and the view's definition`);
+  check(same(await rows(db, 'SELECT * FROM public.tenant_profiles ORDER BY id'), held), `${tag}2: and every row: the moment written before the second run is still there`);
+  await db.query('DELETE FROM public.tenant_profiles WHERE id = $1', [P035]);
+  // Where db/tenant-profiles.sql has not run: on an empty database the file says so and makes nothing.
+  const empty = new PGlite();
+  try { await empty.exec(read(FILES.m035)); check((await one(empty, "SELECT to_regclass('public.tenant_profiles') IS NULL")) === true, `${tag}3: with no tenant_profiles table the file creates nothing and does not fail`); }
+  finally { await empty.close(); }
+}
+
 async function run034(db, tag) {
   const before = await state033(db);
   const defOf = async () => ((await profilesGuard(db)).constraints.find((c) => c.conname === NAME_033) || {}).def || null;

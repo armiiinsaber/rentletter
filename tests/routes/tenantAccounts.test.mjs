@@ -465,6 +465,35 @@ test('sign in: a realtor gets the realtor session, a tenant the tenant session a
   } finally { stack.restore(); }
 });
 
+// ── who can see your profile, opened ────────────────────────────────────────────────────────────
+test('opening Who can see your profile is kept on the profile: once, for the tenant alone, and it reads back in every session', async () => {
+  const stack = up();
+  try {
+    const first = cookiesOf(await signUp(person(1)));
+    assert.equal((await me(first)).body.sharesOpened, false, 'not opened yet');
+    // Nobody signed in: nothing is recorded.
+    assert.equal((await call(profileRoute, { body: { action: 'shares-opened' } })).code, 401);
+    const said = await call(profileRoute, { cookies: first, body: { action: 'shares-opened' } });
+    assert.equal(said.code, 200); assert.deepEqual(said.body, { ok: true, sharesOpened: true });
+    assert.equal((await me(first)).body.sharesOpened, true);
+    const at = (await S.getProfileById((await me(first)).body.id)).sharesOpenedAt;
+    assert.ok(Date.parse(at) > 0, 'the moment it was first opened');
+    // A second device: another session of the same tenant reads it.
+    const second = cookiesOf(await signIn({ email: 'maya1@example.com', password: GOOD, door: 'tenant' }));
+    assert.notEqual(second.rl_tenant, first.rl_tenant);
+    assert.equal((await me(second)).body.sharesOpened, true, 'it holds on another device');
+    // Said again, the moment does not move; an edit of the facts keeps it.
+    await call(profileRoute, { cookies: second, body: { action: 'shares-opened' } });
+    await call(profileRoute, { cookies: second, body: { action: 'update-facts', form: { firstName: 'Maya', lastName: 'Okafor', email: 'maya1@example.com', jobTitle: 'Nurse' } } });
+    assert.equal((await S.getProfileById((await me(first)).body.id)).sharesOpenedAt, at);
+    // Another tenant's profile is untouched.
+    const other = cookiesOf(await signUp(person(2)));
+    assert.equal((await me(other)).body.sharesOpened, false);
+    // The realtor's view of a profile never carries it.
+    assert.ok(!/sharesOpened/.test(src('lib/profileShareStore.js')), 'a realtor reads nothing of it');
+  } finally { stack.restore(); }
+});
+
 // ── the switch ──────────────────────────────────────────────────────────────────────────────────
 test('one login, two sides: the switch opens the other side with no password, only for the same login, and never a realtor session', async () => {
   const stack = up();
