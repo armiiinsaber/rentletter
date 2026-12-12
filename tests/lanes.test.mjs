@@ -17,8 +17,8 @@ test('every route walk runs in exactly one lane, and every name in the map is a 
   assert.deepEqual(named.filter((n, i) => named.indexOf(n) !== i), [], 'no walk named twice');
   assert.deepEqual(named.filter((n) => !walks.includes(n)), [], 'no name without its walk file');
   assert.deepEqual(walks.filter((w) => !named.includes(w)), [], `every walk named in a lane (an unnamed one would fall to lane ${FALLBACK})`);
-  assert.deepEqual(Object.keys(LANES).sort(), ['a', 'b'], 'two lanes');
-  for (const w of walks) assert.ok(['a', 'b', 'after'].includes(laneOf(`tests/routes/${w}.test.mjs`)), w);
+  assert.deepEqual(Object.keys(LANES).sort(), ['a', 'b', 'c'], 'three lanes');
+  for (const w of walks) assert.ok(['a', 'b', 'c', 'after'].includes(laneOf(`tests/routes/${w}.test.mjs`)), w);
 });
 
 test('the walks about timing share a lane, and so do walks that share a server', () => {

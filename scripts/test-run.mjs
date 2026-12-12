@@ -7,7 +7,7 @@
 // --no-walks leaves out the browser walks (every *Webkit.test.mjs): npm test is the unit and route
 // tests; the walks run as npm run test:webkit and npm run test:chrome, each under its own ceiling, and
 // the sitewide wrapped text walk (tests/typeset) as npm run test:typeset:webkit and test:typeset:chrome.
-// A run of walks goes through scripts/walk-lanes.mjs: the route walks in two lanes at once, and at
+// A run of walks goes through scripts/walk-lanes.mjs: the route walks in three lanes at once, and at
 // the end a table of each walk file's turn, tests and assertions.
 //   node scripts/test-run.mjs --no-walks "tests/**/*.test.mjs"           (npm test)
 //   node scripts/test-run.mjs --test-name-pattern=WebKit "tests/routes/*Webkit.test.mjs"   (npm run test:webkit)
@@ -32,7 +32,7 @@ export const CEILING = Number(process.env.TEST_CEILING_MS || 20 * 60 * 1000);
 // one place and glass walk; 3193 the width and pop up walk; 3194 the Listings walk; 3195 the dark
 // theme walk; 3198 the listing photos walk).
 const WALK_PORTS = [3123, 3125, 3152, 3153, 3157, 3159, 3161, 3162, 3163, 3164, 3165, 3166, 3167, 3168, 3169, 3174, 3175, 3176, 3177, 3178, 3179, 3180, 3181, 3182, 3183, 3184, 3185, 3186, 3187, 3188, 3189, 3190, 3191, 3192, 3193, 3194, 3195, 3198];
-const WALK_FILES = ['/tmp/rentletter-dev-3123.turn', '/tmp/rentletter-dev-3123.lane-a.turn', '/tmp/rentletter-dev-3123.lane-b.turn', '/tmp/rentletter-dev-3123.lock', '/tmp/rentletter-dev-3123.users'];
+const WALK_FILES = ['/tmp/rentletter-dev-3123.turn', '/tmp/rentletter-dev-3123.lane-a.turn', '/tmp/rentletter-dev-3123.lane-b.turn', '/tmp/rentletter-dev-3123.lane-c.turn', '/tmp/rentletter-dev-3123.lock', '/tmp/rentletter-dev-3123.users'];
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const sh = (cmd) => { try { return execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch (e) { return ''; } };
@@ -59,7 +59,7 @@ if (args.includes('--no-walks')) {
 // killed outright never runs its own after hook. Another run's servers are never touched.
 const RUN = `run-${process.pid}`;
 // A run of browser walks (every file a *Webkit.test.mjs) goes through scripts/walk-lanes.mjs, which
-// runs the route walks in two lanes at once and prints the table of each file's turn, tests and
+// runs the route walks in three lanes at once and prints the table of each file's turn, tests and
 // assertions; it runs in this run's process group, under the same ceiling. Any other run is
 // node --test, as always.
 const named = args.filter((a) => !a.startsWith('-'));

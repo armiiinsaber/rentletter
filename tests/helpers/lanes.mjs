@@ -1,9 +1,9 @@
 // tests/helpers/lanes.mjs  Which lane each browser walk runs in (scripts/walk-lanes.mjs). The route
-// walks (tests/routes/*Webkit.test.mjs) run in two lanes at once, each lane one walk at a time with
+// walks (tests/routes/*Webkit.test.mjs) run in three lanes at once, each lane one walk at a time with
 // its own turn (tests/helpers/devServer.mjs), its own shared build (tests/helpers/fakeBuild.mjs)
-// and its walks' own servers and ports; the split keeps the two lanes about as long as each other.
+// and its walks' own servers and ports; the split keeps the lanes about as long as each other.
 //   TOGETHER   the walks whose checks are about timing (the back swipe's rounds, the taps, the edge
-//              drags, the zoom), in one lane together, so the other lane is the only load beside them
+//              drags, the zoom), in one lane together, so the other lanes are the only load beside them
 //   SHARED     walks that share a server's port and folder: one lane
 //   AFTER      a walk that could not be made reliable beside another lane runs alone after the
 //              lanes (none today)
@@ -43,23 +43,31 @@
 // 3209: the server in UTC with its clock moved, the browser in Toronto, about 35s an engine) in
 // lane a, and the tenant profile's polish (tests/routes/tenantPolishWebkit.test.mjs, port 3210, about
 // 28s an engine) in lane b, where the accounts walk also grew by the two doors and the switch.
+// verification-build made the lanes three. The last gate on two lanes measured 1071s and 1011s in
+// WebKit, 1051s and 1042s in Chrome (2026-12-12): about 2080s of turns in all, which two lanes can
+// only hold at about 1040s each, 160s under the 1200s ceiling, with six walks still to come. Lane a
+// keeps the walks about timing and the short ones beside them; lane c took Trent, the address map,
+// photos first, the accounts' apply page and the reconsider walk from lane a, and the phone shell,
+// the document zoom, the two feedback walks, the listing photos and the tenant profile's polish from
+// lane b; the evening stayed in lane a. Measured on three lanes: 719s, 702s and 689s in WebKit,
+// 728s, 703s and 712s in Chrome, every walk passing with the counts it had, about 470s under the
+// ceiling. A new walk file goes in whichever lane a run shows shortest.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
     'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'touchWebkit',
-    'reconsiderWebkit',
-    'accountsApplyWebkit', 'photosFirstWebkit',
-    'addressMapWebkit',
-    'trentWebkit',
     'eveningWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
     'mlsWebkit', 'docsFirstWebkit', 'brandKitWebkit', 'logoWebkit', 'fitWebkit',
     'doorWebkit', 'integrityWebkit', 'billingOffWebkit', 'officeWebkit', 'partiesWebkit', 'creditWebkit', 'dashboardWebkit',
-    'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'accountsWebkit',
-    'photosWebkit',
+    'applyWebkit', 'accountsWebkit',
     'reportDatesWebkit', 'profileCircleWebkit',
+  ]),
+  c: Object.freeze([
+    'trentWebkit', 'addressMapWebkit', 'photosFirstWebkit', 'accountsApplyWebkit', 'reconsiderWebkit',
+    'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'photosWebkit',
     'tenantPolishWebkit',
   ]),
 });
@@ -68,7 +76,7 @@ export const TOGETHER = Object.freeze(['backWebkit', 'tapsWebkit', 'edgeWebkit',
 export const SHARED = Object.freeze([['brandKitWebkit', 'docsFirstWebkit']]);
 export const FALLBACK = 'b';
 const nameOf = (file) => String(file).split('/').pop().replace(/\.test\.mjs$/, '');
-// The lane of a walk file: 'a', 'b', or 'after'.
+// The lane of a walk file: 'a', 'b', 'c', or 'after'.
 export function laneOf(file) {
   const name = nameOf(file);
   if (AFTER.includes(name)) return 'after';

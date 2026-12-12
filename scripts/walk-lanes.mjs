@@ -2,7 +2,7 @@
 // scripts/test-run.mjs for a run of walk files (*Webkit.test.mjs), under its ceiling and in its
 // process group, so the ceiling, a signal and the reaping of the run's servers cover every lane:
 //   node scripts/walk-lanes.mjs [node --test flags] <walk files or globs>
-// The route walks (tests/routes) run in two lanes at once (tests/helpers/lanes.mjs): one node --test
+// The route walks (tests/routes) run in three lanes at once (tests/helpers/lanes.mjs): one node --test
 // process a lane, each with RENTLETTER_LANE set, so each lane has its own walk turn
 // (tests/helpers/devServer.mjs), its own shared build (tests/helpers/fakeBuild.mjs) and its walks'
 // own servers and ports; a walk the lane map sets apart runs alone after the lanes. Other walks (the
