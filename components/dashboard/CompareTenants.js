@@ -12,6 +12,7 @@ import { StatusPills, StackedLines } from '../ui';
 import { noWidow } from '../../lib/typeset';
 import { unitRulesApply, ruleLine } from '../../lib/unitRules';
 import { NOT_SHARED } from '../../lib/referredCopy';
+import { formatListingDate, MEDIUM_DATE } from '../../lib/dates';
 
 // ── Normalization helpers (used by each page to build the `pool` items) ──
 export const toNum = (v) => { if (v == null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
@@ -27,7 +28,8 @@ export function employmentTypeFromTitle(title) {
 
 const money = (n) => `$${Number(n).toLocaleString()}`;
 const yrs = (v) => `${v} yr${Number(v) === 1 ? '' : 's'}`;
-const fmtDate = (v) => { const d = Date.parse(v); return Number.isNaN(d) ? String(v) : new Date(d).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }); };
+// A day typed as 2026-12-01 is that calendar day on any machine; a moment reads on Toronto's clock (lib/dates.js).
+const fmtDate = (v) => { const d = Date.parse(v); if (Number.isNaN(d)) return String(v); return /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? new Date(d).toLocaleDateString('en-CA', { ...MEDIUM_DATE, timeZone: 'UTC' }) : formatListingDate(d, null, MEDIUM_DATE); };
 const firstName = (n) => String(n || 'Applicant').trim().split(/\s+/)[0];
 
 // Categories (rows). SCREENABLE FACTS ONLY. `better` (high|low|early) flags the quantitative

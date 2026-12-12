@@ -213,7 +213,12 @@ export const ProfileStyles = () => (
     .mp-p { font-size: var(--t-body-2); line-height: var(--lh-body); color: ${C.inkSoft}; text-wrap: balance; overflow-wrap: anywhere; margin: 0; }
     .mp-note { font-size: var(--t-body-2); line-height: var(--lh-body); color: ${C.inkSoft}; text-wrap: balance; overflow-wrap: anywhere; }
     .mp-alert { font-size: var(--t-body-2); line-height: var(--lh-body); color: ${C.danger}; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
-    .mp-link { background: transparent; border: none; padding: 0; min-height: 44px; display: inline-flex; align-items: center; color: ${C.ink}; font-size: var(--t-body-2); font-weight: 700; text-decoration: underline; cursor: pointer; font-family: inherit; text-align: left; }
+    /* The tenant pages' quiet button: every secondary action (Edit, Cancel, Back, Skip, Sign out,
+       Start fresh and the rest) is this soft filled button, never underlined text
+       (tests/nativeTouch.test.mjs). The class keeps the name it had as a text link. */
+    .mp-link { box-sizing: border-box; background: rgba(var(--c-ink-rgb), 0.05); border: 1px solid transparent; border-radius: var(--btn-radius); padding: 0 var(--s-3); min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); color: ${C.ink}; font-size: var(--t-body-2); font-weight: 700; line-height: 1.2; text-decoration: none; cursor: pointer; font-family: inherit; text-align: left; }
+    .mp-link:focus-visible { outline: none; box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }
+    @media (hover: hover) { .mp-link:not(:disabled):hover { background: rgba(var(--c-ink-rgb), 0.09); } }
     .mp-link:disabled { opacity: 0.5; cursor: default; }
     .mp-btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0 var(--gap-card); background: transparent; color: ${C.ink}; border: 1.5px solid ${C.ink}; border-radius: var(--btn-radius); font-size: var(--t-body-2); font-weight: 700; cursor: pointer; font-family: inherit; text-decoration: none; }
     .mp-btn:disabled { opacity: 0.5; cursor: not-allowed; }

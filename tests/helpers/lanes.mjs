@@ -39,6 +39,10 @@
 // lanes before it were 915s and 924s in WebKit, 904s and 935s in Chrome (2026-12-11), so the
 // landlord page's dates and the profile and Circle layout (two short walks, about 35s together)
 // moved from lane a to lane b, which leaves the lanes within about 60s of each other.
+// polish-signin-buttons added two walk files: the evening (tests/routes/eveningWebkit.test.mjs, port
+// 3209: the server in UTC with its clock moved, the browser in Toronto, about 35s an engine) in
+// lane a, and the tenant profile's polish (tests/routes/tenantPolishWebkit.test.mjs, port 3210, about
+// 28s an engine) in lane b, where the accounts walk also grew by the two doors and the switch.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
@@ -47,6 +51,7 @@ export const LANES = Object.freeze({
     'accountsApplyWebkit', 'photosFirstWebkit',
     'addressMapWebkit',
     'trentWebkit',
+    'eveningWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
@@ -55,6 +60,7 @@ export const LANES = Object.freeze({
     'applyWebkit', 'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'accountsWebkit',
     'photosWebkit',
     'reportDatesWebkit', 'profileCircleWebkit',
+    'tenantPolishWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

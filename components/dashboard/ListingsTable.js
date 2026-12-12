@@ -14,6 +14,8 @@ import { C } from '../theme';
 import { StatusPills } from '../ui';
 import { linkProps, go, prefetch } from '../nav/routes';
 import { relTime, shortDay } from './homeData';
+import { useProvince } from './RealtorClock';
+import { formatListingDate } from '../../lib/dates';
 
 // The tiles' filters (components/dashboard/StatusBoard.js), on the rows' next step and counts from
 // the board (components/dashboard/board.js), the same the tiles count.
@@ -21,7 +23,7 @@ export const FILTERS = { all: null, applicants: (r) => r.applicants > 0, toSend:
 
 // The report as a status word. With no applicants there is nothing sent either: the Applicants
 // column says why.
-const REPORT = { sent: (r) => `Sent ${new Date(r.sentAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}`, not_sent: () => 'Not sent', none: () => 'Not sent', closed: () => 'Closed' };
+const REPORT = { sent: (r, x) => `Sent ${formatListingDate(r.sentAt, x.province)}`, not_sent: () => 'Not sent', none: () => 'Not sent', closed: () => 'Closed' };
 
 // The columns, in order. n: a number, right aligned under its header. wide: shown at 1920 and wider.
 const COLUMNS = [
@@ -32,8 +34,8 @@ const COLUMNS = [
   { key: 'applicants', head: 'Applicants', n: true, cell: (r) => r.applicants },
   { key: 'newest', head: 'Newest applicant', wide: true, cell: (r) => (r.newest ? r.newest.name : 'None yet') },
   { key: 'verified', head: 'Verified', n: true, cell: (r) => r.verified },
-  { key: 'report', head: 'Report', cell: (r) => <StatusPills label="Report" items={[REPORT[r.report](r)]} /> },
-  { key: 'when', head: 'Last activity', cls: 'lt-when', cell: (r, x) => relTime(r.lastAt, x.now) },
+  { key: 'report', head: 'Report', cell: (r, x) => <StatusPills label="Report" items={[REPORT[r.report](r, x)]} /> },
+  { key: 'when', head: 'Last activity', cls: 'lt-when', cell: (r, x) => relTime(r.lastAt, x.now, x.province) },
 ];
 const classOf = (c) => [c.cls, c.n ? 'lt-n' : '', c.wide ? 'lt-wide' : ''].filter(Boolean).join(' ') || undefined;
 
@@ -52,7 +54,8 @@ export function ListingsTable({ rows, now, paths, label = 'Your listings', selec
   // Each column has a grid track of its own with a spacer track before it (the styles below); a
   // cell names its track, so the spacers stay empty in every row.
   const at = (i) => ({ gridColumn: (select ? 2 : 1) + 2 * i });
-  const x = { now, paths };
+  const province = useProvince();
+  const x = { now, paths, province };
   // A heading that holds the order says so (aria-sort) and shows its arrow; a click on any heading
   // sorts by its column, a second click the other way. Numbers keep their arrow on the left, so the
   // heading stays right aligned over them.

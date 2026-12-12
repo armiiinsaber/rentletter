@@ -15,6 +15,8 @@ import { editedAfterVerification, fmtShort } from '../../lib/profileEdits';
 import { useAdapter } from '../../lib/dashboardAdapter';
 import { RETENTION_DAYS, daysUntil } from '../../lib/documentRetention';
 import { Pending } from '../brand/Loader';
+import { useProvince } from './RealtorClock';
+import { formatListingDate, MEDIUM_DATE } from '../../lib/dates';
 
 const MAX = 6;
 const OK_MIME = ['image/jpeg', 'image/png', 'application/pdf'];
@@ -37,7 +39,9 @@ function HeldDocuments({ docs, realtorName, onView, onDeleteAll }) {
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
-  const fmt = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '');
+  // On the realtor's province's clock (RealtorClock.js, lib/dates.js).
+  const province = useProvince();
+  const fmt = (iso) => formatListingDate(iso, province);
   const cap = (s) => { const t = String(s || 'document'); return t.charAt(0).toUpperCase() + t.slice(1); };
   const live = docs.filter((d) => !d.deletedAt);
   const gone = docs.filter((d) => d.deletedAt).sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
@@ -208,9 +212,10 @@ export default function ApplicantDocIntel({ listingId, linkId, applicationId, ap
     onSaved?.({ docArchived: j.docArchived || [] });
   };
 
+  const province = useProvince();
   const fmtDate = (iso) => {
     if (!iso) return 'earlier';
-    try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return 'earlier'; }
+    return formatListingDate(iso, province, MEDIUM_DATE) || 'earlier';
   };
 
   // Stage 2: a SEPARATE landlord document summary for THIS applicant only, as a
@@ -282,7 +287,7 @@ export default function ApplicantDocIntel({ listingId, linkId, applicationId, ap
       {sentNote ? <div style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)' }}>{sentNote}</div> : null}
       {edited.edited && (
         <div role="note" style={{ marginTop: 'var(--s-1)', fontSize: 'var(--t-body-2)', color: C.ink, lineHeight: 'var(--lh-body)', textWrap: 'balance' }}>
-          Edited after documents: {applicantName ? applicantName.split(' ')[0] : 'the applicant'} updated their profile on {fmtShort(edited.editedAt)}, after these documents were read on {fmtShort(edited.analyzedAt)}. Read them again if the change matters.
+          Edited after documents: {applicantName ? applicantName.split(' ')[0] : 'the applicant'} updated their profile on {fmtShort(edited.editedAt, province)}, after these documents were read on {fmtShort(edited.analyzedAt, province)}. Read them again if the change matters.
         </div>
       )}
 

@@ -56,7 +56,7 @@ export function OnboardingStyles() {
       .ob-err { font-size: 14px; color: ${C.danger}; line-height: 1.5; text-wrap: balance; margin: 0; }
       .ob-card { background: ${C.card}; border: 1px solid ${C.rule}; border-radius: ${R.card}px; padding: clamp(14px, 3vw, 20px); }
       .ob-link { background: ${C.card}; border: 1px solid ${C.ruleDark}; border-radius: ${R.ctrl}px; padding: 14px 16px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px; color: ${C.ink}; overflow-wrap: anywhere; margin-bottom: 12px; user-select: all; }
-      .ob-quiet { display: inline-block; margin-top: 16px; font-size: 14px; color: ${C.inkSoft}; font-weight: 600; text-decoration: underline; min-height: 32px; }
+      .ob-quiet { margin-top: 16px; }
       .ob-foot { margin-top: 36px; padding-top: 20px; border-top: 1px solid ${C.rule}; display: grid; gap: 6px; justify-items: start; }
     `}</style>
   );

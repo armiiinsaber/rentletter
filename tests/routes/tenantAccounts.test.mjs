@@ -31,6 +31,8 @@ const RS = await import('../../lib/realtorSession.js');
 const { overrideFeature } = await import('../../lib/features.js');
 const { COMMON_PASSWORDS, isCommonPassword } = await import('../../lib/commonPasswords.js');
 const signInRoute = await import('../../pages/api/auth/sign-in.js');
+const switchRoute = await import('../../pages/api/auth/switch.js');
+const choosePage = await import('../../pages/choose.js');
 const signUpRoute = await import('../../pages/api/tenant/auth/sign-up.js');
 const confirmRoute = (await import('../../pages/api/tenant/auth/confirm.js')).default;
 const resendRoute = (await import('../../pages/api/tenant/auth/resend.js')).default;
@@ -413,7 +415,7 @@ test('the emailed sign in link proves the address: it confirms an account that w
 });
 
 // ── one login per email ─────────────────────────────────────────────────────────────────────────
-test('sign in: a realtor gets the realtor session, a tenant the tenant session and never a realtor one, both get the choice', async () => {
+test('sign in: a realtor gets the realtor session, a tenant the tenant session and never a realtor one, and a login that is both lands on the side of its door', async () => {
   const stack = up();
   try {
     // The realtor, at the realtor's door: the Supabase cookie, no tenant cookie, the dashboard.
@@ -441,19 +443,105 @@ test('sign in: a realtor gets the realtor session, a tenant the tenant session a
     assert.equal((await signIn({ email: 'maya2@example.com', password: GOOD, door: 'realtor' })).body.code, 'tenant_only');
     assert.deepEqual((await signIn({ email: 'maya2@example.com', password: 'not-the-password', door: 'realtor' })).body, { error: A.COPY.wrong });
     // The realtor at the tenant's door: a tenant profile is made (the email is confirmed), both
-    // sessions are set, and the answer is the page that asks which one to open.
+    // sessions are set, and the door decides: the tenant's door opens the tenant profile.
     const both = await signIn({ email: USER.email, password: REALTOR_PASSWORD, door: 'tenant' });
-    assert.deepEqual(both.body, { ok: true, next: '/choose', realtor: true, tenant: true });
+    assert.deepEqual(both.body, { ok: true, next: '/my-application', realtor: true, tenant: true });
     assert.deepEqual(Object.keys(cookiesOf(both)).sort(), ['rl_tenant', SESSION_COOKIE].sort());
     const mine = await me(cookiesOf(both));
     assert.equal(mine.body.email, USER.email); assert.deepEqual(mine.body.account, { confirmed: true });
     assert.equal(stack.db.tables.tenant_profiles.find((p) => p.id === mine.body.id).auth_user_id, USER.id);
-    // From then on the realtor's door asks too.
-    assert.equal((await signIn({ email: USER.email, password: REALTOR_PASSWORD, door: 'realtor' })).body.next, '/choose');
+    // From then on the realtor's door still opens the dashboard, with both sessions set, and
+    // nothing asks a second time.
+    const again = await signIn({ email: USER.email, password: REALTOR_PASSWORD, door: 'realtor' });
+    assert.deepEqual(again.body, { ok: true, next: '/dashboard', realtor: true, tenant: true });
+    assert.deepEqual(Object.keys(cookiesOf(again)).sort(), ['rl_tenant', SESSION_COOKIE].sort());
+    // No answer of the route names the old chooser, whatever the door or the login.
+    for (const door of ['tenant', 'realtor', undefined, 'choose']) assert.notEqual((await signIn({ email: USER.email, password: REALTOR_PASSWORD, door })).body.next, '/choose');
+    assert.ok(!/\/choose/.test(src('pages/api/auth/sign-in.js') + src('pages/signin.js') + src('components/tenant/TenantAuthForm.js')), 'no sign in code names the chooser');
     // A realtor sign up that has not confirmed is told to confirm, as before.
     await stack.auth.passwordClient().auth.signUp({ email: 'waiting@example.com', password: 'realtor-pass-123' });
     const waiting = await signIn({ email: 'waiting@example.com', password: 'realtor-pass-123', door: 'realtor' });
     assert.equal(waiting.code, 401); assert.equal(waiting.body.error, 'Please confirm your email first, check your inbox for the confirmation link.');
+  } finally { stack.restore(); }
+});
+
+// ── the switch ──────────────────────────────────────────────────────────────────────────────────
+test('one login, two sides: the switch opens the other side with no password, only for the same login, and never a realtor session', async () => {
+  const stack = up();
+  try {
+    const sw = (opts) => call(switchRoute.default, opts);
+    const page = async (cookies) => (await choosePage.getServerSideProps({ req: req({ cookies }), res: Object.assign(fakeRes(), { getHeader() {} }), query: {} })).redirect;
+    // Nobody: nothing is offered, nothing is opened, and an old chooser link lands on the home page.
+    assert.equal((await sw({ method: 'GET' })).code, 401);
+    for (const to of ['tenant', 'realtor']) { const r = await sw({ body: { to } }); assert.equal(r.code, 401); assert.deepEqual(rawCookies(r), []); }
+    assert.deepEqual(await page({}), { destination: '/', permanent: false });
+    assert.equal((await sw({ method: 'DELETE' })).code, 405);
+
+    // A realtor with no tenant profile: no switch is offered, and asking for one opens nothing.
+    const realtor = cookiesOf(await signIn({ email: USER.email, password: REALTOR_PASSWORD, door: 'realtor' }));
+    assert.deepEqual((await sw({ method: 'GET', cookies: realtor })).body, { tenant: false, realtor: false });
+    const none = await sw({ cookies: realtor, body: { to: 'tenant' } });
+    assert.equal(none.code, 403); assert.deepEqual(rawCookies(none), []);
+    assert.equal(stack.db.tables.tenant_profiles.length, 0, 'the switch never makes a profile');
+    assert.deepEqual(await page(realtor), { destination: '/dashboard', permanent: false });
+
+    // A tenant only login: no realtor side, with its tenant cookie or with anything else.
+    await signUp(person(1)); await call(confirmRoute, { body: { t: confirmToken(stack, 'maya1@example.com') } });
+    const tenant = cookiesOf(await signIn({ email: 'maya1@example.com', password: GOOD, door: 'tenant' }));
+    assert.deepEqual((await sw({ method: 'GET', cookies: tenant })).body, { tenant: false, realtor: false });
+    const refused = await sw({ cookies: tenant, body: { to: 'realtor' } });
+    assert.equal(refused.code, 403); assert.deepEqual(rawCookies(refused), []);
+    assert.equal((await sw({ cookies: tenant, body: { to: 'tenant' } })).code, 401, 'the tenant side is asked for with a realtor session only');
+    assert.deepEqual(await page(tenant), { destination: '/my-application', permanent: false });
+    // A tenant only login's own Supabase session, held in the realtor's cookie, opens neither side.
+    const forged = { [SESSION_COOKIE]: stack.auth.open(stack.auth.byEmail('maya1@example.com')).access_token };
+    assert.equal((await sw({ method: 'GET', cookies: forged })).code, 401);
+    for (const to of ['tenant', 'realtor']) { const r = await sw({ cookies: forged, body: { to } }); assert.equal(r.code, 401); assert.deepEqual(rawCookies(r), []); }
+
+    // A login that is both (the realtor signed in at the tenant's door): each side offers the other.
+    const both = cookiesOf(await signIn({ email: USER.email, password: REALTOR_PASSWORD, door: 'tenant' }));
+    assert.deepEqual((await sw({ method: 'GET', cookies: both })).body, { tenant: true, realtor: true });
+    const mineId = (await me(both)).body.id;
+    // To the realtor side, with the realtor session of the same login: the dashboard, no new cookie.
+    const toRealtor = await sw({ cookies: both, body: { to: 'realtor' } });
+    assert.deepEqual(toRealtor.body, { ok: true, next: '/dashboard' }); assert.deepEqual(rawCookies(toRealtor), []);
+    // To the tenant side, with the tenant's cookie already open for that profile: nothing new.
+    const toTenant = await sw({ cookies: both, body: { to: 'tenant' } });
+    assert.deepEqual(toTenant.body, { ok: true, next: '/my-application' }); assert.deepEqual(rawCookies(toTenant), []);
+    // The realtor's session alone (the tenant's cookie gone): the switch opens the tenant's cookie
+    // for the profile that login owns, and nothing else.
+    const onlyRealtor = { [SESSION_COOKIE]: both[SESSION_COOKIE] };
+    assert.deepEqual((await sw({ method: 'GET', cookies: onlyRealtor })).body, { tenant: true, realtor: false });
+    const opened = await sw({ cookies: onlyRealtor, body: { to: 'tenant' } });
+    assert.deepEqual(opened.body, { ok: true, next: '/my-application' });
+    assert.deepEqual(Object.keys(cookiesOf(opened)), ['rl_tenant']);
+    assert.match(rawCookies(opened)[0], /; HttpOnly; /, 'the tenant\'s cookie is http only');
+    assert.equal((await me(cookiesOf(opened))).body.id, mineId, 'it is the profile the login owns');
+    // The tenant's cookie alone (the realtor's session gone): the realtor side is offered, and the
+    // switch opens no realtor session: it answers the realtor's door.
+    const onlyTenant = { rl_tenant: both.rl_tenant };
+    const sessions = stack.auth.sessions.size;
+    assert.deepEqual((await sw({ method: 'GET', cookies: onlyTenant })).body, { tenant: false, realtor: true });
+    const door = await sw({ cookies: onlyTenant, body: { to: 'realtor' } });
+    assert.deepEqual(door.body, { ok: true, next: '/signin' }); assert.deepEqual(rawCookies(door), []);
+    assert.equal(stack.auth.sessions.size, sessions, 'no Supabase session was opened');
+    // The tenant's cookie of the login that is both, beside ANOTHER realtor's session: never that
+    // realtor's dashboard, and that realtor is never handed this profile.
+    await stack.auth.passwordClient().auth.signUp({ email: 'other.realtor@example.com', password: 'another-pass-2026' });
+    stack.auth.confirm('other.realtor@example.com');
+    const otherUser = stack.auth.byEmail('other.realtor@example.com');
+    assert.ok(otherUser && !RS.isTenantOnly(otherUser), 'the other realtor exists');
+    const mixed = { rl_tenant: both.rl_tenant, [SESSION_COOKIE]: stack.auth.open(otherUser).access_token };
+    assert.deepEqual((await sw({ cookies: mixed, body: { to: 'realtor' } })).body, { ok: true, next: '/signin' }, 'another login\'s realtor session is not this tenant\'s other side');
+    const otherAsks = await sw({ cookies: mixed, body: { to: 'tenant' } });
+    assert.equal(otherAsks.code, 403, 'a realtor with no profile of their own is not given the one in the cookie beside them'); assert.deepEqual(rawCookies(otherAsks), []);
+    // An unknown side.
+    assert.equal((await sw({ cookies: both, body: { to: 'office' } })).code, 400);
+    // An unconfirmed account's draft is never a side: the realtor route refuses the login anyway,
+    // and a draft offers no realtor side.
+    const draft = cookiesOf(await signUp(person(3)));
+    assert.deepEqual((await sw({ method: 'GET', cookies: draft })).body, { tenant: false, realtor: false });
+    assert.equal((await sw({ cookies: draft, body: { to: 'realtor' } })).code, 403);
   } finally { stack.restore(); }
 });
 
@@ -517,8 +605,9 @@ test('a tenant only session is refused by every realtor route and page, and read
       const out = await page.getServerSideProps({ req: req({ cookies }), res: Object.assign(fakeRes(), { getHeader() {} }), query: { id: 'L1' }, params: { id: 'L1' }, resolvedUrl: '/' });
       assert.ok(out.redirect && /^\/signin/.test(out.redirect.destination), `${p} sends a tenant only session to sign in`);
     }
+    // An old link to the chooser draws nothing: with no session it can use, the home page.
     const choose = await (await import('../../pages/choose.js')).getServerSideProps({ req: req({ cookies }), res: Object.assign(fakeRes(), { getHeader() {} }), query: {} });
-    assert.equal(choose.redirect.destination, '/signin');
+    assert.equal(choose.redirect.destination, '/');
   } finally { delete process.env.STRIPE_SECRET_KEY; overrideFeature('referrals', undefined); stack.restore(); }
 });
 
@@ -651,17 +740,22 @@ test('after db/031 the profile route says accounts are there, and an owner token
   try {
     assert.equal(await S.accountsReady(), true);
     assert.equal((await me({})).body.accounts, true);
-    for (const p of ['pages/api/application/manage.js', 'pages/api/tenant/sync-application.js', 'pages/api/party/manage.js', 'pages/api/upload/resolve.js', 'pages/my-application/[rl].js', 'lib/applicationIds.js']) {
+    for (const p of ['pages/api/application/manage.js', 'pages/api/tenant/sync-application.js', 'pages/api/party/manage.js', 'pages/api/upload/resolve.js', 'pages/my-application/[rl].js']) {
       const { execFileSync } = await import('node:child_process');
       assert.equal(execFileSync('git', ['diff', 'main', '--stat', '--', p], { cwd: ROOT }).toString(), '', `${p} is as it is on main`);
     }
+    // lib/applicationIds.js: the year of a new number now reads Toronto's clock (polish-signin-buttons);
+    // the owner token, its alphabet, its length and both validators are line for line what they were.
+    const ids = src('lib/applicationIds.js');
+    for (const line of ["export const ID_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';", 'export const OWNER_TOKEN_LENGTH = 32;', 'const TOKEN_RE = new RegExp(`^[${ID_ALPHABET}]{${OWNER_TOKEN_LENGTH}}$`);', 'const NUMBER_RE = new RegExp(`^RL-\\\\d{4}-${SEG}-${SEG}$`);',
+      'export const isOwnerToken = (v) => TOKEN_RE.test(normalizeOwnerToken(v));', 'export const newOwnerToken = () => pick(OWNER_TOKEN_LENGTH);', 'const pick = (n) => Array.from({ length: n }, () => ID_ALPHABET[crypto.randomInt(ID_ALPHABET.length)]).join(\'\');']) assert.ok(ids.includes(line), `lib/applicationIds.js keeps: ${line}`);
   } finally { stack.restore(); }
 });
 
 // ── the words ───────────────────────────────────────────────────────────────────────────────────
 test('no new line of copy uses a dash as punctuation, and the tenant\'s cookie is http only everywhere it is set', () => {
   const files = ['lib/tenantAccount.js', 'lib/authLimits.js', 'lib/realtorSession.js', 'lib/commonPasswords.js', 'components/tenant/TenantAuthForm.js', 'components/tenant/ConfirmBanner.js', 'components/tenant/AccountSettings.js', 'components/tenant/AccountPage.js',
-    'pages/tenant/signin.js', 'pages/tenant/signup.js', 'pages/tenant/forgot.js', 'pages/tenant/reset.js', 'pages/choose.js', 'pages/api/auth/sign-in.js', ...API.filter((p) => p.startsWith('pages/api/tenant/auth/')), 'db/031-tenant-accounts.sql'];
+    'pages/tenant/signin.js', 'pages/tenant/signup.js', 'pages/tenant/forgot.js', 'pages/tenant/reset.js', 'pages/choose.js', 'pages/api/auth/sign-in.js', 'pages/api/auth/switch.js', 'components/SwitchSide.js', ...API.filter((p) => p.startsWith('pages/api/tenant/auth/')), 'db/031-tenant-accounts.sql'];
   for (const f of files) {
     const text = src(f);
     assert.ok(!/[–—]/.test(text), `${f}: no em dash or en dash`);

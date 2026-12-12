@@ -27,6 +27,7 @@ import { Pending } from '../brand/Loader';
 import { Chevron, LinesText } from './ProfileFacts';
 import ShareWithAgent from './ShareWithAgent';
 import { doneLabel } from './profileSteps';
+import { sharedCount, sharedLine } from './ProfileLayout';
 
 const MAX_CLIENT_BYTES = 3 * 1024 * 1024;
 const readBase64 = (file) => new Promise((resolve, reject) => {
@@ -131,6 +132,8 @@ export default function ProfileVault({ profile, store, show }) {
         <div className="mp-head tp-head">
           <h2 id="vault-views-h" className="mp-h2">Who can see your profile</h2>
         </div>
+        {/* Sharing as a count of its own: how many realtors can open the profile now. */}
+        <p className="mp-value tp-shared-count" data-shared-count={sharedCount(shares)} style={{ marginTop: 'var(--gap-line)' }}>{sharedLine(shares)}</p>
         {shares.length === 0 ? <p className="mp-p" data-shares-empty="" style={{ marginTop: 'var(--gap-line)' }}>{noWidow('No one. A realtor sees your profile only when you apply with it or approve a share, and every view is listed here with its date.')}</p> : (
           <ul className="mp-list" style={{ marginTop: 'var(--gap-line)' }}>
             {shares.map((sh) => (

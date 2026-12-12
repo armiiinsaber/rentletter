@@ -23,8 +23,10 @@ import { navigateToAction } from './actionNav';
 import { go } from '../nav/routes';
 import { referralsEnabled } from '../../lib/features';
 import { Pending, ScreenLoader } from '../brand/Loader';
+import { useProvince } from './RealtorClock';
+import { formatListingTime, CLOCK_TIME } from '../../lib/dates';
 
-const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
+const timeOf = (iso, province) => formatListingTime(iso, province, CLOCK_TIME);
 const TABS = [['next', 'Next'], ['history', 'History']];
 
 // The rows are components/dashboard/ActionRow.js (ActionRows), shared with any surface that lists items.
@@ -98,7 +100,8 @@ export default function AssistantPanel({ open, onClose, signals, items = [], pro
   const goEvent = (e) => { const href = eventHref(e, { ...adapter.paths, circle: adapter.paths.circle || '/circle' }); onClose?.(); if (href) go(href); };
 
   const unread = (e) => !lastReadAt || new Date(e.created_at) > new Date(lastReadAt);
-  const groups = useMemo(() => groupByDay(events), [events]);
+  const province = useProvince();
+  const groups = useMemo(() => groupByDay(events, Date.now(), province), [events, province]);
   const s = signals || {};
   const listings = s.listings || [];
   void store;
@@ -146,7 +149,7 @@ export default function AssistantPanel({ open, onClose, signals, items = [], pro
                       <span aria-hidden="true" style={{ marginTop: 'var(--s-2)', width: 7, height: 7, borderRadius: '50%', flexShrink: 0, background: u ? C.ink : C.rule }} />
                       <span style={{ minWidth: 0, flex: 1 }}>
                         <span style={{ display: 'block', fontSize: 'var(--t-body)', color: C.ink, fontWeight: u ? 700 : 500, lineHeight: 'var(--lh-body)', overflowWrap: 'anywhere', textWrap: 'balance' }}>{eventTitle(e)}</span>
-                        <span style={{ display: 'block', fontSize: 'var(--t-body-2)', color: C.inkMute, marginTop: 'var(--s-1)' }}>{timeOf(e.created_at)}</span>
+                        <span style={{ display: 'block', fontSize: 'var(--t-body-2)', color: C.inkMute, marginTop: 'var(--s-1)' }}>{timeOf(e.created_at, province)}</span>
                       </span>
                     </button>
                   </li>

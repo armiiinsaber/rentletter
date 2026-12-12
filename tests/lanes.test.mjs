@@ -49,3 +49,31 @@ test('every walk takes its lane\'s turn, and each lane has a turn and a build of
   assert.match(lanes, /if \(lane\) env\.RENTLETTER_LANE = lane; else delete env\.RENTLETTER_LANE;/, 'each lane names itself to its walks');
   assert.match(lanes, /files\.every\(\(f\) => f\.startsWith\('tests\/routes\/'\)\)/, 'only the route walks run in lanes; the wrapped text walk\'s parts keep one lane');
 });
+
+// ── the walks' clock ────────────────────────────────────────────────────────────────────────────
+test('every walk\'s browser reads its clock in America/Toronto, whatever zone the machine is in', async () => {
+  const helper = readFileSync(`${ROOT}tests/helpers/browsers.mjs`, 'utf8');
+  assert.match(helper, /export const WALK_TIMEZONE = 'America\/Toronto';/);
+  assert.match(helper, /const inToronto = \(options\) => \(\{ timezoneId: WALK_TIMEZONE, \.\.\.\(options \|\| \{\}\) \}\);/, 'the walk\'s own zone, when it names one, wins');
+  // Every walk file loads the helper that wraps the engines, so no walk launches a browser around it.
+  const typeset = readdirSync(`${ROOT}tests/typeset`).filter((f) => /Webkit\.test\.mjs$/.test(f));
+  for (const w of walks) assert.match(src(w), /from '\.\.\/helpers\/browsers\.mjs'/, `${w} loads tests/helpers/browsers.mjs`);
+  for (const f of typeset) assert.match(readFileSync(`${ROOT}tests/typeset/${f}`, 'utf8'), /from '\.\.\/helpers\/browsers\.mjs'/, `${f} loads tests/helpers/browsers.mjs`);
+  assert.match(readFileSync(`${ROOT}tests/helpers/typesetWalk.mjs`, 'utf8'), /from '\.\/browsers\.mjs'/);
+  // The wrapping itself, on what a launch returns: a context and a page opened straight from the
+  // browser get the zone, and a walk that names another zone keeps it.
+  const { playwright: pw, WALK_TIMEZONE } = await import('./helpers/browsers.mjs');
+  if (!pw) return;
+  for (const engine of [pw.webkit, pw.chromium]) assert.equal(engine.__rlZoned, true, 'the engine\'s launch is wrapped');
+  const seen = [];
+  const fake = { newContext: async (o) => { seen.push(['context', o]); return {}; }, newPage: async (o) => { seen.push(['page', o]); return {}; } };
+  const real = pw.webkit.launch; const inner = Object.getPrototypeOf(pw.webkit).launch;
+  assert.notEqual(real, inner, 'launch is the wrapped one');
+  // Drive the wrapper with a stand in browser, through the same code a launch runs.
+  const src0 = helper.match(/function zoned\(browser\) \{[\s\S]*?\n\}\n/)[0];
+  const zoned = new Function('WALK_TIMEZONE', `const inToronto = (options) => ({ timezoneId: WALK_TIMEZONE, ...(options || {}) }); ${src0}; return zoned;`)(WALK_TIMEZONE);
+  const b = zoned(fake);
+  await b.newContext(); await b.newContext({ viewport: { width: 390, height: 844 } }); await b.newContext({ timezoneId: 'Pacific/Honolulu' }); await b.newPage({ viewport: { width: 390, height: 700 } });
+  assert.deepEqual(seen, [['context', { timezoneId: 'America/Toronto' }], ['context', { timezoneId: 'America/Toronto', viewport: { width: 390, height: 844 } }], ['context', { timezoneId: 'Pacific/Honolulu' }], ['page', { timezoneId: 'America/Toronto', viewport: { width: 390, height: 700 } }]]);
+  assert.equal(zoned(b), b, 'wrapped once');
+});

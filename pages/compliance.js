@@ -89,7 +89,7 @@ export default function CompliancePage() {
           </Section>
 
           <Section title="Data handling">
-            <p>Applicant data is stored on Canadian infrastructure via Vercel (with Upstash Redis as the data layer). Data is encrypted in transit and at rest. Applicants can revoke access to their application at any time, which removes the data from active landlord dashboards. Full details are in the <Link href="/privacy" style={{ color: C.redText, textDecoration: 'underline' }}>Privacy Policy</Link>.</p>
+            <p>Applicant data is stored on Canadian infrastructure via Vercel (with Upstash Redis as the data layer). Data is encrypted in transit and at rest. Applicants can revoke access to their application at any time, which removes the data from active landlord dashboards. Full details are in the <Link href="/privacy" data-inline-link="" style={{ color: C.redText, textDecoration: 'underline' }}>Privacy Policy</Link>.</p>
             <p>Rentletter is governed by Canadian privacy law (PIPEDA) and, where applicable, provincial privacy statutes.</p>
           </Section>
 

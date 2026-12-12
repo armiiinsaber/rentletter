@@ -208,9 +208,9 @@ export default function SignUp() {
           />
           <span style={{ textWrap: 'balance' }}>
             I agree to the{' '}
-            <a href="/terms" target="_blank" rel="noopener noreferrer" style={{ color: C.redText, fontWeight: 700, textDecoration: 'underline' }}>Terms of Service</a>{' '}
+            <a href="/terms" target="_blank" rel="noopener noreferrer" data-inline-link="" style={{ color: C.redText, fontWeight: 700, textDecoration: 'underline' }}>Terms of Service</a>{' '}
             and{' '}
-            <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: C.redText, fontWeight: 700, textDecoration: 'underline' }}>Privacy Policy</a>.
+            <a href="/privacy" target="_blank" rel="noopener noreferrer" data-inline-link="" style={{ color: C.redText, fontWeight: 700, textDecoration: 'underline' }}>Privacy Policy</a>.
           </span>
         </label>
         {touched && !agreed && (

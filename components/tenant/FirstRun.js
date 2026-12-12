@@ -5,7 +5,7 @@
 // the phone, the landlord), a thin line for how far along, Back and Continue, and Skip for
 // anything optional (all but the name, asked as a first and a last name: no save goes through
 // without a first name). Every answer is saved
-// as the tenant goes, through the route the page always used (POST /api/tenant/profile
+// as the tenant goes, a moment after the typing stops and again on Continue, through the route the page always used (POST /api/tenant/profile
 // update-facts, the whole draft, as the edit forms send it), so leaving loses nothing: Leave
 // setup saves what is typed on the screen, then opens the full page. It ends on their card,
 // filled in, with the next step offered. It opens again from the card (Fill in step by step).
@@ -23,6 +23,8 @@ import { joinName } from '../../lib/tenantProfile';
 import { monthlyLine } from '../../lib/numberFormat';
 
 const has = (v) => v != null && String(v).trim() !== '';
+// How long after the last keystroke a screen's answers are saved on their own.
+export const AUTOSAVE_MS = 700;
 // The screens: what each asks, the fields it fills, and whether it can be skipped.
 export const RUN_STEPS = Object.freeze([
   { key: 'name', q: 'What is your name?', line: 'Write it the way it appears on your ID.', fields: ['firstName', 'lastName'], need: true },
@@ -52,11 +54,31 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
     if (el) el.focus({ preventScroll: true });
   }, [at, done]);
 
+  // One save at a time: Continue and Leave wait for a save the typing started.
+  const saving = useRef(Promise.resolve());
+  const latest = useRef(draft); latest.current = draft;
   const keep = async () => {
+    await saving.current.catch(() => {});
     const j = await save(draft);
     setDraft({ ...(j.facts || {}), email: profile.email, prevLandlordEmail: draft.prevLandlordEmail, prevLandlordPhone: draft.prevLandlordPhone });
     setDirty(false);
   };
+  // AS THE TENANT GOES: what is typed on a screen is saved a moment after the typing stops, before
+  // Continue is pressed, through the same save (the whole draft). So half a step is on the profile
+  // already when the tenant opens it somewhere else, and closing the tab loses nothing. The save is
+  // quiet: no button changes, and what is on screen is never replaced by the answer (the tenant may
+  // have typed on). A profile with no first name yet cannot save (the route asks for one), so the
+  // first screen saves once the first name is there. A failed quiet save says nothing: Continue
+  // saves again and says so if that fails.
+  useEffect(() => {
+    if (!dirty || done || busy || !has(draft.firstName)) return undefined;
+    const sent = draft;
+    const t = setTimeout(() => {
+      saving.current = saving.current.catch(() => {}).then(() => save(sent)).then(() => { if (latest.current === sent) setDirty(false); }).catch(() => {});
+    }, AUTOSAVE_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, dirty, done, busy]);
   const go = async (to) => {
     if (busy) return;
     if (step.need && !has(draft.firstName)) { setError('Add your first name to continue.'); return; }

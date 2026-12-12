@@ -39,6 +39,7 @@ import { APPLICATION_STATE, listingStanding } from '../../lib/application-state.
 import { isWithdrawn, isSetAside } from '../../lib/listingApplicantsVocabulary.js';
 import { editedAfterReport, confirmationCounts } from '../../lib/editedAfter.js';
 import { listingOpen } from '../../lib/listingState.js';
+import { formatListingDate, listingProvince } from '../../lib/dates.js';
 
 // The last stage reads Leased; the listing's stored status and state are still 'rented'.
 export const STAGES = Object.freeze(['Invited', 'Applied', 'Documents', 'Employer called', 'Report', 'Leased']);
@@ -95,14 +96,16 @@ export const STEPS = Object.freeze({
   quiet: { label: 'Open' },
 });
 const CHECK = new Set(['check_docs', 'mismatch', 'edited']);
-const shortDay = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '');
+// On the listing's own clock (lib/dates.js): its province, else the realtor's, handed in.
+const shortDay = (iso, province) => formatListingDate(iso, province);
 const oldest = (list, at = (i) => i.since) => list.reduce((best, i) => (best == null || (at(i) && (!at(best) || String(at(i)) < String(at(best)))) ? i : best), null);
 export const waitDays = (since, now) => { const t = since ? Date.parse(since) : NaN; return Number.isFinite(t) && now != null ? Math.max(0, Math.floor((now - t) / DAY)) : null; };
 export const waitWords = (days) => (days == null ? '' : days === 0 ? 'waiting since today' : `waiting ${days} day${days === 1 ? '' : 's'}`);
 
-function nextOf(listing, applicants, mine) {
+function nextOf(listing, applicants, mine, province = null) {
+  const zone = listingProvince(listing, { province });
   const standing = listingStanding(listing || {});
-  if (!standing.open) return { kind: 'quiet', words: `${standing.rented ? 'Leased' : 'Closed'}${standing.closedAt ? ` ${shortDay(standing.closedAt)}` : ''}`, n: 0, since: null, item: null };
+  if (!standing.open) return { kind: 'quiet', words: `${standing.rented ? 'Leased' : 'Closed'}${standing.closedAt ? ` ${shortDay(standing.closedAt, zone)}` : ''}`, n: 0, since: null, item: null };
   const byKind = (fn) => mine.filter(fn);
   const appliedOf = (i) => { const a = (applicants || []).find((x) => x && x.linkId === i.linkId); return appliedAt(a); };
   const ready = byKind((i) => i.kind === 'ready')[0];
@@ -124,7 +127,7 @@ function nextOf(listing, applicants, mine) {
   const live = (applicants || []).filter((a) => a && !isWithdrawn(a));
   if (!live.length) return { kind: 'quiet', words: 'No applicants yet', n: 0, since: null, item: null };
   const sent = live.map((a) => a.lastSentAt || a.last_sent_at || null).filter(Boolean).sort().pop();
-  if (sent) return { kind: 'quiet', words: `Report sent ${shortDay(sent)}`, n: 0, since: null, item: null };
+  if (sent) return { kind: 'quiet', words: `Report sent ${shortDay(sent, zone)}`, n: 0, since: null, item: null };
   const asked = live.filter((a) => inRunning(a) && !processState(a) && applicantState({ junction: a, verification: reportOf(a) }).state === 'requested').length;
   if (asked) return { kind: 'quiet', words: asked === 1 ? 'Waiting on documents' : `${asked} waiting on documents`, n: 0, since: null, item: null };
   return { kind: 'quiet', words: 'Nothing waiting on you', n: 0, since: null, item: null };
@@ -132,13 +135,13 @@ function nextOf(listing, applicants, mine) {
 
 // ── one listing's card ─────────────────────────────────────────────────────────────────────────
 const initials = (name) => { const p = String(name || '').trim().split(/\s+/).filter(Boolean); return ((p[0] || '?')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
-export function cardOf(listing, applicants, items, now) {
+export function cardOf(listing, applicants, items, now, province = null) {
   const id = listing && listing.id;
   const mine = (items || []).filter((i) => i && i.listingId === id && i.panel !== 'people');
   const live = (applicants || []).filter((a) => a && !isWithdrawn(a));
   // Newest first, the way the listing page lists them.
   const people = [...live].sort((a, b) => String(appliedAt(b) || '').localeCompare(String(appliedAt(a) || ''))).map((a) => ({ id: a.linkId || a.id, name: String((a.application && a.application.full_name) || a.name || '').trim() || 'Applicant' }));
-  const next = nextOf(listing, applicants, mine);
+  const next = nextOf(listing, applicants, mine, province);
   const days = waitDays(next.since, now);
   return {
     id,
@@ -156,14 +159,15 @@ export function cardOf(listing, applicants, items, now) {
 // ── the whole board ────────────────────────────────────────────────────────────────────────────
 // listings: the realtor's listings not archived (an archived one leaves the counts, Needs you and
 // the bell, as it always has). now: the client's clock (Date.now() before it is known).
-export function boardOf({ listings = [], applicantsByListing = {}, people = [], now = Date.now() } = {}) {
-  const items = buildActions({ listings, applicantsByListing, people, now });
+// province: the realtor's, the clock every date on the board reads on (lib/dates.js).
+export function boardOf({ listings = [], applicantsByListing = {}, people = [], now = Date.now(), province = null } = {}) {
+  const items = buildActions({ listings, applicantsByListing, people, now, province });
   const byId = {};
   let applicants = 0; let newThisWeek = 0; let active = 0; let withoutApplicants = 0;
   for (const l of listings || []) {
     if (!l || l.id == null) continue;
     const apps = (applicantsByListing || {})[l.id] || [];
-    byId[l.id] = cardOf(l, apps, items, now);
+    byId[l.id] = cardOf(l, apps, items, now, province);
     if (!listingOpen(l)) continue;
     active++;
     const live = apps.filter((a) => a && !isWithdrawn(a));

@@ -112,11 +112,33 @@ through an invite link needs no account.
   (directly, or through withRealtor and requireRealtor), which refuses it
   (`tests/routes/tenantAccounts.test.mjs`). A tenant's session is the tenant's
   own http only cookie, never a Supabase cookie.
+- The door decides where a sign in lands (`pages/api/auth/sign-in.js`): Tenant sign
+  in opens the tenant profile, Realtor sign in the dashboard, and nothing asks a
+  second time. A login that is both moves between the two with one button and no
+  second password (`components/SwitchSide.js`, `pages/api/auth/switch.js`): Switch
+  to tenant on the realtor's profile page opens the tenant's cookie for the profile
+  that login owns; Switch to realtor in the tenant's account area opens nothing and
+  uses the realtor session the password already set, or goes to the realtor's door.
+  There is no chooser page: `pages/choose.js` only redirects an old link.
 - A tenant profile is never linked to an unconfirmed email. An account that
   has not confirmed builds on a draft keyed by the account
   (`lib/tenantProfileStore.js` createDraft); `lib/tenantAccount.js`
   confirmAccount is the only place a draft becomes the email's profile or an
   existing profile is taken over, and only after the address was proved.
+- Every action is a button, never bold or underlined text, on every page
+  (`.rl-act` in `components/ui.js`, `.ds-btn` on the dashboard, `.mp-btn` and the
+  quiet `.mp-link` on the tenant pages). An underline is left to a link inside a
+  running sentence (`data-inline-link`), an email address and a phone number;
+  `tests/nativeTouch.test.mjs` scans every page and component. The paywall and its
+  promo code keep their links while billing is off.
+- A realtor's screens read every date on the realtor's province's clock, the
+  listing's own where its address was picked (`lib/dates.js`,
+  `components/dashboard/RealtorClock.js`), never on the clock of the machine that
+  draws them: the server and the browser draw the same day at any hour. The year of
+  an application number and the years on the previous landlord's form read
+  Toronto's. Every walk's browser runs in America/Toronto
+  (`tests/helpers/browsers.mjs`), and `tests/routes/eveningWebkit.test.mjs` holds
+  the evening.
 - Never loosen a test or raise a timeout.
 - No em dash, en dash or hyphen as punctuation, in copy, comments or commit
   messages.

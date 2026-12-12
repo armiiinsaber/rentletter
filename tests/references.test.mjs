@@ -123,3 +123,19 @@ test('the report line lists previous landlord (by email); the answers never reac
   const pdf = readFileSync(new URL('../lib/landlordReportPdf.js', import.meta.url), 'utf8');
   assert.doesNotMatch(pdf, /referenceResponse|answerSummary/);
 });
+
+// ── the years ───────────────────────────────────────────────────────────────────────────────────
+// The years a tenancy can be dated in count from the year in Toronto, never the server's: on
+// December 31 at 9 in the evening in Toronto the server, in UTC, is already in January.
+test('the years of a tenancy count from the year in Toronto on December 31 in the evening', () => {
+  const eve = new Date('2027-01-01T02:00:00Z');
+  const when = (y) => Q.normalizeAnswers({ rented: 'yes', when: { from: { m: 1, y }, to: { m: 12, y } }, rentOnTime: 'always', damage: 'none', notice: 'yes', again: 'yes' }, { now: eve });
+  assert.deepEqual(when(2027).when, { from: { m: 1, y: 2027 }, to: { m: 12, y: 2027 } }, 'next year on Toronto\'s clock is offered and taken');
+  assert.deepEqual(when(1986).when.from, { m: 1, y: 1986 }, '40 years back from 2026');
+  assert.notDeepEqual(when(2028) && when(2028).when && when(2028).when.from, { m: 1, y: 2028 }, 'the year after the server\'s next is not');
+  assert.notDeepEqual(when(1985) && when(1985).when && when(1985).when.from, { m: 1, y: 1985 });
+  assert.deepEqual([Q.referenceYears(2026)[0], Q.referenceYears(2026).length, Q.referenceYears(2026).at(-1)], [2027, 42, 1986]);
+  const page = readFileSync(new URL('../pages/ref/[token].js', import.meta.url), 'utf8');
+  assert.ok(!/new Date\(\)\.getFullYear\(\)/.test(page), 'the form reads no year on the machine\'s clock');
+  assert.match(page, /const years = referenceYears\(Number\.isInteger\(year\) \? year : listingYear\(\)\);/);
+});

@@ -21,12 +21,14 @@ import { ConfirmSheet, StatusPills } from '../ui';
 import { useAdapter } from '../../lib/dashboardAdapter';
 import { shortDate } from '../../lib/pipelineState';
 import { Pending } from '../brand/Loader';
+import { useProvince } from './RealtorClock';
 
 const fitText = (f) => (f.score != null ? `${Number(f.score).toFixed(1)} ${f.label}` : 'No Fit yet');
 // Inside the card these keep their own action and never open or close it.
 const OWN_ACTION = 'button, a, input, select, textarea, label, [data-own-action]';
 
 export default function PeopleList({ people, onChanged, className = '', style }) {
+  const province = useProvince();
   const adapter = useAdapter();
   const [rows, setRows] = useState(people || []);
   useEffect(() => { setRows(people || []); }, [people]);
@@ -72,14 +74,14 @@ export default function PeopleList({ people, onChanged, className = '', style })
   // address cut short there loses the unit.
   const place = (text) => <div style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 1.35, marginTop: 'var(--s-2)', overflowWrap: 'anywhere' }}>{text}</div>;
   const line2 = (p, open) => {
-    if (pending(p)) return <StatusPills label="Status" items={[`asked ${shortDate(p.askedAt)}`, 'no answer yet']} />;
+    if (pending(p)) return <StatusPills label="Status" items={[`asked ${shortDate(p.askedAt, province)}`, 'no answer yet']} />;
     const bits = []; const places = [];
     if (!p.best) bits.push(p.unscored ? INCOMPLETE_LINE : 'Asked to hear about similar units');
     else if (!open) { bits.push(`${Number(p.best.score).toFixed(1)} ${p.best.label}`); places.push(p.best.listingName); }
     // The address once: "from" only when they came from a listing other than the one scored.
     if (p.fromListingName && !(p.best && p.best.listingName === p.fromListingName)) places.push(`from ${p.fromListingName}`);
-    if (p.expiresAt) bits.push(`until ${shortDate(p.expiresAt)}`);
-    if (!open) { if (p.applied) bits.push('applied'); else if (p.lastInvitedAt) bits.push(`invited ${shortDate(p.lastInvitedAt)}`); }
+    if (p.expiresAt) bits.push(`until ${shortDate(p.expiresAt, province)}`);
+    if (!open) { if (p.applied) bits.push('applied'); else if (p.lastInvitedAt) bits.push(`invited ${shortDate(p.lastInvitedAt, province)}`); }
     if (!bits.length && !places.length) return null;
     return <>{bits.length ? <StatusPills label="Status" items={bits} /> : null}{places.map((x) => <div key={x}>{place(x)}</div>)}</>;
   };
@@ -139,7 +141,7 @@ export default function PeopleList({ people, onChanged, className = '', style })
                               and a pill longer than the row (a long address) wraps inside itself, balanced (.rl-pills-wrap). */}
                           {/* Applied, Invited and Waiting for their yes are statuses, not actions: pills like
                               the others, full contrast, not tappable. Only Invite is a button. */}
-                          <StatusPills label={`Fit for ${f.listingName}`} items={[fitText(f), f.listingName, f.applied ? 'Applied' : f.invitedAt ? `Invited ${shortDate(f.invitedAt)}` : pending(p) ? 'Waiting for their yes' : null]} className="rl-pills-wrap" style={{ flex: '1 1 auto', minWidth: 0 }} />
+                          <StatusPills label={`Fit for ${f.listingName}`} items={[fitText(f), f.listingName, f.applied ? 'Applied' : f.invitedAt ? `Invited ${shortDate(f.invitedAt, province)}` : pending(p) ? 'Waiting for their yes' : null]} className="rl-pills-wrap" style={{ flex: '1 1 auto', minWidth: 0 }} />
                           {f.applied || f.invitedAt || pending(p) ? null
                             : <button type="button" onClick={() => invite(p, f)} disabled={busy === `${p.id}:${f.listingId}`} style={{ ...ctrl, opacity: busy === `${p.id}:${f.listingId}` ? 0.6 : 1 }}><Pending busy={busy === `${p.id}:${f.listingId}`} label="Sending the invite">Invite</Pending></button>}
                         </div>

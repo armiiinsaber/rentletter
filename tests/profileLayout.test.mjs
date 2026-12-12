@@ -66,6 +66,16 @@ test('the nine sections, in the menu\'s order, each done, started or empty', () 
   const full = L.sectionStates({ profile: { email: 'a@example.com', facts: { fullName: 'A', phone: '1', jobTitle: 'N', employer: 'C', annualIncome: '1', moveInDate: '2026-12-01', numberOfOccupants: '1', previousAddress: 'x', previousLandlordName: 'L', previousLandlordContact: 'l@x.ca', reference1Name: 'R', reference1Contact: 'r@x.ca' }, applications: [{}] }, vault: { documents: [{ kind: 'id' }, { kind: 'income' }, { kind: 'employment' }] }, personal: { photo: 'data:', about: 'Words', prepayMonths: null }, shares: [{ live: true }] });
   assert.ok(Object.values(full).every((s) => s === 'done'), JSON.stringify(full));
   assert.equal(L.factState('rental', { rentalStatus: 'none' }), 'done', 'no rental to list is an answer');
+  // Who can see your profile: done once the tenant has opened it, with nobody shared with; sharing
+  // is a count of its own and never a missing tick, so the section is never left started.
+  const base = { profile: { email: 'a@example.com', facts: null, applications: [] } };
+  assert.equal(L.sectionStates({ ...base, shares: [] }).shares, 'empty', 'not opened yet');
+  assert.equal(L.sectionStates({ ...base, shares: [], sharesOpened: true }).shares, 'done', 'opened, shared with nobody: done');
+  assert.equal(L.sectionStates({ ...base, shares: [{ live: false, status: 'revoked' }] }).shares, 'done', 'a share that ended is not a missing tick');
+  assert.equal(L.sectionStates({ ...base, shares: [{ live: true }], sharesOpened: true }).shares, 'done');
+  assert.equal(L.sharedLine([]), 'Shared with 0 realtors'); assert.equal(L.sharedLine(null), 'Shared with 0 realtors');
+  assert.equal(L.sharedLine([{ live: true }, { live: false }]), 'Shared with 1 realtor'); assert.equal(L.sharedLine([{ live: true }, { live: true }]), 'Shared with 2 realtors');
+  assert.equal(L.sharedCount([{ live: true }, { live: false, status: 'revoked' }, null]), 1);
 });
 
 test('the progress panel shows lib/profileStrength.js as it is: the count, never a percent, the private line, the next step with what it changes for a realtor, and every step', () => {

@@ -228,7 +228,7 @@ export const GlobalStyle = () => (
        focus never zooms. */
     html { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     * { touch-action: manipulation; }
-    button, [role="button"], [role="tab"], [data-tap-card], [data-press], [data-tile], [data-main-nav], .ds-btn, .lc-act, .rl-btn, img, svg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    button, [role="button"], [role="tab"], [data-tap-card], [data-press], [data-tile], [data-main-nav], .ds-btn, .lc-act, .rl-btn, .rl-act, img, svg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     img { -webkit-user-drag: none; }
     input, textarea, select, [contenteditable="true"], .rl-copy, .rl-addr, address, a[href^="mailto:"], a[href^="tel:"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
     /* The press (lib/motion.js), the page behind a sheet (components/Sheet.js), the push. */
@@ -304,6 +304,21 @@ export const GlobalStyle = () => (
 
     /* The wordmark is a link on every screen: a 44px tap target, the art untouched. */
     .rl-mark { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; color: inherit; }
+    /* A SECONDARY ACTION IS A BUTTON, NEVER BOLD OR UNDERLINED TEXT (tests/nativeTouch.test.mjs scans
+       every page and component). The outlined button of the dashboard (.ds-btn-line, DashShell.js)
+       for the pages outside it: the home page, the sign in pages, the landlord's and the public
+       pages. .rl-act alone is outlined on a card fill; -quiet is a soft fill with no line, for the
+       least of a group; -tight keeps the 44px height with less room at the sides, for a row of two
+       on a phone; -ink is the outlined button on an ink surface. An underline is left to a link
+       inside a running sentence, an email address and a phone number (.rl-inline, data-inline-link). */
+    .rl-act { display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2); box-sizing: border-box; min-height: 44px; padding: 0 var(--gap-card); border-radius: var(--btn-radius); border: 1px solid ${C.ruleDark}; background: ${C.card}; color: ${C.ink}; font-family: inherit; font-size: var(--t-body-2); font-weight: 700; line-height: 1.2; text-decoration: none; cursor: pointer; white-space: nowrap; }
+    .rl-act-quiet { background: rgba(var(--c-ink-rgb), 0.05); border-color: transparent; }
+    .rl-act-tight { padding: 0 var(--s-3); }
+    .rl-act-ink { background: transparent; color: ${C.onInk}; border-color: currentColor; }
+    .rl-act:disabled { opacity: 0.55; cursor: default; }
+    .rl-act:focus-visible { outline: none; box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }
+    @media (hover: hover) { .rl-act:not(:disabled):hover { border-color: ${C.ink}; } .rl-act-quiet:not(:disabled):hover { border-color: transparent; background: rgba(var(--c-ink-rgb), 0.09); } .rl-act-ink:not(:disabled):hover { border-color: currentColor; } }
+    .rl-inline { color: inherit; text-decoration: underline; }
     .rl-serif { font-family: ${FONT.serif}; font-weight: 600; }
 
     /* ── Surfaces — always applied, no motion dependency ── */

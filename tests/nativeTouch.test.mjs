@@ -48,7 +48,7 @@ test('the touch rules: no double tap zoom, a pinch kept in Safari, no highlight,
   assert.match(ui, /html \{ touch-action: manipulation; -webkit-tap-highlight-color: transparent; \}/);
   assert.match(ui, /\n\s*\* \{ touch-action: manipulation; \}/, 'on every element, not html and body alone: body and the Next root are scroll containers');
   assert.doesNotMatch(ui, /touch-action: auto/, 'nothing set back to auto');
-  assert.match(ui, /button, \[role="button"\], \[role="tab"\], \[data-tap-card\], \[data-press\], \[data-tile\], \[data-main-nav\], \.ds-btn, \.lc-act, \.rl-btn, img, svg \{ -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; \}/);
+  assert.match(ui, /button, \[role="button"\], \[role="tab"\], \[data-tap-card\], \[data-press\], \[data-tile\], \[data-main-nav\], \.ds-btn, \.lc-act, \.rl-btn, \.rl-act, img, svg \{ -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; \}/);
   assert.match(ui, /input, textarea, select, \[contenteditable="true"\], \.rl-copy, \.rl-addr, address, a\[href\^="mailto:"\], a\[href\^="tel:"\] \{ -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; \}/);
   assert.match(ui, /input, textarea, select \{ font-size: var\(--t-body\); \}/, 'every field 16px (tests/fieldSize.test.mjs holds the rest)');
   // The viewport: one tag, its content where the page runs. In Safari a pinch still zooms; the
@@ -287,12 +287,89 @@ test('links to other websites open in the browser\'s sheet; no outside site in a
   assert.match(viewer, /getDocument\(\{ data: new Uint8Array\(bytes\), isEvalSupported: false/);
 });
 
-test('no underlined text action on the dashboard or the listing page: each is a button', () => {
-  // The paywall shows only while billing is on (lib/billingOff.js): it keeps its links.
+// EVERY ACTION IS A BUTTON, ON EVERY PAGE. An underline is how a link inside a running sentence
+// reads (Terms or Privacy in a line of text), an email address and a phone number, and nothing
+// else: an action (a button, or a link that does something or goes somewhere on its own line) is
+// never underlined text. The scan reads every page and every component and finds each underline,
+// in an inline style, in a style object and in a style sheet, hover rules included:
+//   in a tag            the tag is a link that says what it is: data-inline-link="" (a link inside a
+//                       sentence), or its href is mailto: or tel:. A <button> is never underlined.
+//   in a style sheet    the rule's selector is the one class for a sentence link (.rl-inline), or
+//                       names [data-inline-link]
+//   anywhere else       (a style kept in a constant, handed to a tag out of the scan's sight): refused
+export function underlinedActions(files, read) {
+  const bad = [];
+  const UNDERLINE = /textDecoration(?:Line)?: ?['"]underline['"]|text-decoration(?:-line)?: ?underline/g;
+  for (const p of files) {
+    // A value written into a style sheet (${C.ink}) is not a brace of the sheet's own.
+    const s = read(p).replace(/\$\{[^{}]*\}/g, (x) => 'v'.repeat(x.length));
+    for (const m of s.matchAll(UNDERLINE)) {
+      const at = m.index; const line = s.slice(0, at).split('\n').length;
+      const css = /text-decoration/.test(m[0]);
+      if (css) {
+        // The rule this declaration sits in: back to the brace that opens it, and the selector before it.
+        const open = s.lastIndexOf('{', at); const from = Math.max(s.lastIndexOf('}', open), s.lastIndexOf('`', open), s.lastIndexOf(';', open)) + 1;
+        const selector = s.slice(from, open).trim();
+        if (/^\.rl-inline$/.test(selector) || /\[data-inline-link\]/.test(selector)) continue;
+        bad.push(`${p}:${line}: a style sheet underlines ${selector || 'something'}`); continue;
+      }
+      // The opening tag this style belongs to: the last "<name" before it with no ">" closing it first
+      // (a ">" inside {...} belongs to the code, an arrow function's or a comparison's).
+      let tagAt = -1; let depth = 0;
+      for (let i = at; i >= 0; i--) {
+        const ch = s[i];
+        if (ch === '}') depth++; else if (ch === '{') depth--;
+        else if (ch === '<' && /[A-Za-z]/.test(s[i + 1] || '') && depth < 0) { tagAt = i; break; }
+      }
+      if (tagAt < 0) { bad.push(`${p}:${line}: an underline in a style no tag carries in sight`); continue; }
+      // To the end of that opening tag: the first ">" outside every {...}.
+      let end = -1; depth = 0;
+      for (let i = tagAt; i < s.length; i++) { const ch = s[i]; if (ch === '{') depth++; else if (ch === '}') depth--; else if (ch === '>' && depth === 0 && s[i - 1] !== '=') { end = i; break; } }
+      const tag = s.slice(tagAt, end < 0 ? at + 200 : end + 1);
+      const name = (/^<([A-Za-z][\w.]*)/.exec(tag) || [])[1];
+      const sentence = /\bdata-inline-link=""/.test(tag); const contact = /href=(?:"|\{`)(?:mailto:|tel:)/.test(tag);
+      if ((name === 'a' || name === 'Link') && (sentence || contact)) continue;
+      bad.push(`${p}:${line}: <${name}> is underlined text${name === 'button' ? ' (a button is never underlined)' : ' (an action is a button; a link inside a sentence carries data-inline-link)'}`);
+    }
+  }
+  return bad;
+}
+
+test('the scan finds an underlined action in every form it can take, and leaves a sentence link, an email and a phone number', () => {
+  const samples = {
+    'a/button.js': `<button type="button" onClick={() => go()} style={{ fontWeight: 700, textDecoration: 'underline' }}>Start fresh</button>`,
+    'a/link.js': `<a href="/tenant/signin" style={{ color: C.ink, textDecoration: 'underline', fontWeight: 700 }}>Tenant sign in</a>`,
+    'a/arrow.js': `<a href="/x" onClick={(e) => { if (a > b) e.preventDefault(); }} style={{ textDecoration: 'underline' }}>Open</a>`,
+    'a/const.js': `const LINK = { color: C.ink, textDecoration: 'underline' };\nexport default () => <Link href="/" style={LINK}>Back to home</Link>;`,
+    'a/sheet.js': '<style jsx>{`\n  .x-link { font-weight: 700; text-decoration: underline; }\n`}</style>',
+    'a/hover.js': '<style jsx>{`\n  @media (hover: hover) { .x:hover .x-text { text-decoration: underline; } }\n`}</style>',
+    'a/line.js': `<a href="/y" style={{ textDecorationLine: 'underline' }}>Go</a>`,
+    'ok/sentence.js': `<p>By continuing you agree to the <a href="/terms" data-inline-link="" style={{ textDecoration: 'underline' }}>Terms of Service</a>.</p>`,
+    'ok/email.js': `<a href="mailto:info@rentletter.ca" style={{ textDecoration: 'underline' }}>info@rentletter.ca</a>`,
+    'ok/phone.js': '<a href={`tel:${phone}`} style={{ textDecoration: \'underline\' }}>{phone}</a>',
+    'ok/class.js': '<style jsx global>{`\n  .rl-inline { color: inherit; text-decoration: underline; }\n  .mp-p a[data-inline-link] { text-decoration: underline; }\n`}</style>',
+    'ok/none.js': `<a href="/faq" style={{ textDecoration: 'none' }}>FAQ</a>`,
+    'bad/marked-button.js': `<button data-inline-link="" style={{ textDecoration: 'underline' }}>Edit</button>`,
+  };
+  const found = underlinedActions(Object.keys(samples), (p) => samples[p]).map((x) => x.split(':')[0]);
+  assert.deepEqual(found.sort(), ['a/arrow.js', 'a/button.js', 'a/const.js', 'a/hover.js', 'a/line.js', 'a/link.js', 'a/sheet.js', 'bad/marked-button.js']);
+});
+
+test('no underlined text action on any page or in any component: each is a button', () => {
+  // The paywall and its promo code show only while billing is on (lib/billingOff.js), and billing
+  // is not this work's to touch: they keep their links, and nothing else is let through.
   const EXCEPT = { 'components/dashboard/Paywall.js': 'the paywall, billing on only', 'components/dashboard/PromoEntry.js': 'the paywall\'s promo code, billing on only' };
-  const files = [...walk('components/dashboard'), ...walk('components/listings')];
-  const left = files.filter((p) => !EXCEPT[p]).filter((p) => /textDecoration: 'underline'|text-decoration: underline/.test(code(p)));
-  assert.deepEqual(left, []);
+  const files = [...walk('components'), ...walk('pages').filter((p) => !p.startsWith('pages/api'))].filter((p) => /\.js$/.test(p));
+  assert.ok(files.length > 150, `every page and component is read (${files.length})`);
+  for (const must of ['pages/index.js', 'pages/signin.js', 'pages/my-application.js', 'pages/apply/[token].js', 'pages/party/[token].js', 'pages/ref/[token].js', 'pages/r/[token].js', 'pages/admin.js', 'pages/admin/crm.js', 'pages/circle.js', 'pages/profile.js', 'components/ui.js', 'components/tenant/ProfileFacts.js', 'components/dashboard/ListingView.js', 'components/dashboard/CircleView.js', 'components/dashboard/PeopleList.js']) assert.ok(files.includes(must), `${must} is scanned`);
+  for (const p of Object.keys(EXCEPT)) assert.ok(files.includes(p), `${p} still exists`);
+  assert.deepEqual(underlinedActions(files.filter((p) => !EXCEPT[p]), code), []);
+  // The two button classes the text actions became.
+  assert.match(code('components/ui.js'), /\.rl-act \{ display: inline-flex; align-items: center; justify-content: center; gap: var\(--s-2\); box-sizing: border-box; min-height: 44px; padding: 0 var\(--gap-card\); border-radius: var\(--btn-radius\); border: 1px solid \$\{C\.ruleDark\}; background: \$\{C\.card\}; color: \$\{C\.ink\};[^}]*font-weight: 700;[^}]*text-decoration: none;/);
+  assert.match(code('components/tenant/ProfileFacts.js'), /\.mp-link \{ box-sizing: border-box; background: rgba\(var\(--c-ink-rgb\), 0\.05\); border: 1px solid transparent; border-radius: var\(--btn-radius\); padding: 0 var\(--s-3\); min-height: 44px;.*font-weight: 700;.*text-decoration: none;/);
+});
+
+test('the dashboard and the listing page: each named action is an outlined button', () => {
   const lv = code('components/dashboard/ListingView.js');
   for (const name of ['Restore', 'Send again', 'View as landlord', 'Open your profile', 'Change', 'Edit listing', 'Regenerate link', 'Add by application number', 'Delete listing']) {
     assert.match(lv, new RegExp(`className=(?:"ds-btn ds-btn-line"|\\{lineBtn\\})[^>]*>(?:<Pending[^>]*>)?${name}<`), `${name}: an outlined button`);

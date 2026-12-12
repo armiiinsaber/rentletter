@@ -55,7 +55,7 @@ import { boardRows } from '../../lib/boardDetails';
 import FormDataSheet from './FormDataSheet';
 import SendReportSheet, { afterSheet } from './SendReportSheet';
 import { sentPills, answerLine } from '../../lib/reportSnapshot.js';
-import { listingProvince } from '../../lib/dates.js';
+import { listingProvince, formatListingDate } from '../../lib/dates.js';
 import { locationOf } from '../../lib/places.js';
 import ListingMap from '../maps/ListingMap';
 import { postKitTexts, shortUrl as shortUrlFor, addressSlug } from '../../lib/shortLink.js';
@@ -917,7 +917,8 @@ export default function ListingView({ initialProfile, initialListing, initialApp
     // The meter renders on every active card. Its colour carries the confidence: muted grey while
     // the Fit rests on stated facts, the editorial red once documents match or the realtor verified.
     const meterMuted = !!fit && (fit.label === 'stated' || fit.label === 'check docs');
-    const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '');
+    // On the listing's own clock: its province, else its realtor's (lib/dates.js).
+    const shortDate = (iso) => formatListingDate(iso, listingProvince(listing, profile));
     const stop = (fn) => (e) => { e.stopPropagation(); fn(); };
     const isPrimaryCard = a.linkId === primaryLinkId;
     const primaryBtn = { display: 'block', width: '100%', minHeight: 44, marginTop: 'var(--s-2)', background: isPrimaryCard ? 'var(--action)' : 'transparent', color: isPrimaryCard ? C.onRed : C.ink, border: isPrimaryCard ? 'none' : `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer' };
@@ -1293,7 +1294,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
               </div>
             ) : null}
             <StatusPills label="The listing" style={{ marginTop: 'var(--s-3)' }} items={[
-              !listingOpen(l) ? [listingStanding(l).withdrawn ? 'Closed' : 'Leased', listingStanding(l).closedAt ? new Date(listingStanding(l).closedAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : null].filter(Boolean).join(' ') : null,
+              !listingOpen(l) ? [listingStanding(l).withdrawn ? 'Closed' : 'Leased', listingStanding(l).closedAt ? formatListingDate(listingStanding(l).closedAt, listingProvince(l, profile)) : null].filter(Boolean).join(' ') : null,
               l.monthly_rent ? `$${Number(l.monthly_rent).toLocaleString('en-CA')} per month` : 'Rent not set',
               // The newer facts (db/030) only on a listing that carries their columns.
               'dens' in l && listingOpen(l) ? availabilityLabel(l) || null : null,

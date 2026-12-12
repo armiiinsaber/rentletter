@@ -79,7 +79,7 @@ const Pill = ({ children, outline = false }) => (
 );
 const btn = { display: 'block', width: '100%', minHeight: 48, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body)', fontWeight: 700, fontFamily: 'inherit', cursor: 'pointer' };
 const RedButton = ({ children, onClick, name }) => <button type="button" data-proto={name} onClick={onClick} style={{ ...btn, background: 'var(--action)', color: C.paper, border: 'none' }}>{children}</button>;
-const QuietButton = ({ children, onClick, name }) => <button type="button" data-proto={name} onClick={onClick} style={{ ...btn, minHeight: 44, fontSize: 'var(--t-body-2)', fontWeight: 600, background: 'transparent', color: C.inkSoft, border: 'none', textDecoration: 'underline', textUnderlineOffset: 3 }}>{children}</button>;
+const QuietButton = ({ children, onClick, name }) => <button type="button" data-proto={name} onClick={onClick} style={{ ...btn, minHeight: 44, fontSize: 'var(--t-body-2)', fontWeight: 700, background: 'rgba(var(--c-ink-rgb), 0.05)', color: C.ink, border: '1px solid transparent' }}>{children}</button>;
 const Lead = ({ children }) => <p style={{ margin: 0, fontSize: 'var(--t-d3)', lineHeight: 1.4, color: C.inkSoft, textWrap: 'pretty' }}>{noWidow(children)}</p>;
 const Title = ({ children }) => <h1 className="t-d2" style={{ margin: 0, color: C.ink, textWrap: 'balance' }}>{noWidow(children)}</h1>;
 const Card = ({ children, style }) => <section style={{ background: C.card, border: `1px solid ${C.rule}`, borderRadius: 'var(--card-radius)', padding: 'var(--card-pad)', ...style }}>{children}</section>;

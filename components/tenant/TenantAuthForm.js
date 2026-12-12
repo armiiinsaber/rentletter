@@ -53,7 +53,7 @@ export function PasswordField({ id, label, value, onChange, autoComplete, hint =
       <label htmlFor={id} className="mp-label" style={{ display: 'block' }}>{label}</label>
       <div className="ta-pass" style={{ marginTop: 'var(--gap-line)' }}>
         <input id={id} name={name} className="mp-input" type={shown ? 'text' : 'password'} autoComplete={autoComplete} value={value} onChange={(e) => onChange(e.target.value)} spellCheck={false} autoCapitalize="none" autoCorrect="off" />
-        <button type="button" className="ta-show" data-show-password="" aria-pressed={shown} aria-label={shown ? 'Hide password' : 'Show password'} onClick={() => setShown((v) => !v)}>{shown ? 'Hide' : 'Show'}</button>
+        <button type="button" className="ta-show" data-show-password="" aria-pressed={shown} aria-label={shown ? 'Hide password' : 'Show password'} onClick={() => setShown((v) => !v)}><span>{shown ? 'Hide' : 'Show'}</span></button>
       </div>
       {hint && <p className="mp-note ta-hint">{hint}</p>}
     </div>
@@ -64,8 +64,12 @@ export function TenantAuthStyles() {
   return (
     <style jsx global>{`
       .ta-pass { position: relative; }
-      .ta-pass .mp-input { padding-right: 68px; }
-      .ta-show { position: absolute; top: 0; right: 0; height: 100%; min-height: 44px; min-width: 60px; padding: 0 var(--s-3); background: transparent; border: none; color: ${C.ink}; font-family: inherit; font-size: var(--t-body-2); font-weight: 700; text-decoration: underline; cursor: pointer; }
+      .ta-pass .mp-input { padding-right: 72px; }
+      /* Show and Hide: a small quiet button inside the field, its tap area the field's full height. */
+      .ta-show { position: absolute; top: 0; right: 0; height: 100%; min-height: 44px; min-width: 60px; padding: 0 6px 0 0; background: transparent; border: none; color: ${C.ink}; font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: flex-end; }
+      .ta-show > span { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; height: 32px; padding: 0 var(--s-2); border-radius: var(--btn-radius); background: rgba(var(--c-ink-rgb), 0.06); }
+      .ta-show:focus-visible { outline: none; }
+      .ta-show:focus-visible > span { box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }
       .ta-hint { margin: var(--gap-line) 0 0; }
       .ta-names { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-card); }
       @media (min-width: 480px) { .ta-names { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }

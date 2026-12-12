@@ -243,6 +243,8 @@ async function createWithPhotos(browser, tag, [width, height, phone]) {
     assert.equal(await page.locator('[data-sec="1"] .lf-sec-h').textContent(), 'Where is it?');
   }
   assert.equal((await page.locator('[data-photo-skip]').textContent()).trim(), 'Skip photos for now', `${at}: the skip is there to see`);
+  // What tenants see: with no photo it leads with nothing, as it always did.
+  assert.equal(await page.locator('[data-preview-cover]').count(), 0, `${at}: no photo, no cover in the preview`);
   await evenLines(page, `${at}, the empty form`);
   await shot(page, `${tag}-${width}-empty`);
 
@@ -257,9 +259,35 @@ async function createWithPhotos(browser, tag, [width, height, phone]) {
   assert.equal(await page.locator('[data-photo-later]').textContent(), 'Photos upload when you save the listing.');
   assert.equal(await page.locator('[data-photo-zone]').count(), 0, `${at}: the zone is now the grid`);
   assert.ok(await top(page, '[data-photo]') < await top(page, '#lf-address'), `${at}: the grid is above the address`);
+  // What tenants see leads with the cover photo, at the top of its card, the way the apply page
+  // does: the first photo of the grid, three by two, above the words, edge to edge.
+  const srcOf = (key) => page.locator(`[data-photo="${key}"] .pg-img`).getAttribute('src');
+  const previewCover = () => page.evaluate(() => {
+    // The preview is drawn twice (beside the form on a desktop, under it on a phone): the one on screen, else the first.
+    const all = [...document.querySelectorAll('[data-listing-preview]')];
+    const shown = all.find((el) => el.getClientRects().length > 0) || all[0];
+    const cover = shown && shown.querySelector('[data-preview-cover]'); const img = cover && cover.querySelector('img');
+    const card = shown && shown.querySelector('.lf-pcard'); const label = shown && shown.querySelector('.lf-pcard-k');
+    const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right, bottom: r.bottom, w: r.width, h: r.height }; };
+    return { count: all.length, covers: all.map((el) => { const i = el.querySelector('[data-preview-cover] img'); return i ? i.getAttribute('src') : null; }), src: img ? img.getAttribute('src') : null, onScreen: !!(shown && shown.getClientRects().length), first: !!(card && cover && card.firstElementChild === cover), cover: cover ? box(cover) : null, card: card ? box(card) : null, label: label ? box(label) : null, loaded: !!(img && img.complete && img.naturalWidth > 0), fit: img ? getComputedStyle(img).objectFit : null };
+  });
+  let pv = await previewCover();
+  assert.equal(pv.src, await srcOf(kA), `${at}: the preview leads with the first photo, the cover`);
+  assert.deepEqual(pv.covers, pv.covers.map(() => pv.src), `${at}: in each place the preview is drawn`);
+  assert.ok(pv.first, `${at}: the cover is the first thing in the preview's card`);
+  if (pv.onScreen) {
+    assert.ok(pv.loaded, `${at}: the cover's own bytes are drawn`);
+    assert.ok(Math.abs(pv.cover.w / pv.cover.h - 1.5) < 0.02, `${at}: three by two, as on the apply page (${pv.cover.w} by ${pv.cover.h})`);
+    assert.ok(Math.abs(pv.cover.top - pv.card.top) <= 1.5 && Math.abs(pv.cover.left - pv.card.left) <= 1.5 && Math.abs(pv.cover.right - pv.card.right) <= 1.5, `${at}: at the top of the card, edge to edge (${JSON.stringify([pv.cover, pv.card])})`);
+    assert.ok(pv.cover.bottom <= pv.label.top, `${at}: above the card's words`);
+    assert.equal(pv.fit, 'cover');
+    await shot(page, `${tag}-${width}-preview-cover`);
+  }
   // Reordered with a drag, then a cover made from the menu.
   await drag(page, phone, 0, 1);
   assert.deepEqual(await keys(page), [kB, kA, kC], `${at}: the drag reorders`);
+  pv = await previewCover();
+  assert.equal(pv.src, await srcOf(kB), `${at}: the preview follows the new cover`);
   await menu(page, phone, 2, 'Make cover');
   assert.deepEqual(await keys(page), [kC, kB, kA], `${at}: Make cover puts the photo first`);
   assert.deepEqual((await tiles(page)).map((t) => t.cover), [true, false, false], `${at}: and marks it the cover`);

@@ -295,7 +295,10 @@ function Chips({ id, label, options, value, onChange, optional = false, cols = n
 // What tenants see on the apply page, built from what is typed (pages/apply/[token].js reads the
 // same columns): the address, the rent, the bedrooms, the bathrooms, the move in date, pets, smoking, parking, and
 // the realtor who sends the link.
-export function ListingPreview({ form, realtor = null, feedback = false }) {
+// cover: the first photo (components/listings/PhotoGrid.js onCover), drawn at the top the way the
+// apply page leads with it (components/apply/ListingGallery.js: one frame, three by two). With no
+// photo nothing is drawn there and the card is as it was.
+export function ListingPreview({ form, realtor = null, feedback = false, cover = '' }) {
   const rent = formatRent(form.monthly_rent);
   const where = displayAddress({ address: String(form.address || '').trim(), unit: String(form.unit || '').trim() });
   const move = !feedback && form.possession_date ? new Date(`${String(form.possession_date).slice(0, 10)}T12:00:00`).toLocaleDateString('en-CA', { month: 'long', day: 'numeric' }) : '';
@@ -315,7 +318,8 @@ export function ListingPreview({ form, realtor = null, feedback = false }) {
   return (
     <section className="lf-preview" aria-label="What tenants see" data-listing-preview="">
       <div className="lf-eyebrow">What tenants see</div>
-      <div className="lf-pcard">
+      <div className={`lf-pcard${cover ? ' lf-pcard-led' : ''}`}>
+        {cover ? <div className="lf-pcover" data-preview-cover=""><img src={cover} alt="The cover photo" decoding="async" draggable={false} /></div> : null}
         <div className="lf-pcard-k">Rental application</div>
         <div className={`lf-pcard-h${where ? '' : ' lf-pcard-empty'}`} data-preview-address="">{where || 'The address'}</div>
         {/* Facts, not statuses: a plain list, never pills. */}
@@ -397,6 +401,8 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   // The new listing is saved and its photos are uploading: the form shows only them, each with its
   // progress, until the apply link (or, where one failed, Retry and Continue).
   const [sending, setSending] = useState(false);
+  // The cover photo's address, from the grid: what tenants see leads with it.
+  const [cover, setCover] = useState('');
   // A suggestion was picked and where it is has not come back yet: the no map line waits for it.
   const [locating, setLocating] = useState(false);
   // The move in chips are dated from the client's clock, after mount.
@@ -733,7 +739,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
   // photos start to upload after the save.
   const photosSec = (
     <div className="lf-sec lf-sec-photos" data-sec="photos" data-photos-field="" data-trent="listing.photos">
-      <PhotoGrid ref={photosRef} listingId={afterCreate ? afterCreate.id : (!creating && initial && initial.id) || null} available={creating ? null : extras} onAvailable={creating ? onPhotosAvailable : null} onSkip={skipPhotos} onUploadStart={() => setSending(true)} />
+      <PhotoGrid ref={photosRef} listingId={afterCreate ? afterCreate.id : (!creating && initial && initial.id) || null} available={creating ? null : extras} onAvailable={creating ? onPhotosAvailable : null} onSkip={skipPhotos} onUploadStart={() => setSending(true)} onCover={setCover} />
     </div>
   );
   const stepLandlord = (
@@ -982,7 +988,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
             <div className="lf-sec" data-sec="1"><div className={`lf-sec-h${stepped ? ' lf-sec-h-step' : ''}`} data-step-heading={stepped ? '' : undefined}>Where is it?</div>{stepWhere}</div>
             <div className="lf-sec" data-sec="2"><div className="lf-sec-h">Rent and basics</div>{stepBasics}</div>
             <div className="lf-sec" data-sec="3"><div className="lf-sec-h">Your landlord client</div>{stepLandlord}{details}{advanced}</div>
-            <div className="lf-preview-under"><ListingPreview form={form} realtor={realtor} feedback={feedback} /></div>
+            <div className="lf-preview-under"><ListingPreview form={form} realtor={realtor} feedback={feedback} cover={cover} /></div>
           </div>
           <div className="lf-foot" data-trent-dock="">
             {afterCreate ? (
@@ -995,7 +1001,7 @@ export default function ListingSetupModal({ open = true, mode = 'create', initia
             {afterCreate ? <button type="button" onClick={afterCreate.onContinue} className="lf-btn lf-btn-red" data-after-create-continue="">Continue</button> : primary}
           </div>
         </div>
-        <aside className="lf-aside"><ListingPreview form={form} realtor={realtor} feedback={feedback} /></aside>
+        <aside className="lf-aside"><ListingPreview form={form} realtor={realtor} feedback={feedback} cover={cover} /></aside>
       </div>
     </div>
   );
@@ -1127,6 +1133,10 @@ const LF_CSS = css.global`
   .lf-eyebrow { font-size: var(--t-eyebrow); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: ${C.inkMute}; margin-bottom: var(--s-2); }
   .lf-preview-under { margin-top: var(--s-6); }
   .lf-pcard { background: ${C.card}; border: 1px solid ${C.rule}; border-radius: var(--card-radius); padding: var(--s-5); }
+  /* The cover leads the card, edge to edge at its top, three by two, as on the apply page. */
+  .lf-pcard-led { padding-top: 0; overflow: hidden; }
+  .lf-pcover { margin: 0 calc(-1 * var(--s-5)) var(--s-4); aspect-ratio: 3 / 2; background: ${C.paperDeep}; }
+  .lf-pcover img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .lf-pcard-k { font-size: var(--t-body-2); color: ${C.inkMute}; }
   .lf-pcard-h { font-family: var(--f-display); font-size: var(--t-d2); font-weight: 600; line-height: var(--lh-display); color: ${C.ink}; margin-top: var(--s-1); overflow-wrap: anywhere; text-wrap: balance; }
   .lf-pcard-empty { color: ${C.ghost}; }

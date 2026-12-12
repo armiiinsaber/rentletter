@@ -44,6 +44,7 @@ import { useAdapter } from '../../lib/dashboardAdapter';
 import { go, goView, linkProps, routeOf, isHere, placeOf, useHeading, seenSignals, seenListings } from '../nav/routes';
 import NewListingPanel from '../listings/NewListingPanel';
 import Trent from '../trent/Trent';
+import { RealtorClock } from './RealtorClock';
 
 export const HOME_VIEWS = ['listings', 'pipeline', 'shared'];
 export const viewHref = (home, view) => (view === 'listings' ? home : `${home}${home.includes('?') ? '&' : '?'}view=${view}`);
@@ -134,7 +135,9 @@ export default function DashShell({ profile, signals = null, onAssistantAction, 
   const name = String((profile && profile.full_name) || '').trim();
   const brokerage = String((profile && profile.brokerage) || '').trim();
 
+  // Every date under the shell reads on the realtor's province's clock (RealtorClock.js).
   return (
+    <RealtorClock.Provider value={(profile && profile.province) || null}>
     <div className={`ds${nav && !locked ? ' ds-tabbed' : ''}`} data-shell="">
       <div className="ds-main">
         <DashboardHeader profile={profile} signals={signals} onAssistantAction={onAssistantAction} lead={lead} onSearch={locked ? null : openMenu} avatar={!nav} />
@@ -296,5 +299,6 @@ export default function DashShell({ profile, signals = null, onAssistantAction, 
         }
       `}</style>
     </div>
+    </RealtorClock.Provider>
   );
 }

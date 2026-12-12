@@ -3,7 +3,8 @@
 // (pages/api/auth/sign-in.js, door 'realtor'), which rate limits per email and per IP and sets
 // the realtor's session cookies, the same ones the browser client wrote here before; the realtor
 // is sent to the dashboard. One login per email: a person whose email also has a tenant profile
-// is asked which one to open (pages/choose.js), and a tenant only account is told so.
+// lands on the dashboard too, since this is the realtor's door, and switches from the profile
+// page (pages/api/auth/switch.js); a tenant only account is told so.
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { isValidEmail } from '../lib/validation';
@@ -40,9 +41,8 @@ export default function SignIn() {
         setLoading(false);
         return;
       }
-      // Both a realtor and a tenant: the page that asks which one to open. Otherwise where the
-      // realtor was going, or the dashboard.
-      const next = j.next === '/choose' ? '/choose' : typeof router.query.next === 'string' && router.query.next.startsWith('/')
+      // This is the realtor's door: where the realtor was going, or the dashboard.
+      const next = typeof router.query.next === 'string' && router.query.next.startsWith('/')
         ? router.query.next : '/dashboard';
       // The opening screen carries the button's door on until the next screen is ready
       // (components/brand/AppStart.js holdOpening): one door from the tap to the finished screen.
@@ -79,7 +79,7 @@ export default function SignIn() {
           placeholder="Your password" style={authInputStyle}
         />
         <div style={{ marginTop: 8 }}>
-          <a href="/forgot-password" style={{ fontSize: 13, color: C.inkSoft, textDecoration: 'underline' }}>Forgot your password?</a>
+          <a href="/forgot-password" className="rl-act rl-act-quiet rl-act-tight" data-forgot="">Forgot your password?</a>
         </div>
         <button type="submit" disabled={!canSubmit} style={authButtonStyle(canSubmit)}>
           <Pending busy={loading} label="Signing in">Sign in →</Pending>

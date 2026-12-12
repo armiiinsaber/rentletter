@@ -12,12 +12,14 @@ import { useAdapter } from '../../lib/dashboardAdapter';
 import { buildActions, visibleActions } from '../../lib/actions.js';
 import { useAssistantStore, loadAssistant, setSignals } from '../../lib/assistantStore';
 import AssistantPanel from './AssistantPanel';
+import { useProvince } from './RealtorClock';
 
 export const OPEN_EVENT = 'rl:assistant-open';
 
 export default function AssistantBell({ profile, signals: given = null, onAction }) {
   const adapter = useAdapter();
   const store = useAssistantStore();
+  const province = useProvince();
   const [open, setOpen] = useState(false);
   useEffect(() => { if (given) setSignals(given); }, [given]);
   useEffect(() => { loadAssistant(adapter, given); }, [adapter, given]);
@@ -27,8 +29,8 @@ export default function AssistantBell({ profile, signals: given = null, onAction
   const signals = given || store.signals;
   const items = useMemo(() => {
     if (!signals) return [];
-    try { return visibleActions(buildActions({ listings: signals.listings || [], applicantsByListing: signals.applicantsByListing || {}, people: signals.people || [] }), store.dismissed); } catch (e) { return []; }
-  }, [signals, store.dismissed]);
+    try { return visibleActions(buildActions({ listings: signals.listings || [], applicantsByListing: signals.applicantsByListing || {}, people: signals.people || [], province }), store.dismissed); } catch (e) { return []; }
+  }, [signals, store.dismissed, province]);
   const count = items.length;
   // Something arrived since the panel was last opened: the badge pulses (the rl-dot keyframes,
   // components/ui.js, inside the reduced motion query).

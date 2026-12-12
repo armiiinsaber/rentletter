@@ -342,12 +342,14 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   // render and the first client render agree), once a minute after that.
   const [now, setNow] = useState(null);
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(t); }, []);
+  // The realtor's province: the clock every date on the page reads on (lib/dates.js).
+  const province = (profile && profile.province) || null;
   const circlePending = useCirclePending();
   const shared = useSharedWithMe();
   const byListing = useMemo(() => signals.applicantsByListing || {}, [signals.applicantsByListing]);
   // THE BOARD: every count and next step on the page (components/dashboard/board.js).
-  const board = useMemo(() => boardOf({ listings: liveListings, applicantsByListing: byListing, people: signals.people || [], now }), [liveListings, byListing, signals.people, now]);
-  const cardFor = (l) => board.byId[l.id] || boardOf({ listings: [l], applicantsByListing: { [l.id]: byListing[l.id] || [] }, now }).byId[l.id];
+  const board = useMemo(() => boardOf({ listings: liveListings, applicantsByListing: byListing, people: signals.people || [], now, province }), [liveListings, byListing, signals.people, now, province]);
+  const cardFor = (l) => board.byId[l.id] || boardOf({ listings: [l], applicantsByListing: { [l.id]: byListing[l.id] || [] }, now, province }).byId[l.id];
   const rows = useMemo(() => openListings.map((l) => rowOf(l, byListing[l.id] || [], board.byId[l.id])), [openListings, byListing, board]);
   const closedRows = useMemo(() => closedListings.map((l) => rowOf(l, byListing[l.id] || [], board.byId[l.id])), [closedListings, byListing, board]);
   const needs = useMemo(() => (signals.loaded ? needsYouItems({ board, people: signals.people || [], shares: shared || [], circlePending, now: now || Date.now(), paths: adapter.paths }) : []),
@@ -690,7 +692,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
           <Reveal ready={ready} label="Loading your workspace" placeholder={<BoardSkeleton label="Loading your workspace" />} failed={listingsError && !listingsLoaded ? listingsFailed : loadWatch.failed ? <LoadFailed onRetry={loadWatch.again} /> : null}>
           <div className="hv-part-listings" data-listings-home="">
             {/* THE STATUS BOARD: the date and the four tiles, across the main area's whole width. */}
-            {hasListings ? <StatusBoard tiles={board.tiles} now={now} filter={filter} onFilter={(f) => { setFilter(f); if (shelf !== 'active') switchShelf('active'); }} paths={adapter.paths} onJump={onTile} /> : null}
+            {hasListings ? <StatusBoard tiles={board.tiles} now={now} province={province} filter={filter} onFilter={(f) => { setFilter(f); if (shelf !== 'active') switchShelf('active'); }} paths={adapter.paths} onJump={onTile} /> : null}
             {trialDays != null && <p className="hv-note">{trialDays === 1 ? '1 day' : `${trialDays} days`} left on your trial. <a href="/billing" style={{ color: C.ink, fontWeight: 700 }}>See plans</a></p>}
             {error && <div className="hv-error" role="alert">{error}</div>}
 

@@ -48,7 +48,7 @@ import TenantBar from '../components/tenant/TenantBar';
 import { ProfileStyles, FactSections, FactSourceContext, FieldStatusContext, Eyebrow, Chevron, noWidow, dateLong } from '../components/tenant/ProfileFacts';
 import ProfileVault, { youLine, useVault, realtorSees } from '../components/tenant/ProfileVault';
 import ProfilePersonal, { usePersonal } from '../components/tenant/ProfilePersonal';
-import { ProfileLayoutStyles, SECTIONS, sectionStates, SectionMenu, SectionChips, useCurrentSection, goToSection } from '../components/tenant/ProfileLayout';
+import { ProfileLayoutStyles, SECTIONS, sectionStates, sharesOpened, noteSharesOpened, SectionMenu, SectionChips, useCurrentSection, goToSection } from '../components/tenant/ProfileLayout';
 import { StrengthPanel, StrengthBar, StrengthSheet, nextStep } from '../components/tenant/ProfileStrength';
 import ProfileCard from '../components/tenant/ProfileCard';
 import FirstRun from '../components/tenant/FirstRun';
@@ -65,6 +65,7 @@ import FloatLayer from '../components/FloatLayer';
 import TenantAuthForm from '../components/tenant/TenantAuthForm';
 import ConfirmBanner from '../components/tenant/ConfirmBanner';
 import AccountSettings from '../components/tenant/AccountSettings';
+import SwitchSide from '../components/SwitchSide';
 
 const LS_APP = 'rentletter_app_number';
 const LS_TOKEN = 'rentletter_owner_token';
@@ -238,6 +239,9 @@ export default function MyProfile() {
   return <ProfileHome profile={profile} setProfile={setProfile} loadProfile={loadProfile} post={post} noticeEl={noticeEl} signOut={signOut} />;
 }
 
+// The card of a tenant whose email is a realtor's too (components/SwitchSide.js).
+export const SWITCH_CARD = Object.freeze({ title: 'Realtor account', line: 'This email is a realtor account too. Open your dashboard without signing in again.' });
+
 const has = (v) => v != null && String(v).trim() !== '';
 // A profile with no facts: none of the facts the page asks for holds a value (a stored profile with
 // none reads back as its email alone). It opens on the guided first run.
@@ -290,8 +294,13 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
   const p = personal.data && !personal.data.failed ? personal.data : null;
   const vault = store.vault && !store.vault.failed ? store.vault : null;
   const strength = p ? p.strength : null;
-  const states = sectionStates({ profile, vault, personal: p, shares: store.shares });
   const current = useCurrentSection(SECTIONS.map((s) => s.key));
+  // Who can see your profile counts as done once the tenant has opened it: gone to from the menu
+  // or the chips, or scrolled to. Remembered on this device (components/tenant/ProfileLayout.js).
+  const [sharesSeen, setSharesSeen] = useState(false);
+  useEffect(() => { if (sharesOpened(profile.id)) setSharesSeen(true); }, [profile.id]);
+  useEffect(() => { if (!setup && mode === 'edit' && current === 'shares' && !sharesSeen) { noteSharesOpened(profile.id); setSharesSeen(true); } }, [current, setup, mode, sharesSeen, profile.id]);
+  const states = sectionStates({ profile, vault, personal: p, shares: store.shares, sharesOpened: sharesSeen });
   // A typed field whose value a document agrees with says so on the field, once.
   const fieldStatus = {};
   for (const c of (vault && vault.checks) || []) {
@@ -329,6 +338,14 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
   const saveRun = async (form) => {
     const j = await post({ action: 'update-facts', form });
     setProfile((x) => ({ ...x, facts: j.facts, factsUpdatedAt: j.factsUpdatedAt, profileRevision: j.profileRevision }));
+    return j;
+  };
+  // The card's Edit sheet (the name and the work): the same save, and the page says it saved.
+  const saveTop = async (form) => {
+    const j = await saveRun(form);
+    setToast('Saved to your profile, applies to your next applications');
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 4500);
     return j;
   };
   // An opened section comes to the top of the window with the field asked for (or its first)
@@ -441,7 +458,7 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
       contactName saveLabel="Save to my profile" only={only} saveError={saveError}
       onInvite={f ? null : openLink} invite={f ? null : { line: 'This fills in from your first application, or from one you already sent.', button: 'Add an application you sent before' }} />
   );
-  const toSection = (key) => inEdit(() => goToSection(key));
+  const toSection = (key) => inEdit(() => { if (key === 'shares') { noteSharesOpened(profile.id); setSharesSeen(true); } goToSection(key); });
   // Copy an application number, said in the toast.
   const copyNumber = async (n) => {
     let ok = false;
@@ -463,7 +480,7 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
   );
   const card = (where) => (
     <ProfileCard profile={profile} facts={f} strength={strength} vault={vault} photo={p ? p.photo : null} canEdit={where === 'page' && !!f && !editing}
-      onEdit={startEdit} onStep={where === 'page' ? step : (k) => inEdit(() => runStep(k))} onSetup={where === 'page' ? openSetup : null} empty={empty} need={where === 'page' && !empty ? nameMissing : null} noticeEl={where === 'page' ? noticeEl : null} />
+      onEdit={startEdit} onStep={where === 'page' ? step : (k) => inEdit(() => runStep(k))} onSetup={where === 'page' ? openSetup : null} onSaveTop={where === 'page' ? saveTop : null} empty={empty} need={where === 'page' && !empty ? nameMissing : null} noticeEl={where === 'page' ? noticeEl : null} />
   );
   // Preview: the realtor's own view of a shared profile, drawn from the facts "What a realtor
   // would see" lists (components/tenant/ProfileVault.js realtorSees) and the photo, the words, the
@@ -540,6 +557,19 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
                         {emailMsg && <p role="status" className="mp-note" style={{ marginTop: 'var(--gap-card)' }}>{noWidow(emailMsg)}</p>}
                         <p className="mp-note" style={{ marginTop: 'var(--gap-card)' }}>{noWidow(`Documents you add to your profile are kept until the date beside each one. Anything you upload for one realtor’s request is held for that realtor only for ${RETENTION_DAYS} days, then deleted.`)}</p>
                       </div>
+                      {/* A login that is a realtor's too: the way over to the dashboard, with no second
+                          password (components/SwitchSide.js). Drawn for nobody else. */}
+                      {profile.account && (
+                        <SwitchSide to="realtor" className="mp-btn mp-btn-auto">
+                          {(button) => (
+                            <div className="rl-card mp-card" data-realtor-side="">
+                              <h2 className="mp-h2">{SWITCH_CARD.title}</h2>
+                              <p className="mp-p" style={{ marginTop: 'var(--gap-line)' }}>{noWidow(SWITCH_CARD.line)}</p>
+                              <div className="mp-actions">{button}</div>
+                            </div>
+                          )}
+                        </SwitchSide>
+                      )}
                       {/* A profile that belongs to a login: its password, and Sign out everywhere. */}
                       {profile.account && <AccountSettings onSignedOut={signOut} />}
                       {/* Appearance: Automatic, Light or Dark, kept on this device (components/ThemeChoice.js). */}
@@ -635,9 +665,8 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
         .tp-app-go { display: inline-flex; align-items: center; height: 28px; color: ${C.inkSoft}; }
         .tp-app-line { display: block; font-size: var(--t-body-2); line-height: var(--lh-body); color: ${C.inkSoft}; }
         .tp-app-num { display: flex; align-items: center; gap: var(--s-2); font-size: 13px; line-height: 1.4; color: ${C.inkSoft}; }
-        .tp-app-copy { min-height: 28px; padding: 0; background: transparent; border: none; font: inherit; font-weight: 700; color: ${C.ink}; text-decoration: underline; cursor: pointer; }
+        .tp-app-copy { box-sizing: border-box; min-height: 28px; padding: 0 var(--s-2); background: rgba(var(--c-ink-rgb), 0.06); border: 1px solid transparent; border-radius: var(--btn-radius); font: inherit; font-weight: 700; color: ${C.ink}; cursor: pointer; }
         .tp-app-copy:focus-visible { outline: none; border-radius: 4px; box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }
-        @media (hover: hover) { .tp-app:hover .tp-app-link { text-decoration: underline; } }
       `}</style>
     </>
   );

@@ -7,7 +7,10 @@
 //                                  client wrote before (lib/realtorSession.js openRealtorSession)
 //   a tenant only login            the tenant's own session cookie, never a realtor's. At the
 //                                  realtor door it is told so, with the address to write to
-//   a login that is both           both sessions, and the page that asks which one to open
+//   a login that is both           both sessions, and the side of the door it signed in at: the
+//                                  tenant's door opens the tenant profile, the realtor's door the
+//                                  dashboard. Nothing asks a second time; inside the app one
+//                                  button moves between the two (pages/api/auth/switch.js)
 //
 // Answers { ok, next } with the page to go to. A wrong password and an email with no account get
 // the same answer, the same status and the same work: "Email or password is not right." Rate
@@ -44,7 +47,9 @@ export function createHandler({ limited = rateLimited, enter = signIn } = {}) {
         if (!opened) return res.status(503).json({ error: COPY.failed });
       } else await r.close();
       if (r.tenant) await openTenantSession(res, r.tenant, { proved: false });
-      const next = r.realtor && r.tenant ? '/choose' : r.realtor ? '/dashboard' : '/my-application';
+      // The door decides. A realtor at the tenant's door with no profile to open (accounts not set
+      // up yet) goes to the one place there is.
+      const next = door === 'tenant' && r.tenant ? '/my-application' : r.realtor ? '/dashboard' : '/my-application';
       return res.status(200).json({ ok: true, next, realtor: !!r.realtor, tenant: !!r.tenant });
     } catch (e) {
       logServerError('[auth/sign-in]', e, {});

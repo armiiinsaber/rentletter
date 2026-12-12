@@ -89,7 +89,9 @@ const post = async (body) => {
 };
 
 let keySeq = 0;
-const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = null, onChange = null, onAvailable = null, onSkip = null, onUploadStart = null }, ref) {
+// onCover(url): the address of the first photo (the cover), '' with none: what the form's own
+// preview draws at its top, a waiting photo's preview included.
+const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = null, onChange = null, onAvailable = null, onSkip = null, onUploadStart = null, onCover = null }, ref) {
   // available: true or false when the parent knows whether db/028 has run; null asks the server.
   const [ready, setReady] = useState(false);
   const [off, setOff] = useState(available === false);
@@ -136,6 +138,8 @@ const PhotoGrid = forwardRef(function PhotoGrid({ listingId = null, available = 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listingId]);
   useEffect(() => { if (onChange) onChange({ count: items.length, waiting: items.filter((it) => it.status !== 'done').length }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [items]);
+  const coverUrl = items.length ? items[0].url || '' : '';
+  useEffect(() => { if (onCover) onCover(off ? '' : coverUrl); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [coverUrl, off]);
   // The previews made in this browser are released when the grid goes.
   useEffect(() => () => { for (const it of itemsRef.current) if (it.blob && it.url) URL.revokeObjectURL(it.url); }, []);
 

@@ -17,7 +17,8 @@
 //   the realtor: signs in as before and reaches the dashboard; a new realtor sign up still gets
 //     its profile row, its trial and, on confirming, its founder slot; a tenant at the realtor's
 //     door is told so;
-//   one login, both: the page that asks Realtor or Tenant;
+//   one login, both: each door goes straight to its side, one button on each side opens the
+//     other with no password, and no page asks which one to open;
 //   a tenant only session is refused by every realtor route and by the dashboard;
 //   and no line of the new words ends on a single word at 320, 390, 1440 and 1920.
 // The fake stack server is this file's own, started in its turn (tests/helpers/devServer.mjs).
@@ -97,7 +98,7 @@ const profileUp = async (page) => { await page.locator('[data-tp-shell]').waitFo
 const dashboardUp = async (page, listing = null) => { if (listing) await page.getByText(listing).first().waitFor({ timeout: 60000 }); await page.waitForLoadState('networkidle', { timeout: 30000 }); };
 const entryUp = (page) => page.locator('[data-tenant-auth="signin"]').waitFor({ timeout: 60000 });
 const fillSignIn = async (page, email, password) => { const f = page.locator('[data-tenant-auth="signin"]'); await f.locator('input[type="email"]').fill(email); await f.locator('input[name="password"]').fill(password); await f.getByRole('button', { name: 'Sign in', exact: true }).click(); };
-const NEW_BLOCKS = /mp-h1|mp-h2|mp-p|mp-note|mp-alert|lp-renting|ch-line/;
+const NEW_BLOCKS = /mp-h1|mp-h2|mp-p|mp-note|mp-alert|lp-renting/;
 const orphans = async (page) => (await page.evaluate(MEASURE_SOURCE)).orphans.filter((o) => NEW_BLOCKS.test(o));
 const GOOD = 'river-stone-41';
 
@@ -364,28 +365,83 @@ async function realtorWalk(browser, tag, [w, h, phone], REALTOR, LISTING) {
   assert.deepEqual((await ctx.cookies()).filter((c) => c.name === 'rl_tenant' || /^sb-/.test(c.name)), [], `${who}: and no session is opened`);
   await shot(page, `realtor-door-${who}`);
 
-  // One login, both: the realtor signs in at the tenant's door and is asked which one to open.
-  walkStep(`${who}: the choice`);
+  // One login, both. The door decides, and nothing asks a second time: the tenant's door opens the
+  // tenant profile, the realtor's door the dashboard, and one button on each side opens the other
+  // with no password.
+  walkStep(`${who}: the two doors and the switch`);
+  const chooserSeen = []; page.on('framenavigated', (f) => { if (f === page.mainFrame() && /\/choose(\?|$)/.test(f.url())) chooserSeen.push(f.url()); });
+  // The realtor, with no tenant profile yet: the realtor's door opens the dashboard, and the
+  // profile page offers no switch.
+  await open(page, '/signin'); await realtorIn(page, REALTOR.email, REALTOR_PASSWORD);
+  await page.waitForURL(/\/dashboard$/, { timeout: 60000, waitUntil: 'commit' }); await dashboardUp(page, LISTING);
+  await open(page, '/profile'); await page.locator('[data-sign-out]').waitFor({ timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 30000 });
+  // (The first round of this walk on a server: later rounds find the profile an earlier one made.)
+  const had = (await rows('tenant_profiles')).some((p) => p.email === REALTOR.email);
+  if (!had) {
+    assert.equal(await page.locator('[data-switch-side]').count(), 0, `${who}: a realtor with no tenant profile sees no switch`);
+    assert.deepEqual((await api(page, '/api/auth/switch', null, 'GET')).body, { tenant: false, realtor: false });
+  }
+  await ctx.clearCookies();
+  // The tenant's door: straight to the tenant profile (a profile is made for the realtor's
+  // confirmed email), both sessions set.
   await open(page, '/tenant/signin'); await fillSignIn(page, REALTOR.email, REALTOR_PASSWORD);
-  await page.waitForURL(/\/choose$/, { timeout: 60000, waitUntil: 'commit' }); await settle(page);
-  const picks = page.locator('[data-choose] a');
-  assert.deepEqual(await picks.evaluateAll((els) => els.map((e) => [e.querySelector('.ch-name').textContent, e.getAttribute('href')])), [['Realtor', '/dashboard'], ['Tenant', '/my-application']], `${who}: Realtor or Tenant`);
-  assert.deepEqual(await orphans(page), [], `${who}: no line of the choice ends on a single word`);
-  await shot(page, `choose-${who}`);
-  await page.locator('[data-choose-tenant]').click();
   await page.waitForURL(/\/my-application$/, { timeout: 60000, waitUntil: 'commit' }); await profileUp(page);
   const mine = await api(page, '/api/tenant/profile', null, 'GET');
   assert.equal(mine.body.email, REALTOR.email); assert.deepEqual(mine.body.account, { confirmed: true });
-  await open(page, '/choose');
-  await page.locator('[data-choose-realtor]').click();
-  await page.waitForURL(/\/dashboard/, { timeout: 60000, waitUntil: 'commit' });
-  await dashboardUp(page, LISTING);
-  // From then on the realtor's own door asks too.
+  assert.deepEqual((await ctx.cookies()).map((c) => (c.name === 'rl_tenant' ? 'tenant' : /^sb-/.test(c.name) ? 'realtor' : null)).filter(Boolean).sort().filter((x, i, a) => a.indexOf(x) === i), ['realtor', 'tenant'], `${who}: one password opened both sessions`);
+  // A profile with nothing in it opens on the guided first run; the account area is on the full page.
+  const fullPage = async () => { if ((await page.locator('[data-tp-shell]').getAttribute('data-setup')) === 'on') { await page.locator('[data-run-leave]').click(); await page.locator('[data-tp-shell][data-setup="off"]').waitFor({ timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 30000 }); } };
+  await fullPage();
+  // The tenant's account area: Switch to realtor, a real button, and it opens the dashboard.
+  const toRealtor = page.locator('[data-switch-side="realtor"]');
+  await toRealtor.waitFor({ timeout: 30000 }); await toRealtor.scrollIntoViewIfNeeded();
+  const look = async (loc) => loc.evaluate((el) => { const c = getComputedStyle(el); const r = el.getBoundingClientRect(); return { tag: el.tagName, text: el.innerText.trim(), line: c.textDecorationLine, h: Math.round(r.height), framed: c.borderTopWidth !== '0px' && c.borderTopStyle !== 'none' && (c.borderTopColor !== 'rgba(0, 0, 0, 0)' || c.backgroundColor !== 'rgba(0, 0, 0, 0)') }; });
+  assert.deepEqual(await look(toRealtor), { tag: 'BUTTON', text: 'Switch to realtor', line: 'none', h: 44, framed: true }, `${who}: Switch to realtor is a button`);
+  assert.equal(flat(await page.locator('[data-realtor-side] h2').innerText()), 'Realtor account');
+  assert.deepEqual(await orphans(page), [], `${who}: no line of the tenant profile ends on a single word`);
+  await shot(page, `switch-to-realtor-${who}`);
+  await toRealtor.click();
+  await page.waitForURL(/\/dashboard$/, { timeout: 60000, waitUntil: 'commit' }); await dashboardUp(page, LISTING);
+  assert.equal(await page.locator('input[type="password"]').count(), 0, `${who}: no password was asked for`);
+  // The realtor's profile area: Switch to tenant, beside Sign out, and it opens the tenant profile.
+  await open(page, '/profile');
+  const toTenant = page.locator('[data-switch-side="tenant"]');
+  await toTenant.waitFor({ timeout: 30000 }); await toTenant.scrollIntoViewIfNeeded();
+  assert.deepEqual(await look(toTenant), { tag: 'BUTTON', text: 'Switch to tenant', line: 'none', h: 44, framed: true }, `${who}: Switch to tenant is a button`);
+  const row = await page.evaluate(() => { const a = document.querySelector('[data-switch-side="tenant"]').getBoundingClientRect(); const b = document.querySelector('[data-sign-out]').getBoundingClientRect(); return { sameRow: Math.abs(a.top - b.top) < 2, apart: Math.round(b.left - a.right) }; });
+  assert.ok(row.sameRow && row.apart >= 8, `${who}: beside Sign out (${JSON.stringify(row)})`);
+  await shot(page, `switch-to-tenant-${who}`);
+  await toTenant.click();
+  await page.waitForURL(/\/my-application$/, { timeout: 60000, waitUntil: 'commit' }); await profileUp(page);
+  assert.equal((await api(page, '/api/tenant/profile', null, 'GET')).body.email, REALTOR.email);
+  // With the tenant's cookie gone the switch opens it again, with no password, for the same profile.
+  await ctx.clearCookies({ name: 'rl_tenant' });
+  await open(page, '/profile'); await page.locator('[data-switch-side="tenant"]').click();
+  await page.waitForURL(/\/my-application$/, { timeout: 60000, waitUntil: 'commit' }); await profileUp(page);
+  assert.equal((await api(page, '/api/tenant/profile', null, 'GET')).body.id, mine.body.id, `${who}: the same profile`);
+  // With the realtor's session gone, Switch to realtor goes to the realtor's door: nothing is opened.
+  for (const c of (await ctx.cookies()).filter((x) => /^sb-/.test(x.name))) await ctx.clearCookies({ name: c.name });
+  await open(page, '/my-application'); await profileUp(page); await fullPage();
+  await page.locator('[data-switch-side="realtor"]').click();
+  await page.waitForURL(/\/signin$/, { timeout: 60000, waitUntil: 'commit' });
+  assert.deepEqual((await ctx.cookies()).filter((c) => /^sb-/.test(c.name)), [], `${who}: no realtor session was opened by the switch`);
+  // From then on the realtor's own door still opens the dashboard, straight.
   await ctx.clearCookies(); await open(page, '/signin'); await realtorIn(page, REALTOR.email, REALTOR_PASSWORD);
-  await page.waitForURL(/\/choose$/, { timeout: 60000, waitUntil: 'commit' });
-  // A tenant only session never sees the choice.
+  await page.waitForURL(/\/dashboard$/, { timeout: 60000, waitUntil: 'commit' }); await dashboardUp(page, LISTING);
+  // An old link to the chooser draws nothing: the dashboard with a realtor's session.
+  await open(page, '/choose'); assert.equal(new URL(page.url()).pathname, '/dashboard', `${who}: an old chooser link lands on the dashboard`); await dashboardUp(page, LISTING);
+  // A tenant only login: its door opens the profile, it is offered no switch, and an old chooser
+  // link lands on the profile.
   await ctx.clearCookies(); await open(page, '/tenant/signin'); await fillSignIn(page, tenant, GOOD); await page.waitForURL(/\/my-application$/, { timeout: 60000, waitUntil: 'commit' }); await profileUp(page);
-  await open(page, '/choose'); assert.equal(new URL(page.url()).pathname, '/my-application', `${who}: a tenant alone is sent to the profile`);
+  assert.equal(await page.locator('[data-switch-side], [data-realtor-side]').count(), 0, `${who}: a tenant only login sees no switch`);
+  assert.deepEqual((await api(page, '/api/auth/switch', null, 'GET')).body, { tenant: false, realtor: false });
+  assert.equal((await api(page, '/api/auth/switch', { to: 'realtor' })).status, 403);
+  await open(page, '/choose'); assert.equal(new URL(page.url()).pathname, '/my-application', `${who}: a tenant alone is sent to the profile`); await profileUp(page);
+  // With no session at all, the home page.
+  await ctx.clearCookies(); await open(page, '/choose'); assert.equal(new URL(page.url()).pathname, '/', `${who}: with no session an old chooser link lands on the home page`);
+  // No chooser anywhere: never drawn, never passed through on the way in.
+  assert.equal(await page.locator('[data-choose], .ch-pick').count(), 0);
+  assert.deepEqual(chooserSeen, [], `${who}: no page at the chooser's address was ever shown, on the way in or from an old link`);
   assert.deepEqual(errors, [], `${who}: no page error`);
   await ctx.close();
 }

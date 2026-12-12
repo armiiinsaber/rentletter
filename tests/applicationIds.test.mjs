@@ -43,3 +43,36 @@ test('every validator reads the shared helper; no hex only regex remains', () =>
     assert.match(src, /lib\/applicationIds/, `${f} imports the helper`);
   }
 });
+
+// ── the year ────────────────────────────────────────────────────────────────────────────────────
+// December 31, 9 in the evening in Toronto: the server, in UTC, is already in January. The year of
+// a new number is Toronto's (lib/dates.js listingYear), on any machine; in British Columbia the
+// same moment is 6 in the evening, the same year. A number never changes once it is made.
+test('the year of a new application number is the year in Toronto, on a server in UTC and on any machine', async (t) => {
+  const { clockAt } = await import('./helpers/clockAt.mjs');
+  const { applicationYear } = await import('../lib/applicationIds.js');
+  const { listingYear } = await import('../lib/dates.js');
+  const startTz = process.env.TZ;
+  t.after(() => { if (startTz === undefined) delete process.env.TZ; else process.env.TZ = startTz; });
+  const EVE = '2027-01-01T02:00:00Z'; // December 31, 2026, 21:00 in Toronto
+  for (const zone of ['UTC', 'Asia/Tehran', 'Pacific/Kiritimati', 'America/Toronto', 'Pacific/Honolulu']) {
+    process.env.TZ = zone;
+    clockAt(t, EVE);
+    assert.equal(new Date().getUTCFullYear(), 2027, 'the server is in 2027');
+    assert.equal(applicationYear(), 2026, `${zone}: Toronto is still in 2026`);
+    for (let i = 0; i < 20; i++) { const n = newApplicationNumber(); assert.match(n, /^RL-2026-/, `${zone}: ${n}`); assert.equal(isApplicationNumber(n), true); }
+    assert.equal(applicationYear('BC'), 2026); assert.equal(applicationYear('ON'), 2026); assert.equal(applicationYear('QC'), 2026, 'a province not known reads Toronto');
+  }
+  // Five hours on it is the new year in Toronto, and three hours after that in Vancouver.
+  assert.equal(listingYear('ON', new Date('2027-01-01T04:59:59Z')), 2026); assert.equal(listingYear('ON', new Date('2027-01-01T05:00:00Z')), 2027);
+  assert.equal(listingYear('BC', new Date('2027-01-01T07:59:59Z')), 2026); assert.equal(listingYear('BC', new Date('2027-01-01T08:00:00Z')), 2027);
+  assert.match(newApplicationNumber(2031), /^RL-2031-/, 'a year handed in is used as it is');
+  // Existing numbers never change: every validator takes any year, and nothing rewrites one.
+  for (const n of ['RL-2025-0000-FFFF', 'RL-2026-MCKQ-PW9U', 'RL-2027-ABCD-EFGH']) assert.equal(isApplicationNumber(n), true, n);
+  const ids = readFileSync(new URL('../lib/applicationIds.js', import.meta.url), 'utf8');
+  assert.ok(!/getFullYear\(\)/.test(ids), 'lib/applicationIds.js reads no year on the machine\'s clock');
+  // A referred application's number (lib/referrals.js) takes the same year.
+  const referrals = readFileSync(new URL('../lib/referrals.js', import.meta.url), 'utf8');
+  assert.match(referrals, /const rl = `RL-\$\{applicationYear\(\)\}-/);
+  assert.ok(!/RL-\$\{new Date\(\)\.getFullYear\(\)\}/.test(referrals));
+});

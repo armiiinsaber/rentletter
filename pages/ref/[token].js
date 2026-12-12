@@ -12,25 +12,27 @@ import { C, R } from '../../components/theme';
 import { isSupabaseConfigured } from '../../lib/supabase/server';
 import { getSupabaseAdminClient } from '../../lib/supabase/admin';
 import { readRequest } from '../../lib/referenceStore';
-import { QUESTIONS, MONTHS, PNS, visibleQuestions } from '../../lib/referenceQuestions';
+import { QUESTIONS, MONTHS, PNS, visibleQuestions, referenceYears } from '../../lib/referenceQuestions';
+import { listingYear } from '../../lib/dates';
 import { Pending } from '../../components/brand/Loader';
 
 export async function getServerSideProps(ctx) {
   const token = String(ctx.params?.token || '');
-  const base = { token, realtorName: 'Sarah Chen', applicantName: 'Priya Sharma' };
+  const year = listingYear();
+  const base = { token, year, realtorName: 'Sarah Chen', applicantName: 'Priya Sharma' };
   if (isSandboxToken(token)) { // sandbox first, no database
     if (token === 'demo-ref-expired') return { props: { ...base, state: 'expired' } };
     if (token === 'demo-ref-answered') return { props: { ...base, state: 'answered' } };
     return { props: { ...base, state: 'open' } };
   }
-  if (!isSupabaseConfigured() || !process.env.SUPABASE_SERVICE_ROLE_KEY) return { props: { token, state: 'unavailable', realtorName: null, applicantName: null } };
+  if (!isSupabaseConfigured() || !process.env.SUPABASE_SERVICE_ROLE_KEY) return { props: { token, year, state: 'unavailable', realtorName: null, applicantName: null } };
   try {
     const r = await readRequest(getSupabaseAdminClient(), token); // read only
-    if (!r.found) return { props: { token, state: 'missing', realtorName: null, applicantName: null } };
-    return { props: { token, state: r.answered ? 'answered' : r.expired ? 'expired' : 'open', realtorName: r.realtorName, applicantName: r.applicantName } };
+    if (!r.found) return { props: { token, year, state: 'missing', realtorName: null, applicantName: null } };
+    return { props: { token, year, state: r.answered ? 'answered' : r.expired ? 'expired' : 'open', realtorName: r.realtorName, applicantName: r.applicantName } };
   } catch (e) {
     console.error('[ref] failed:', e?.message || e);
-    return { props: { token, state: 'unavailable', realtorName: null, applicantName: null } };
+    return { props: { token, year, state: 'unavailable', realtorName: null, applicantName: null } };
   }
 }
 
@@ -41,9 +43,13 @@ const LINES = {
   unavailable: () => 'We could not load that right now. Please try the link again in a moment.',
 };
 
-const years = (() => { const y = new Date().getFullYear(); const out = []; for (let i = y + 1; i >= y - 40; i--) out.push(i); return out; })();
+// The years offered count from the year the server read on Toronto's clock (lib/dates.js
+// listingYear: the listing's province is not known to this page, and both provinces' evenings of
+// December 31 are still that year there or an hour or three behind it), handed to the page as
+// a prop, so the server and the landlord's browser, wherever it is, offer the same list.
 
-export default function ReferencePage({ token, state, realtorName, applicantName }) {
+export default function ReferencePage({ token, state, realtorName, applicantName, year }) {
+  const years = referenceYears(Number.isInteger(year) ? year : listingYear());
   const [view, setView] = useState(state);
   const [answers, setAnswers] = useState({});
   const [busy, setBusy] = useState(false);

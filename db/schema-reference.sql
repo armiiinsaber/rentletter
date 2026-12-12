@@ -486,3 +486,28 @@
 --     cleanAssistantName); the database's is the wider of the two, written as ranges of characters
 --     so it reads the same under every collation. Only db/033's own check is replaced; no row,
 --     column, other constraint, policy, index, trigger or grant changes.
+--
+-- ── the frozen landlord report (db/report-snapshots.sql) ──────────────────────────────────────
+--   public.report_snapshots   one row per send of the landlord report (lib/reportSnapshotStore.js
+--     insertSnapshot, from pages/api/listings/send-report.js). Read by token for the landlord's
+--     page (pages/r/[token].js) and by listing for the realtor's side; the landlord's answers are
+--     written by pages/api/report/answer.js. RLS on, no policy, nothing granted to anon or
+--     authenticated: service role only. The application works without the table
+--     (lib/reportSnapshotStore.js snapshotsAbsent).
+--     id              uuid         not null  default gen_random_uuid()  primary key
+--     listing_id      uuid                   references listings(id) on delete set null
+--     profile_id      uuid         not null  references profiles(id) on delete cascade
+--     token           text         not null  UNIQUE report_snapshots_token_key: the page's only credential
+--     payload         jsonb        not null  the frozen report (lib/reportSnapshot.js buildSnapshot)
+--     sent_to_name    text
+--     sent_to_email   text
+--     answers         jsonb        not null  default '{}'   { "<rank>": { "answer": "meet" | "pass", "at": iso } }
+--     opened_count    integer      not null  default 0
+--     last_opened_at  timestamptz
+--     expires_at      timestamptz  not null  90 days after the send (lib/reportSnapshot.js SNAPSHOT_DAYS)
+--     created_at      timestamptz  not null  default now()
+--     Indexes: report_snapshots_listing_created_idx (listing_id, created_at DESC) and
+--     report_snapshots_token_idx (token), beside the two its constraints own.
+--   events.type: the file makes sure report_opened and landlord_answered are accepted. It reads
+--     the list out of events_type_check and adds whichever is missing at the end; it holds no
+--     list of its own, so the list above stays the one in db/events.sql and lib/eventTypes.js.

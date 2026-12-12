@@ -9,6 +9,7 @@ import { register } from 'node:module';
 register('./helpers/fakeStackHook.mjs', import.meta.url);
 
 const H = await import('../components/dashboard/homeData.js');
+const D = await import('../lib/dates.js');
 const src = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const code = (p) => src(p).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 
@@ -35,7 +36,14 @@ test('the four tiles: what each says and does, quiet with nothing to do (compone
   assert.match(t, /\.sb-tiles \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
   assert.match(t, /@media \(min-width: 1024px\) \{ \.sb-tiles \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/);
   // The date, from the client's clock after mount.
-  assert.match(t, /toLocaleDateString\('en-CA', \{ weekday: 'long', month: 'long', day: 'numeric' \}\)/);
+  // The same words ("Saturday, December 12"), now on the realtor's province's clock (lib/dates.js),
+  // so the server and the browser draw the same day: never the machine's own clock.
+  assert.match(t, /const dateLine = \(now, province\) => \(now == null \? '' : formatListingDate\(now, province, WEEK_DATE\)\);/);
+  assert.ok(!/toLocaleDateString|toLocaleTimeString|getFullYear\(\)/.test(t), 'the board reads no date on the machine\'s clock');
+  assert.deepEqual(JSON.parse(JSON.stringify(D.WEEK_DATE)), { weekday: 'long', month: 'long', day: 'numeric' });
+  assert.equal(D.formatListingDate('2026-12-13T01:30:00Z', 'ON', D.WEEK_DATE), 'Saturday, December 12', 'evening in Toronto is still that day, with the server already on the next');
+  assert.equal(D.formatListingDate('2026-12-13T01:30:00Z', 'BC', D.WEEK_DATE), 'Saturday, December 12');
+  assert.equal(D.formatListingDate('2026-12-13T07:30:00Z', 'ON', D.WEEK_DATE), 'Sunday, December 13'); assert.equal(D.formatListingDate('2026-12-13T07:30:00Z', 'BC', D.WEEK_DATE), 'Saturday, December 12');
   // A changed number rolls: the old one out, the new one in, transform and opacity only, never when
   // motion is reduced (then the old one is not drawn at all).
   assert.match(t, /\.sb :global\(\.sb-roll-was\) \{ display: none; \}/);

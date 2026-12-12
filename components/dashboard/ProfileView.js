@@ -22,6 +22,7 @@ import { rememberProfile, rememberScreenView, useTakeOver } from '../nav/routes'
 import { C } from '../theme';
 import ReportBrand from '../ReportBrand';
 import ThemeChoice from '../ThemeChoice';
+import SwitchSide from '../SwitchSide';
 import DashShell from './DashShell';
 import ProfileEditorBody from './ProfileEditorBody';
 import RealtorCard, { initialsOf } from './RealtorCard';
@@ -87,8 +88,11 @@ export default function ProfileView({ initialProfile }) {
               <InviteRealtor />
               {/* Appearance: Automatic, Light or Dark, kept on this device (components/ThemeChoice.js). */}
               <ThemeChoice />
-              {/* Sign out: the account's exit, outlined, at the foot of the page that is about the account. */}
-              <div style={{ marginTop: 'var(--gap-section)' }}>
+              {/* Sign out: the account's exit, outlined, at the foot of the page that is about the account.
+                  Beside it, for a realtor whose email has a tenant profile too, the way over to it
+                  (components/SwitchSide.js); nobody else sees a second button. */}
+              <div className="pv-exit" style={{ marginTop: 'var(--gap-section)', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--s-3)' }}>
+                <SwitchSide to="tenant" enabled={adapter.kind === 'real'} />
                 <button type="button" onClick={signOut} className="ds-btn ds-btn-line" data-sign-out="">Sign out</button>
               </div>
             </div>

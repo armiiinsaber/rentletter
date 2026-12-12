@@ -38,13 +38,16 @@ import IntegrityChecks from './IntegrityChecks';
 import { integrityOf } from '../../lib/documentIntegrity';
 import { Pending } from '../brand/Loader';
 import { notShared } from '../../lib/referredCopy';
+import { formatListingDate, listingProvince } from '../../lib/dates';
 
-const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '');
+// On the realtor's province's clock (RealtorClock.js, lib/dates.js).
+const shortDateIn = (province) => (iso) => formatListingDate(iso, province);
 const money = (n) => (n != null && n !== '' && Number.isFinite(Number(n)) ? `$${Number(n).toLocaleString('en-CA')}` : null);
 // The one line of guidance under the rows a realtor phones: the number must be the realtor's own.
 const GUIDANCE = 'Use a number you find yourself, not one the applicant gave.';
 
 export default function ScreeningChecklist({ applicant, listing, profile, onChange, onReference, heldDocuments, partyDocuments, onViewDocument }) {
+  const shortDate = shortDateIn(listingProvince(listing, profile));
   const adapter = useAdapter();
   const app = applicant.application || {};
   const fit = app.fit || null;

@@ -246,7 +246,29 @@ async function officeTables(after) {
   await db.close();
   return out;
 }
+// TEST ONLY. The server's clock, moved to a moment a walk names (the evening walk,
+// tests/routes/eveningWebkit.test.mjs): GET /__fake/clock?at=2026-12-12T23:30:00Z makes new Date()
+// and Date.now() in this process read that moment plus the time since, as tests/helpers/clockAt.mjs
+// does for a unit test; GET /__fake/clock?at=now puts the real clock back. Answers { now }.
+const RealDate = globalThis.Date;
+function serverClock(at) {
+  if (!at || at === 'now') { globalThis.Date = RealDate; return; }
+  const offset = new RealDate(at).getTime() - RealDate.now();
+  if (!Number.isFinite(offset)) throw new Error(`/__fake/clock: ${at} is not a date`);
+  class At extends RealDate {
+    constructor(...a) { if (a.length === 0) super(RealDate.now() + offset); else super(...a); }
+    static now() { return RealDate.now() + offset; }
+    static [Symbol.hasInstance](v) { return Object.prototype.toString.call(v) === '[object Date]'; }
+  }
+  globalThis.Date = At;
+}
 http.createServer(async (req, res) => {
+  if (req.url.startsWith('/__fake/clock')) {
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    try { serverClock(q.get('at')); res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ now: new Date().toISOString(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone })); }
+    catch (e) { res.statusCode = 400; res.end(JSON.stringify({ error: String(e.message) })); }
+    return;
+  }
   // TEST ONLY, with FAKE_AUTH=1. A production build marks the tenant's session cookie Secure, and
   // WebKit keeps no Secure cookie from http://localhost, which is where a walk runs: the flag is
   // taken off here, on the way out, and nowhere else (tests/routes/tenantAccounts.test.mjs holds

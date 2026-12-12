@@ -1,5 +1,6 @@
 // scripts/verify-migrations.mjs  npm run verify:migrations
-// Proves db/001, db/002, db/003, db/004 and db/999 on a real Postgres engine before anyone runs
+// Proves db/001, db/002, db/003, db/004, db/999, the numbered files after them and
+// db/report-snapshots.sql on a real Postgres engine before anyone runs
 // them in the Supabase SQL editor. The engine is PGlite: Postgres compiled to WebAssembly, in
 // memory, inside this process. Nothing here opens a network connection, reads an env file or
 // knows a Supabase URL. Every path starts from an empty database and throws it away.
@@ -12,10 +13,13 @@
 //
 //   Path A  fresh setup   baseline, 001, 002, 003, 004, 004 again, 001 again, then every combination
 //                         of state and old columns, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
-//                         and on to 027 (before and after db/crm.sql), 028, 029, 030, 031, 032, 033 and 034
+//                         and on to 027 (before and after db/crm.sql), 028, 029, 030, 031, 032, 033 and 034,
+//                         then report-snapshots: with no events table, on an events table whose check lacks
+//                         its two types, again, and on the checks it must leave alone
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
-//                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice
+//                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
+//                         and on to 027, then report-snapshots as in path A
 //   Path C  rollback      after path B: 999, 999 again
 //   Path D  old 012       baseline, the three utility columns as the earlier 012 made them (boolean
 //                         NOT NULL DEFAULT false, git show 555c286) on listings that hold rows, 012, 012 again
@@ -71,6 +75,7 @@ const FILES = {
   m032: 'db/032-listing-location.sql',
   m033: 'db/033-trent-assistant-name.sql',
   m034: 'db/034-trent-name-letters.sql',
+  reportSnapshots: 'db/report-snapshots.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
 };
@@ -1813,6 +1818,184 @@ async function run030(db, tag) {
   check(same(strip(await rows(db, 'SELECT * FROM public.listings ORDER BY id')), strip(before.filter((r) => !names.includes(r.name)))), `${tag}2: this check's own listings are gone and the rest are as they were`);
 }
 
+// ── db/report-snapshots.sql ──────────────────────────────────────────────────────────────────
+// The frozen landlord report: one table, service role only, and report_opened and
+// landlord_answered among the values of events.type. Production has never run it. It is run
+// first where there is no events table (the table is made as the application writes and reads
+// it, nothing else in the database changes, and no events table appears). Then on an events
+// table whose check lacks the two types and already holds rows of old types and of the types
+// later files added: the earlier copy of the file (git show 6c4fc46), which wrote a list of its
+// own, is refused there and leaves nothing behind; this one adds the two types to the list the
+// check already held, so every type accepted before is still accepted and no row moves. Then
+// THE SECOND RUN: no column, constraint, index, policy, grant or row is different. Last, the
+// checks it must leave alone: one that already has both types (byte for byte), one that has one
+// of the two (only the other is added), none at all, and one that is not a plain list. The
+// rows, the listing, the realtor and the events table used here are the verifier's own and are
+// taken away at the end; the report_snapshots table stays, empty.
+const OLD_SNAPSHOTS_COMMIT = '6c4fc46';
+const SNAP_EVENTS = ['report_opened', 'landlord_answered'];
+const SNAP_COLUMNS = [
+  ['id', 'uuid', 'NO', 'gen_random_uuid()'], ['listing_id', 'uuid', 'YES', null], ['profile_id', 'uuid', 'NO', null], ['token', 'text', 'NO', null],
+  ['payload', 'jsonb', 'NO', null], ['sent_to_name', 'text', 'YES', null], ['sent_to_email', 'text', 'YES', null], ['answers', 'jsonb', 'NO', "'{}'::jsonb"],
+  ['opened_count', 'integer', 'NO', '0'], ['last_opened_at', 'timestamp with time zone', 'YES', null], ['expires_at', 'timestamp with time zone', 'NO', null],
+  ['created_at', 'timestamp with time zone', 'NO', 'now()'],
+];
+const SNAP_CONSTRAINTS = [
+  ['report_snapshots_listing_id_fkey', 'FOREIGN KEY (listing_id) REFERENCES listings(id) ON DELETE SET NULL'],
+  ['report_snapshots_pkey', 'PRIMARY KEY (id)'],
+  ['report_snapshots_profile_id_fkey', 'FOREIGN KEY (profile_id) REFERENCES profiles(id) ON DELETE CASCADE'],
+  ['report_snapshots_token_key', 'UNIQUE (token)'],
+];
+const SNAP_INDEXES = [
+  ['report_snapshots_listing_created_idx', 'CREATE INDEX report_snapshots_listing_created_idx ON public.report_snapshots USING btree (listing_id, created_at DESC)'],
+  ['report_snapshots_pkey', 'CREATE UNIQUE INDEX report_snapshots_pkey ON public.report_snapshots USING btree (id)'],
+  ['report_snapshots_token_idx', 'CREATE INDEX report_snapshots_token_idx ON public.report_snapshots USING btree (token)'],
+  ['report_snapshots_token_key', 'CREATE UNIQUE INDEX report_snapshots_token_key ON public.report_snapshots USING btree (token)'],
+];
+const SNAP = { listing: 'aaaaaaa1-0000-4000-8000-0000000000f1', realtor: 'f1000000-0000-4000-8000-000000000001' };
+const acceptedTypes = (def) => [...String(def || '').matchAll(/'([a-z0-9_]+)'::text/g)].map((m) => m[1]);
+const withoutSnapshots = (list, key) => list.filter((r) => r[key] !== 'report_snapshots' && r[key] !== 'events');
+const snapshotState = async (db) => ({
+  columns: await publicColumns(db), constraints: await publicConstraints(db), indexes: await publicIndexes(db), policies: await publicPolicies(db),
+  grants: await rows(db, "SELECT table_name, grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND grantee IN ('anon', 'authenticated') ORDER BY 1, 2, 3"),
+  security: await rows(db, "SELECT c.relname, c.relrowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r' ORDER BY 1"),
+  comment: await one(db, "SELECT obj_description(to_regclass('public.report_snapshots'), 'pg_class')"),
+  snapshots: (await hasTable(db, 'report_snapshots')) ? await rows(db, 'SELECT * FROM public.report_snapshots ORDER BY id') : null,
+  events: (await hasTable(db, 'events')) ? await rows(db, 'SELECT * FROM public.events ORDER BY created_at, id') : null,
+  listings: await rows(db, 'SELECT * FROM public.listings ORDER BY id'),
+  profiles: await rows(db, 'SELECT * FROM public.profiles ORDER BY id'),
+});
+async function checkReportSnapshots(db, label) {
+  const columns = await rows(db, "SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'report_snapshots' ORDER BY ordinal_position");
+  check(same(columns.map((c) => [c.column_name, c.data_type, c.is_nullable, c.column_default]), SNAP_COLUMNS), `${label}: report_snapshots holds its twelve columns, each with its type, NOT NULL and default`, JSON.stringify(columns));
+  const constraints = named(await rows(db, "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.report_snapshots'::regclass ORDER BY conname"));
+  check(same(constraints.map((c) => [c.conname, c.def]), SNAP_CONSTRAINTS), `${label}: its constraints are the primary key, the unique token, the listing (set null) and the realtor (cascade)`, JSON.stringify(constraints));
+  const indexes = await rows(db, "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'report_snapshots' ORDER BY indexname");
+  check(same(indexes.map((i) => [i.indexname, i.indexdef]), SNAP_INDEXES), `${label}: its indexes are the two the file names and the two its constraints own`, JSON.stringify(indexes));
+  check((await one(db, "SELECT obj_description('public.report_snapshots'::regclass, 'pg_class')")).endsWith('Service role only.'), `${label}: the table carries its comment`);
+  check((await one(db, "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.report_snapshots'::regclass")) === true, `${label}: row level security is on for report_snapshots`);
+  check((await one(db, "SELECT count(*)::int FROM pg_policies WHERE schemaname = 'public' AND tablename = 'report_snapshots'")) === 0, `${label}: report_snapshots has no policy`);
+  check((await one(db, "SELECT count(*)::int FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'report_snapshots' AND grantee IN ('anon', 'authenticated')")) === 0, `${label}: nothing is granted to anon or authenticated on it`);
+  for (const role of ['anon', 'authenticated']) {
+    for (const priv of ['SELECT', 'INSERT', 'UPDATE', 'DELETE']) check((await one(db, "SELECT has_table_privilege($1, 'public.report_snapshots', $2)", [role, priv])) === false, `${label}: ${role} holds no ${priv} on report_snapshots`);
+    await db.exec(`SET ROLE ${role}`); let msg = ''; try { msg = await refused(db, 'SELECT * FROM public.report_snapshots'); } finally { await db.exec('RESET ROLE'); }
+    check(/permission denied/.test(msg || ''), `${label}: ${role} cannot read report_snapshots`, msg || 'the read was allowed');
+  }
+}
+async function runReportSnapshots(db, tag) {
+  check(!(await hasTable(db, 'report_snapshots')), `${tag}: the database has never run db/report-snapshots.sql`);
+  check(!(await hasTable(db, 'events')), `${tag}: and it has no events table`);
+  const old = execFileSync('git', ['show', `${OLD_SNAPSHOTS_COMMIT}:${FILES.reportSnapshots}`], { cwd: ROOT, encoding: 'utf8' });
+  const full = typeList(read(FILES.m021));
+  const base = full.filter((t) => !SNAP_EVENTS.includes(t));
+  check(SNAP_EVENTS.every((t) => full.includes(t)) && ['form_data_opened', 'profile_share_approved', 'circle_connected'].some((t) => !typeList(old).includes(t)), `${tag}: the earlier copy (git show ${OLD_SNAPSHOTS_COMMIT}) wrote a list of its own that lacks types later files added`);
+  check(base.every((t) => !read(FILES.reportSnapshots).includes(`'${t}'`)), `${tag}: the file names no event type but its own two, so it holds no list to go stale`);
+
+  // 0. Where db/events.sql has not run: the table, and nothing else.
+  const before = await snapshotState(db);
+  await step(db, `${tag}0 (no events table)`, FILES.reportSnapshots);
+  check(!(await hasTable(db, 'events')) && (await constraintCount(db, 'events_type_check')) === 0, `${tag}0: where db/events.sql has not run, the file makes no events table and no check`);
+  await checkReportSnapshots(db, `${tag}0`);
+  const made = await snapshotState(db);
+  check(same(withoutSnapshots(made.columns, 'table_name'), before.columns) && same(made.constraints.filter((c) => c.tbl !== 'report_snapshots'), before.constraints) && same(withoutSnapshots(made.indexes, 'tablename'), before.indexes), `${tag}0: no column, constraint or index of any other table changed`);
+  check(same(made.policies, before.policies) && same(made.grants, before.grants) && same(withoutSnapshots(made.security, 'relname'), before.security), `${tag}0: and no policy, no grant to anon or authenticated, and no table's row level security`);
+  check(same(made.listings, before.listings) && same(made.profiles, before.profiles), `${tag}0: and no listing and no profile`);
+
+  // The rows the application writes (lib/reportSnapshotStore.js): insertSnapshot, noteOpened,
+  // the answer route's update, latestSnapshots and snapshotByToken.
+  const realtor = await one(db, 'SELECT profile_id FROM public.listings ORDER BY id LIMIT 1');
+  await db.query("INSERT INTO public.listings (id, profile_id, name, monthly_rent) VALUES ($1, $2, 'Snapshot probe', 2400)", [SNAP.listing, realtor]);
+  const payload = JSON.stringify({ version: 1, generatedAt: '2026-12-12T15:00:00.000Z', listing: { address: '12 Probe St' }, realtor: { province: 'ON' }, applicants: [{ rank: 1, linkId: link(1), name: 'Applicant 1' }], counts: { applicants: 1 } });
+  const insert = (token, listing = SNAP.listing, profile = realtor) => db.query('INSERT INTO public.report_snapshots (listing_id, profile_id, token, payload, sent_to_name, sent_to_email, expires_at) VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7) RETURNING id, token, created_at, expires_at', [listing, profile, token, payload, 'Lena Lord', 'lena@example.com', '2027-03-12T15:00:00.000Z']);
+  const TOKEN = 'k'.repeat(32);
+  const sent = (await insert(TOKEN)).rows[0];
+  check(!!sent && sent.token === TOKEN && !!sent.id && !!sent.created_at && !!sent.expires_at, `${tag}0: an insert shaped as insertSnapshot writes it returns id, token, created_at and expires_at`, JSON.stringify(sent));
+  const fresh = (await rows(db, 'SELECT * FROM public.report_snapshots WHERE token = $1', [TOKEN]))[0];
+  check(same(fresh.answers, {}) && fresh.opened_count === 0 && fresh.last_opened_at === null && fresh.sent_to_name === 'Lena Lord' && fresh.sent_to_email === 'lena@example.com' && fresh.listing_id === SNAP.listing && fresh.profile_id === realtor, `${tag}0: the row reads as sent: no answer, never opened, the landlord's name and address, its listing and its realtor`, JSON.stringify(fresh));
+  const payloadHeld = () => one(db, 'SELECT payload = $2::jsonb FROM public.report_snapshots WHERE token = $1', [TOKEN, payload]);
+  check((await payloadHeld()) === true, `${tag}0: and the payload comes back as it went in`);
+  check(/report_snapshots_token_key/.test(await refused(db, 'INSERT INTO public.report_snapshots (listing_id, profile_id, token, payload, expires_at) VALUES ($1, $2, $3, $4::jsonb, now())', [SNAP.listing, realtor, TOKEN, payload]) || ''), `${tag}0: a second snapshot with the same token is refused`);
+  check(/report_snapshots_profile_id_fkey/.test(await refused(db, 'INSERT INTO public.report_snapshots (profile_id, token, payload, expires_at) VALUES ($1, $2, $3::jsonb, now())', ['99999999-9999-4999-8999-999999999999', 'n'.repeat(32), payload]) || ''), `${tag}0: a snapshot for a realtor who does not exist is refused`);
+  for (const [column, sql] of [['payload', "INSERT INTO public.report_snapshots (profile_id, token, expires_at) VALUES ($1, 'p', now())"], ['expires_at', "INSERT INTO public.report_snapshots (profile_id, token, payload) VALUES ($1, 'e', '{}'::jsonb)"], ['token', "INSERT INTO public.report_snapshots (profile_id, payload, expires_at) VALUES ($1, '{}'::jsonb, now())"]]) check(new RegExp(`"${column}".*not-null`).test(await refused(db, sql, [realtor]) || ''), `${tag}0: a snapshot with no ${column} is refused`);
+  await db.query("UPDATE public.report_snapshots SET opened_count = 1, last_opened_at = '2026-12-12T16:00:00.000Z' WHERE id = $1", [sent.id]);
+  await db.query('UPDATE public.report_snapshots SET answers = $2::jsonb WHERE id = $1', [sent.id, JSON.stringify({ 1: { answer: 'meet', at: '2026-12-12T16:05:00.000Z' } })]);
+  const read1 = (await rows(db, 'SELECT id, listing_id, token, answers, opened_count, last_opened_at, sent_to_name, expires_at, created_at, payload FROM public.report_snapshots WHERE listing_id = ANY($1::uuid[]) ORDER BY created_at DESC', [[SNAP.listing]]))[0];
+  check(read1 && read1.opened_count === 1 && !!read1.last_opened_at && read1.answers['1'].answer === 'meet' && read1.payload.applicants[0].linkId === link(1), `${tag}0: the open and the landlord's answer are written, and the realtor's read finds them by listing`, JSON.stringify(read1));
+  await db.query('DELETE FROM public.listings WHERE id = $1', [SNAP.listing]);
+  const orphan = (await rows(db, 'SELECT * FROM public.report_snapshots WHERE token = $1', [TOKEN]))[0];
+  check(!!orphan && orphan.listing_id === null && orphan.id === sent.id && orphan.answers['1'].answer === 'meet' && (await payloadHeld()) === true, `${tag}0: deleting the listing keeps the snapshot, with no listing and everything else as it was`, JSON.stringify(orphan));
+  check(same(await rows(db, 'SELECT * FROM public.listings ORDER BY id'), before.listings), `${tag}0: this check's own listing is gone and the rest are as they were`);
+  await db.query("INSERT INTO public.profiles (id, email, full_name) VALUES ($1, 'snapshot-probe@example.com', 'Snapshot Probe')", [SNAP.realtor]);
+  await insert('g'.repeat(32), null, SNAP.realtor);
+  await db.query('DELETE FROM public.profiles WHERE id = $1', [SNAP.realtor]);
+  check((await one(db, 'SELECT count(*)::int FROM public.report_snapshots WHERE profile_id = $1', [SNAP.realtor])) === 0 && (await one(db, 'SELECT count(*)::int FROM public.report_snapshots')) === 1, `${tag}0: a realtor who is deleted takes their own snapshots with them, and nobody else's`);
+
+  // 1. The timeline: an events table whose check lacks the two types, holding rows of old types
+  //    and of the types db/012, db/020 and db/021 added.
+  const listOf = (types) => types.map((t) => `'${t}'`).join(', ');
+  const setCheck = async (expr) => { if ((await constraintCount(db, 'events_type_check')) > 0) await db.query('ALTER TABLE public.events DROP CONSTRAINT events_type_check'); if (expr) await db.query(`ALTER TABLE public.events ADD CONSTRAINT events_type_check CHECK (${expr})`); };
+  await step(db, `${tag}1 (events without the two types)`, `an events table with the constraint of ${FILES.m021}, less ${SNAP_EVENTS.join(' and ')}`, `CREATE TABLE public.events (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), profile_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE, type text NOT NULL, payload jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now());\nALTER TABLE public.events ADD CONSTRAINT events_type_check CHECK (type IN (${listOf(base)}));`);
+  const add = (type) => db.query("INSERT INTO public.events (profile_id, type, payload) VALUES ($1, $2, '{\"listingName\":\"Probe\"}'::jsonb)", [realtor, type]);
+  const probes = () => rows(db, "SELECT id, profile_id, type, payload, created_at FROM public.events WHERE payload->>'listingName' = 'Probe' ORDER BY created_at, id");
+  const NEWER = ['form_data_opened', 'document_rejected', 'party_invited', 'profile_share_approved', 'circle_connected', 'brokerage_confirmed'];
+  for (const t of ['applicant_applied', 'report_sent', ...NEWER]) await add(t);
+  for (const t of SNAP_EVENTS) check(/events_type_check/.test(await refused(db, 'INSERT INTO public.events (profile_id, type) VALUES ($1, $2)', [realtor, t]) || ''), `${tag}1: before the file, ${t} is refused`);
+  const lacking = await eventsConstraint(db); const kept = await probes();
+  check(same(acceptedTypes(lacking), base) && kept.length === NEWER.length + 2, `${tag}1: the check holds every type of db/021 but the two, and ${kept.length} events are there, ${NEWER.length} of them of types later files added`);
+  let oldRefusal = '';
+  try { await runFile(db, `git show ${OLD_SNAPSHOTS_COMMIT}:${FILES.reportSnapshots}`, old); } catch (e) { if (!(e instanceof StepError)) throw e; oldRefusal = e.message; }
+  check(/23514/.test(oldRefusal) && /events_type_check/.test(oldRefusal), `${tag}1: the earlier copy of the file is refused here: its own list would drop types that rows already hold`, oldRefusal || 'it ran');
+  check((await eventsConstraint(db)) === lacking && same(await probes(), kept), `${tag}1: and it left the check and every event as they were`);
+  await step(db, `${tag}1`, FILES.reportSnapshots);
+  const after = await eventsConstraint(db);
+  check((await constraintCount(db, 'events_type_check')) === 1, `${tag}1: the constraint exists once`);
+  check(same(acceptedTypes(after), [...base, ...SNAP_EVENTS]), `${tag}1: events.type accepts every type it accepted, in the same order, and the two new ones after them`, after);
+  check(same(await probes(), kept), `${tag}1: no event written before the file moved`);
+  for (const t of [...base, ...SNAP_EVENTS]) await add(t);
+  check((await probes()).length === kept.length + base.length + 2, `${tag}1: an event of every one of the ${base.length} types accepted before is still written, and so are report_opened and landlord_answered`);
+  check(/events_type_check/.test(await refused(db, "INSERT INTO public.events (profile_id, type) VALUES ($1, 'report_peeked')", [realtor]) || ''), `${tag}1: a type off the list is still refused`);
+  await checkReportSnapshots(db, `${tag}1`);
+
+  // 2. THE SECOND RUN: nothing at all is different.
+  const held = await snapshotState(db);
+  await step(db, `${tag}2 (report-snapshots again)`, FILES.reportSnapshots);
+  const again = await snapshotState(db);
+  check(same(again.columns, held.columns), `${tag}2: a second run leaves every column of every table, its type, NOT NULL and default as they were`);
+  check(same(again.constraints, held.constraints) && (await eventsConstraint(db)) === after && (await constraintCount(db, 'events_type_check')) === 1, `${tag}2: and every constraint, the check on events.type among them, once`);
+  check(same(again.indexes, held.indexes), `${tag}2: and every index`);
+  check(same(again.policies, held.policies) && same(again.grants, held.grants) && same(again.security, held.security) && again.comment === held.comment, `${tag}2: and every policy, every grant, row level security and the table's comment`);
+  check(same(again.snapshots, held.snapshots) && again.snapshots.length === 1, `${tag}2: and every row: the snapshot sent before it is still there, answer and opens included`);
+  check(same(again.events, held.events) && same(again.listings, held.listings) && same(again.profiles, held.profiles), `${tag}2: and every event, listing and profile`);
+  await checkReportSnapshots(db, `${tag}2`);
+
+  // 3. The checks it must leave alone, or add one type to.
+  await setCheck(`type IN (${listOf(full)})`);
+  const as021 = await eventsConstraint(db);
+  await step(db, `${tag}3 (the check as db/021 wrote it)`, FILES.reportSnapshots);
+  check((await eventsConstraint(db)) === as021 && same(acceptedTypes(as021), full), `${tag}3: a check that already accepts both types is byte for byte what it was`);
+  await db.query("DELETE FROM public.events WHERE type = 'landlord_answered'");
+  await setCheck(`type IN (${listOf([...base, 'report_opened'])})`);
+  const rowsBefore = await probes();
+  await step(db, `${tag}3 (a check with one of the two)`, FILES.reportSnapshots);
+  check(same(acceptedTypes(await eventsConstraint(db)), [...base, 'report_opened', 'landlord_answered']) && (await constraintCount(db, 'events_type_check')) === 1, `${tag}3: a check that has report_opened alone gains landlord_answered and nothing else`, await eventsConstraint(db));
+  check(same(await probes(), rowsBefore), `${tag}3: and no event moved`);
+  await setCheck('length(type) < 60');
+  const odd = await eventsConstraint(db);
+  await step(db, `${tag}3 (a check that is not a plain list)`, FILES.reportSnapshots);
+  check((await eventsConstraint(db)) === odd && (await constraintCount(db, 'events_type_check')) === 1, `${tag}3: a check that is not a plain list of types is left exactly as it is`, await eventsConstraint(db));
+  await setCheck(null);
+  await step(db, `${tag}3 (events with no check)`, FILES.reportSnapshots);
+  check((await constraintCount(db, 'events_type_check')) === 0, `${tag}3: where events has no check, the file adds none`);
+  check(same(await probes(), rowsBefore) && same(await rows(db, 'SELECT * FROM public.report_snapshots ORDER BY id'), held.snapshots), `${tag}3: and through all four, no event and no snapshot moved`);
+
+  // This check's own rows and its events table go; report_snapshots stays, empty.
+  await db.query('DROP TABLE public.events');
+  await db.query('DELETE FROM public.report_snapshots');
+  const end = await snapshotState(db);
+  check(!(await hasTable(db, 'events')) && end.snapshots.length === 0, `${tag}3: the verifier's own events table and snapshots are gone again`);
+  check(same(end.listings, before.listings) && same(end.profiles, before.profiles) && same(withoutSnapshots(end.columns, 'table_name'), before.columns) && same(end.policies, before.policies), `${tag}3: and every listing, profile, column of another table and policy is what it was before the file`);
+}
+
 // ── the paths ───────────────────────────────────────────────────────────────────────
 async function pathA() {
   say('\nPATH A  fresh setup');
@@ -1864,6 +2047,7 @@ async function pathA() {
   await run032(db, 'A28');
   await run033(db, 'A29');
   await run034(db, 'A30');
+  await runReportSnapshots(db, 'A31');
   await db.close();
 }
 
@@ -2484,6 +2668,7 @@ async function pathB() {
   await run025(db, 'B27');
   await run026(db, 'B28');
   await run027(db, 'B29');
+  await runReportSnapshots(db, 'B30');
   return { db, before };
 }
 

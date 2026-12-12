@@ -249,9 +249,11 @@ export default function Home() {
             </nav>
             {/* RIGHT, the two sign ins side by side: the tenant's, then the realtor's. The hero
                 carries the page's one button pair, and under it the way to a tenant account. */}
-            <div className="lh-right" style={{ display: 'flex', alignItems: 'center', gap: 'clamp(12px, 2.4vw, 24px)' }}>
-              <a href="/tenant/signin" data-tenant-signin="" style={{ color: C.ink, textDecoration: 'underline', fontSize: 14, fontWeight: 700, display: 'inline-flex', alignItems: 'center', minHeight: 44, whiteSpace: 'nowrap' }}>Tenant sign in</a>
-              <a href="/signin" data-realtor-signin="" style={{ color: C.ink, textDecoration: 'underline', fontSize: 14, fontWeight: 700, display: 'inline-flex', alignItems: 'center', minHeight: 44, whiteSpace: 'nowrap' }} aria-label="Realtor sign in"><span className="lh-long">Realtor sign in</span><span className="lh-short">Sign in</span></a>
+            {/* The two doors are buttons: the tenant's the quiet one, the realtor's outlined, since the
+                page is the realtor's. Each goes straight to its own side; nothing asks again. */}
+            <div className="lh-right" style={{ display: 'flex', alignItems: 'center', gap: 'clamp(6px, 1.6vw, 12px)' }}>
+              <a href="/tenant/signin" data-tenant-signin="" className="rl-act rl-act-quiet rl-act-tight lh-door" style={{ fontSize: 14 }}>Tenant sign in</a>
+              <a href="/signin" data-realtor-signin="" className="rl-act rl-act-tight lh-door" style={{ fontSize: 14 }} aria-label="Realtor sign in"><span className="lh-long">Realtor sign in</span><span className="lh-short">Sign in</span></a>
             </div>
           </ScrollHeader>
 
@@ -304,8 +306,8 @@ export default function Home() {
                     </a>
                   </div>
                   {/* The tenant's way in, under the realtor's buttons: near the top on a phone. */}
-                  <p className="lp-renting" data-tenant-entry="" style={{ margin: '0 0 18px', fontSize: 14, lineHeight: 'var(--lh-body)', color: C.inkSoft }}>
-                    Renting? <a href="/tenant/signup" data-tenant-signup="" style={{ color: C.ink, fontWeight: 700, textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', minHeight: 44, whiteSpace: 'nowrap' }}>Create your tenant account</a>
+                  <p className="lp-renting" data-tenant-entry="" style={{ margin: '0 0 18px', fontSize: 14, lineHeight: 'var(--lh-body)', color: C.inkSoft, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--s-2) var(--s-3)' }}>
+                    <span>Renting?</span> <a href="/tenant/signup" data-tenant-signup="" className="rl-act lp-renting-go" style={{ fontSize: 14 }}>Create your tenant account</a>
                   </p>
                   {/* Three facts, each with the red tick on ink text, as everywhere in the product. */}
                   <div className="lp-facts" style={{ display: 'flex', alignItems: 'center', gap: '8px 16px', flexWrap: 'wrap' }}>
@@ -644,6 +646,12 @@ export default function Home() {
            realtor's reads Sign in, as it always did; the tenant's keeps its name. */
         .lp-shell :global(.lh-short) { display: none; }
         @media (max-width: 379.98px) { .lp-shell :global(.lh-long) { display: none; } .lp-shell :global(.lh-short) { display: inline; } }
+        /* The doors are buttons: on a phone they sit beside the wordmark in one row, a little
+           smaller, and smaller again under 380px, each still 44px tall. */
+        @media (max-width: 599.98px) { .lp-shell :global(.lh-door) { font-size: 13px !important; padding: 0 10px; } .lp-shell :global(.lh-right) { gap: 6px !important; } }
+        /* Under 380px Renting? and its button still share one line. */
+        @media (max-width: 379.98px) { .lp-shell :global(.lp-renting-go) { padding: 0 var(--s-3); font-size: 13px !important; } .lp-shell :global(.lp-renting) { gap: var(--s-2) !important; } }
+        @media (max-width: 379.98px) { .lp-shell :global(.lh-door) { padding: 0 7px; } .lp-shell :global(.lh-right) { gap: 4px !important; } }
         /* Small screens: collapse the secondary nav (still in the footer) so the top bar is a single
            tidy row, wordmark + primary CTA, with no wrap or overflow at 360/390. */
         @media (max-width: 599px) {
@@ -704,13 +712,8 @@ export default function Home() {
                     <p style={{ fontSize: 13, color: C.inkInverse, lineHeight: 1.55, maxWidth: 480 }}>
                       Share this number with your landlord or realtor. They can verify your application and compare you against other tenants, for free, at <span style={{ color: C.onInk, fontWeight: 600 }}>rentletter.ca/dashboard</span>
                     </p>
-                    <a href="/my-application"
-                      style={{
-                        display: 'inline-block', marginTop: 14,
-                        fontSize: 12, fontWeight: 600,
-                        color: C.onInk, textDecoration: 'underline',
-                      }}>
-                      → See who viewed your application or revoke it
+                    <a href="/my-application" className="rl-act rl-act-ink" style={{ marginTop: 14, fontSize: 13, whiteSpace: 'normal', textAlign: 'center', padding: '10px var(--gap-card)', textWrap: 'balance' }}>
+                      See who viewed your application or revoke it
                     </a>
                   </div>
                   <button

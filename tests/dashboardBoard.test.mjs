@@ -76,7 +76,7 @@ test('one source: on the fixture the tiles, the cards, Needs you, the sidebar an
   assert.equal(typeof H.standingOf, 'undefined', 'the old second count is gone');
   // The page wires every count to the board and nothing else.
   const h = code('components/dashboard/HomeView.js');
-  assert.match(h, /const board = useMemo\(\(\) => boardOf\(\{ listings: liveListings, applicantsByListing: byListing, people: signals\.people \|\| \[\], now \}\)/);
+  assert.match(h, /const board = useMemo\(\(\) => boardOf\(\{ listings: liveListings, applicantsByListing: byListing, people: signals\.people \|\| \[\], now, province \}\)/);
   assert.match(h, /<StatusBoard tiles=\{board\.tiles\}/);
   assert.match(h, /needsYouItems\(\{ board, /);
   assert.match(h, /rowOf\(l, byListing\[l\.id\] \|\| \[\], board\.byId\[l\.id\]\)/);

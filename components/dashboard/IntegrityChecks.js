@@ -15,9 +15,12 @@ import { useAdapter } from '../../lib/dashboardAdapter';
 import { integrityOf } from '../../lib/documentIntegrity';
 import { noWidow } from '../../lib/typeset';
 import { Pending } from '../brand/Loader';
+import { useProvince } from './RealtorClock';
+import { formatListingDate } from '../../lib/dates';
 
 export const CHECK_DOCS = 'check docs';
-const shortDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }) : '');
+// On the realtor's province's clock (RealtorClock.js, lib/dates.js).
+const shortDateIn = (province) => (iso) => formatListingDate(iso, province);
 // View document: the dashboard's outlined button (components/dashboard/DashShell.js .ds-btn-line).
 const outlineBtn = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minHeight: 44, padding: '0 var(--gap-card)', borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}` };
 // A month and its day stay on one line ("October 6"), the way noWidow keeps the last two words.
@@ -37,6 +40,7 @@ export function IntegrityLine({ report, style }) {
 }
 
 export default function IntegrityChecks({ applicant, party = null, listingId, heldDocuments, onViewDocument }) {
+  const shortDate = shortDateIn(useProvince());
   const adapter = useAdapter();
   const owner = party || applicant;
   const { flags, notes } = integrityOf(owner && Array.isArray(owner.docVerifications) ? owner.docVerifications[0] : null);

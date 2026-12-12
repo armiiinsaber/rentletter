@@ -27,6 +27,7 @@ import { useEffect, useRef, useState } from 'react';
 import { C } from '../theme';
 import { Icon } from '../ui';
 import { actionHref } from '../../lib/actions.js';
+import { formatListingDate, WEEK_DATE } from '../../lib/dates';
 
 // A number that rolls to its new value: the old one up and out, the new one up and in.
 export function Roll({ value }) {
@@ -50,9 +51,10 @@ export function Roll({ value }) {
   );
 }
 
-const dateLine = (now) => (now == null ? '' : new Date(now).toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }));
+// The day on the realtor's province's clock (lib/dates.js), whatever machine draws it.
+const dateLine = (now, province) => (now == null ? '' : formatListingDate(now, province, WEEK_DATE));
 
-export default function StatusBoard({ tiles, now, filter, onFilter, paths, onJump }) {
+export default function StatusBoard({ tiles, now, province = null, filter, onFilter, paths, onJump }) {
   const t = tiles || {};
   const jump = (item) => (e) => {
     if (e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -83,7 +85,7 @@ export default function StatusBoard({ tiles, now, filter, onFilter, paths, onJum
   );
   return (
     <section className={`sb${calm ? ' sb-calm-on' : ''}`} aria-label="Where your rentals stand" data-status-board="" data-calm={calm ? '' : undefined}>
-      <p className="sb-date" data-board-date="" style={{ visibility: now == null ? 'hidden' : 'visible' }}>{dateLine(now) || ' '}</p>
+      <p className="sb-date" data-board-date="" style={{ visibility: now == null ? 'hidden' : 'visible' }}>{dateLine(now, province) || ' '}</p>
       {calm ? (
         <div className="sb-calm rl-glass" role="group" aria-label="Your rentals" data-board-calm="">
           <p className="sb-calm-line">Nothing waiting</p>

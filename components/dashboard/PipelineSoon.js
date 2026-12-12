@@ -13,8 +13,10 @@
 import { C } from '../theme';
 import { StatusPills, Icon } from '../ui';
 import { pipelineSoonest, pipelinePills, pipelinePlace, PIPELINE_SOON_LIMIT } from './homeData';
+import { useProvince } from './RealtorClock';
 
 export default function PipelineSoon({ people = [], href, onOpen }) {
+  const province = useProvince();
   const rows = pipelineSoonest(people);
   const shown = rows.slice(0, PIPELINE_SOON_LIMIT);
   const open = (e) => {
@@ -35,7 +37,7 @@ export default function PipelineSoon({ people = [], href, onOpen }) {
         {shown.map((p) => (
           <li key={p.id} className="ps-item" data-pipeline-soon-item={p.id}>
             <span className={`ps-name${p.status === 'pending' ? ' ps-waiting' : ''}`}>{p.display}</span>
-            <StatusPills label="Status" items={pipelinePills(p)} className="rl-pills-wrap" />
+            <StatusPills label="Status" items={pipelinePills(p, province)} className="rl-pills-wrap" />
             {pipelinePlace(p) ? <span className="ps-place rl-copy">{pipelinePlace(p)}</span> : null}
           </li>
         ))}

@@ -244,7 +244,7 @@ export default function ReportPage({ token, payload, answers: initial, state, sa
                   <button type="button" onClick={() => answer(a.rank, 'meet', a.name)} disabled={busy === a.rank}
                     style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}><Pending busy={busy === a.rank && answering === 'meet'} label="Saving your answer">I'd like to meet them</Pending></button>
                   <button type="button" onClick={() => answer(a.rank, 'pass', a.name)} disabled={busy === a.rank}
-                    style={{ minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.ink, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: 'pointer', fontFamily: 'inherit' }}><Pending busy={busy === a.rank && answering === 'pass'} label="Saving your answer">Not for me</Pending></button>
+                    className="rl-act rl-act-quiet"><Pending busy={busy === a.rank && answering === 'pass'} label="Saving your answer">Not for me</Pending></button>
                 </>
               )}
             </div>
@@ -262,7 +262,7 @@ export default function ReportPage({ token, payload, answers: initial, state, sa
         {realtor.signature ? <p style={{ fontSize: 'var(--t-body-2)', color: C.ink, fontWeight: 600, lineHeight: 'var(--lh-body)', margin: 'var(--s-3) 0 0', overflowWrap: 'anywhere' }}>{String(realtor.signature).split(' · ').join(', ')}</p> : null}
         <p style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, lineHeight: 'var(--lh-body)', margin: 'var(--s-3) 0 0', textWrap: 'balance' }}>Sent through Rentletter on behalf of {realtor.name}. This link is private to you.</p>
         <p style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, lineHeight: 'var(--lh-body)', margin: 'var(--s-3) 0 0', textWrap: 'balance' }}>{listing.fitLine || FIT_LINE}</p>
-        <a href={`/api/report/pdf?token=${encodeURIComponent(token)}`} download style={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, marginTop: 'var(--s-3)', color: C.ink, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline' }}>Download PDF</a>
+        <a href={`/api/report/pdf?token=${encodeURIComponent(token)}`} download className="rl-act" style={{ marginTop: 'var(--s-3)' }}>Download PDF</a>
       </section>
       {/* The Rentletter logo at the foot, as on every page of the PDF (lib/landlordReportPdf.js). */}
       <footer style={{ display: 'flex', justifyContent: 'center', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>

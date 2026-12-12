@@ -18,6 +18,7 @@ import { displayLabel } from '../../lib/listingAddress.js';
 import { formatUnit } from '../../lib/unitType.js';
 import { INCOMPLETE_LINE } from '../../lib/fitScore.js';
 import { shortDate } from '../../lib/pipelineState.js';
+import { formatListingDate } from '../../lib/dates.js';
 import { boardOf, cardOf } from './board.js';
 
 const DAY = 86400000;
@@ -87,7 +88,7 @@ export function rowOf(listing, applicants, card = null) {
 
 // A relative time, from the client's clock (the caller passes it after mount, so the server's
 // render and the first client render agree).
-export function relTime(iso, now) {
+export function relTime(iso, now, province = null) {
   if (!iso || now == null) return '';
   const t = new Date(iso).getTime(); if (!Number.isFinite(t)) return '';
   const startOf = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -101,7 +102,7 @@ export function relTime(iso, now) {
   }
   if (days === -1) return 'Yesterday';
   if (days === 1) return 'Tomorrow';
-  if (days < 0) return -days < 30 ? `${-days} days ago` : new Date(t).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' });
+  if (days < 0) return -days < 30 ? `${-days} days ago` : formatListingDate(t, province);
   return `In ${days} days`;
 }
 
@@ -121,11 +122,11 @@ export function pipelineSoonest(people) {
 // The Listings view's Pipeline section shows the first five (components/dashboard/PipelineSoon.js).
 export const PIPELINE_SOON_LIMIT = 5;
 // The pills of a closed row in the Pipeline view (components/dashboard/PeopleList.js), in its order.
-export function pipelinePills(p) {
-  if (p.status === 'pending') return [`asked ${shortDate(p.askedAt)}`, 'no answer yet'];
+export function pipelinePills(p, province = null) {
+  if (p.status === 'pending') return [`asked ${shortDate(p.askedAt, province)}`, 'no answer yet'];
   const out = [p.best ? `${Number(p.best.score).toFixed(1)} ${p.best.label}` : p.unscored ? INCOMPLETE_LINE : 'Asked to hear about similar units'];
-  if (p.expiresAt) out.push(`until ${shortDate(p.expiresAt)}`);
-  if (p.applied) out.push('applied'); else if (p.lastInvitedAt) out.push(`invited ${shortDate(p.lastInvitedAt)}`);
+  if (p.expiresAt) out.push(`until ${shortDate(p.expiresAt, province)}`);
+  if (p.applied) out.push('applied'); else if (p.lastInvitedAt) out.push(`invited ${shortDate(p.lastInvitedAt, province)}`);
   return out;
 }
 // The listing a Pipeline row is about: the one it was scored for, else the one they came from.

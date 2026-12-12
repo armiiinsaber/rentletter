@@ -16,12 +16,14 @@
 // "Dec 1, 2026" (the format of components/dashboard/CompareTenants.js), time as "4 yrs".
 import { C } from '../theme';
 import { StackedLines } from '../ui';
-import { noWidow, dateLong, money } from '../../lib/typeset';
+import { noWidow, money } from '../../lib/typeset';
 import { checkText, KIND_LABEL } from '../../lib/tenantVaultRules';
 import { prepayLine, PREPAY_LABEL } from '../../lib/profilePersonal';
 import { translatedLabel, writtenLabel } from '../../lib/aboutTranslation';
 import AboutText from '../AboutText';
 import { Pending } from '../brand/Loader';
+import { useProvince } from './RealtorClock';
+import { formatListingDate, LONG_DATE } from '../../lib/dates';
 
 export const line = { fontSize: 'var(--t-body-2)', lineHeight: 'var(--lh-body)', color: C.inkSoft, textWrap: 'balance', margin: 0 };
 const label = { fontSize: 'var(--t-eyebrow)', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.inkMute, lineHeight: 1.2 };
@@ -46,6 +48,8 @@ export const readable = (key, v) => (
 // hideOffer: the applicant chose None on the application this is drawn beside, so the profile's
 // own offer to prepay rent is left out.
 export default function SharedProfileView({ state, intro, onOpen = null, busy = '', hideOffer = false }) {
+  // On the realtor's province's clock (RealtorClock.js); Toronto in the tenant's own preview.
+  const province = useProvince();
   const documents = state.documents || [];
   return (
     <>
@@ -107,7 +111,7 @@ export default function SharedProfileView({ state, intro, onOpen = null, busy = 
       {documents.length > 0 && onOpen && (
         <div data-shared-documents="" style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
           <div style={label}>Documents</div>
-          <p style={source}>{noWidow(`You can open these until ${dateLong(state.documentsUntil)}. The tenant sees each open.`)}</p>
+          <p style={source}>{noWidow(`You can open these until ${formatListingDate(state.documentsUntil, province, LONG_DATE)}. The tenant sees each open.`)}</p>
           {/* Each document an outlined button of the dashboard (components/dashboard/DashShell.js
               .ds-btn-line): onOpen comes only from the realtor's side, inside the shell. */}
           {documents.map((d) => (

@@ -209,10 +209,10 @@ export default function FAQ() {
             </a>
           </section>
 
-          <div style={{ marginTop: 48, paddingTop: 28, borderTop: `1px solid ${C.rule}`, display: 'flex', gap: 24, flexWrap: 'wrap' }}>
-            <Link href="/" style={FOOTLINK_STYLE}>← Back to home</Link>
-            <Link href="/privacy" style={FOOTLINK_STYLE}>Privacy Policy</Link>
-            <Link href="/terms" style={FOOTLINK_STYLE}>Terms of Service</Link>
+          <div style={{ marginTop: 48, paddingTop: 28, borderTop: `1px solid ${C.rule}`, display: 'flex', gap: 'var(--s-3)', flexWrap: 'wrap' }}>
+            <Link href="/" className="rl-act rl-act-quiet">← Back to home</Link>
+            <Link href="/privacy" className="rl-act rl-act-quiet">Privacy Policy</Link>
+            <Link href="/terms" className="rl-act rl-act-quiet">Terms of Service</Link>
           </div>
         </main>
 
@@ -221,4 +221,3 @@ export default function FAQ() {
   );
 }
 
-const FOOTLINK_STYLE = { color: C.inkSoft, fontSize: 13, fontWeight: 600, textDecoration: 'underline' };

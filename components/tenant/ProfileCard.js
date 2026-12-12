@@ -18,6 +18,7 @@ import { NBSP, noWidow, dateLong, money, count } from '../../lib/typeset';
 import { sourceLine, SOURCE } from '../../lib/profileFacts';
 import { MARK_STEPS, doneLabel } from './profileSteps';
 import { Chevron } from './ProfileFacts';
+import NameJobSheet from './NameJobSheet';
 
 const has = (v) => v != null && String(v).trim() !== '';
 // "Dec 1, 2026": a date typed as 2026-12-01 is that calendar day.
@@ -72,8 +73,11 @@ const Tick = () => <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="
 // need: what the page asks for on the card, in its own words (pages/my-application.js: a profile
 // with no name says so here, with the one button that opens the field).
 // empty: none of the facts the page asks for is answered yet; the card offers the guided first run.
-export default function ProfileCard({ profile, facts: f, strength, vault, photo, canEdit, onEdit, onStep, onSetup, empty = false, need = null, noticeEl }) {
+// onSaveTop(form): saves the whole draft, as every edit does; with it the card shows Edit beside
+// the name and the job line.
+export default function ProfileCard({ profile, facts: f, strength, vault, photo, canEdit, onEdit, onStep, onSetup, onSaveTop = null, empty = false, need = null, noticeEl }) {
   const [about, setAbout] = useState(false);
+  const [editTop, setEditTop] = useState(false);
   const fresh = useFresh(strength);
   const apps = (profile.applications || []).length;
   const name = (f && f.fullName) || 'Your profile';
@@ -92,9 +96,17 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
               inside it would leave WebKit reading stale positions while a sheet pins the page). */}
             <h1 id="tp-card-name" className="mp-h1 tp-card-name" data-profile-name="" style={{ whiteSpace: 'nowrap', overflowWrap: 'normal', fontSize: `min(var(--tp-name), calc((100cqi - 2 * var(--card-pad) - var(--tp-name-room)) / ${(Math.max(8, name.length) * 0.56).toFixed(2)}))` }}>{name}</h1>
           </div>
-          {job ? <p className="tp-card-job" data-card-job="">{noWidow(job)}</p>
-            : f && canEdit && !empty ? <button type="button" className="mp-link tp-card-add" onClick={() => onEdit('employment', 'jobTitle')}>Add your job</button> : null}
+          {/* The job line, and beside it Edit: one sheet for the first name, the last name, the job
+              title and the employer (components/tenant/NameJobSheet.js). */}
+          {(job || (f && canEdit && !empty)) && (
+            <div className="tp-card-jobrow" data-card-jobrow="">
+              {job ? <p className="tp-card-job" data-card-job="">{noWidow(job)}</p>
+                : <button type="button" className="mp-link tp-card-add" onClick={() => onEdit('employment', 'jobTitle')}>Add your job</button>}
+              {f && canEdit && !empty && onSaveTop && <button type="button" className="mp-link tp-card-edit" data-card-edit="" aria-label="Edit your name and work" onClick={() => setEditTop(true)}>Edit</button>}
+            </div>
+          )}
         </div>
+        {onSaveTop && <NameJobSheet open={editTop} facts={f} email={profile.email} save={onSaveTop} onClose={() => setEditTop(false)} />}
         {noticeEl}
         {need}
         {empty && (
@@ -152,11 +164,13 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
         .tp-card-top { display: grid; grid-template-columns: var(--tp-photo) minmax(0, 1fr); grid-template-areas: 'name name' 'photo job'; gap: var(--s-3) var(--tp-gap); align-items: center; }
         .tp-card-top > .tp-card-id { grid-area: name; }
         .tp-card-top > .tp-card-photo { grid-area: photo; }
-        .tp-card-top > .tp-card-job, .tp-card-top > .tp-card-add { grid-area: job; }
+        .tp-card-top > .tp-card-jobrow { grid-area: job; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+        .tp-card-jobrow > .tp-card-job { flex: 1 1 auto; min-width: 0; }
+        .tp-card-edit { flex: 0 0 auto; }
         .tp-card-id { min-width: 0; display: grid; gap: 6px; }
         .tp-card-name { line-height: 1.08; letter-spacing: -0.025em; }
         .tp-card-job { margin: 0; font-size: var(--t-body-2); line-height: 1.4; color: ${C.inkSoft}; font-weight: 500; text-wrap: balance; overflow-wrap: anywhere; }
-        .tp-card-add { min-height: 32px; justify-self: start; }
+        .tp-card-add { justify-self: start; }
         .tp-card-photo { width: var(--tp-photo); height: var(--tp-photo); padding: 0; border-radius: 50%; overflow: hidden; border: 1px solid var(--rule); background: ${C.paperDeep}; cursor: pointer; flex-shrink: 0; display: block; }
         .tp-card-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
         .tp-card-photo-none { position: relative; overflow: visible; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1.5px dashed ${C.inkMute}; background: transparent; color: ${C.inkSoft}; font: inherit; font-size: 11px; font-weight: 700; line-height: 1.1; text-align: center; }
@@ -196,8 +210,7 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
         .tp-markbtn .tp-mark { width: 20px; height: 20px; }
         .tp-mark-text { min-width: 0; font-size: var(--t-body-2); line-height: 1.3; font-weight: 600; color: ${C.inkSoft}; text-wrap: balance; }
         .tp-markbtn[data-done='yes'] .tp-mark-text { color: ${C.ink}; font-weight: 700; }
-        @media (hover: hover) { .tp-markbtn:hover .tp-mark-text { text-decoration: underline; } }
-        .tp-card-foot { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-5); border-top: 1px solid var(--rule); padding-top: 2px; }
+        .tp-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); border-top: 1px solid var(--rule); padding: var(--s-3) 0 var(--s-2); }
         .tp-card-link { font-size: 13px; gap: 4px; }
         .tp-card-about { display: grid; gap: var(--s-1); padding-bottom: var(--s-3); }
         @container (min-width: 560px) {
@@ -210,7 +223,7 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
           .tp-card-in { --tp-name: 40px; --tp-photo: 88px; --tp-gap: var(--s-5); --tp-name-room: calc(var(--tp-photo) + var(--tp-gap)); gap: var(--gap-card); padding-top: var(--s-5); padding-bottom: var(--s-2); }
           .tp-markbtn { min-height: 36px; }
           .tp-card-top { row-gap: 6px; grid-template-areas: 'photo name' 'photo job'; }
-          .tp-card-top > .tp-card-job, .tp-card-top > .tp-card-add { align-self: start; }
+          .tp-card-top > .tp-card-jobrow { align-self: start; }
           .tp-card-top > .tp-card-id { align-self: end; }
           .tp-photo-word { display: block; }
           .tp-photo-plus { display: none; }

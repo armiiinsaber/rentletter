@@ -86,7 +86,7 @@ export default function KeepPage({ token, state, realtorName }) {
                   <Pending busy={busy === 'yes'} label="Saving your answer">Yes, keep me in mind</Pending>
                 </button>
                 <button type="button" onClick={() => answer('no')} disabled={!!busy}
-                  style={{ minHeight: 44, padding: 0, background: 'transparent', border: 'none', color: C.ink, fontSize: 'var(--t-body-2)', fontWeight: 700, textDecoration: 'underline', cursor: busy ? 'default' : 'pointer', fontFamily: 'inherit' }}>
+                  className="rl-act rl-act-quiet" style={{ cursor: busy ? 'default' : 'pointer' }}>
                   <Pending busy={busy === 'no'} label="Saving your answer">No thanks</Pending>
                 </button>
               </div>
