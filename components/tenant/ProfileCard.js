@@ -164,8 +164,10 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
         .tp-card-top { display: grid; grid-template-columns: var(--tp-photo) minmax(0, 1fr); grid-template-areas: 'name name' 'photo job'; gap: var(--s-3) var(--tp-gap); align-items: center; }
         .tp-card-top > .tp-card-id { grid-area: name; }
         .tp-card-top > .tp-card-photo { grid-area: photo; }
-        .tp-card-top > .tp-card-jobrow { grid-area: job; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
-        .tp-card-jobrow > .tp-card-job { flex: 1 1 auto; min-width: 0; }
+        /* A narrow card: the job line keeps the column's whole width, so its lines stay even, and
+           Edit sits under it; a wide card has Edit at the end of the line. */
+        .tp-card-top > .tp-card-jobrow { grid-area: job; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
+        .tp-card-jobrow > .tp-card-job { min-width: 0; }
         .tp-card-edit { flex: 0 0 auto; }
         .tp-card-id { min-width: 0; display: grid; gap: 6px; }
         .tp-card-name { line-height: 1.08; letter-spacing: -0.025em; }
@@ -223,7 +225,8 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
           .tp-card-in { --tp-name: 40px; --tp-photo: 88px; --tp-gap: var(--s-5); --tp-name-room: calc(var(--tp-photo) + var(--tp-gap)); gap: var(--gap-card); padding-top: var(--s-5); padding-bottom: var(--s-2); }
           .tp-markbtn { min-height: 36px; }
           .tp-card-top { row-gap: 6px; grid-template-areas: 'photo name' 'photo job'; }
-          .tp-card-top > .tp-card-jobrow { align-self: start; }
+          .tp-card-top > .tp-card-jobrow { align-self: start; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s-3); }
+          .tp-card-jobrow > .tp-card-job { flex: 1 1 auto; }
           .tp-card-top > .tp-card-id { align-self: end; }
           .tp-photo-word { display: block; }
           .tp-photo-plus { display: none; }
