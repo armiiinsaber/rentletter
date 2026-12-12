@@ -35,8 +35,10 @@ export default function AdminShell({ page, title, signedIn = true, right = null,
     if (!a || row.scrollWidth <= row.clientWidth + 1) return;
     const pad = parseFloat(getComputedStyle(row).paddingLeft) || 0;
     const r = row.getBoundingClientRect(); const q = a.getBoundingClientRect();
-    if (q.left < r.left + pad) row.scrollLeft -= r.left + pad - q.left;
-    else if (q.right > r.right - pad) row.scrollLeft += q.right - (r.right - pad);
+    // Whole pixels, rounded past the edge: WebKit keeps only the whole part of a scroll position,
+    // and a fraction dropped would leave the tab a hair inside the gutter.
+    if (q.left < r.left + pad) row.scrollLeft -= Math.ceil(r.left + pad - q.left);
+    else if (q.right > r.right - pad) row.scrollLeft += Math.ceil(q.right - (r.right - pad));
   }, [page]);
   useEffect(() => {
     if (!menu) return undefined;
