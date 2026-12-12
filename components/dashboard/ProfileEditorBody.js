@@ -19,7 +19,7 @@ import { noWidow } from '../../lib/typeset';
 import { getSupabaseBrowserClient } from '../../lib/supabase/client';
 import { useAdapter } from '../../lib/dashboardAdapter';
 import { buildPalette, PALETTE_ORDER, readableText } from '../../lib/brandPalette';
-import { FONT_PAIRINGS, GOOGLE_FONTS_HREF, suggestPairingId } from '../../lib/brandFonts';
+import { FONT_PAIRINGS, BRAND_FONTS_HREF, suggestPairingId } from '../../lib/brandFonts';
 import { PROVINCE_OPTIONS, normalizeProvince } from '../../lib/provinces';
 import { BOARD_OPTIONS } from '../../lib/boardDetails';
 import LogoStudio from './LogoStudio';
@@ -453,9 +453,7 @@ export default function ProfileEditorBody({ profile, onSaved, onClose, onDirtyCh
         }
       `}</style>
       <Head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link rel="stylesheet" href={GOOGLE_FONTS_HREF} />
+        <link rel="stylesheet" href={BRAND_FONTS_HREF} />
       </Head>
       {error && <div role="alert" className="pe-error">{error}</div>}
 

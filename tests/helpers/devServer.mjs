@@ -37,7 +37,7 @@ export const STOP_TIMEOUT = STOP_WAIT + 60000;
 export const START_TIMEOUT = RUN_CEILING + 60000;
 const LOCK = `/tmp/rentletter-dev-${PORT}.lock`;
 const USERS = `/tmp/rentletter-dev-${PORT}.users`;
-// The walks of a lane take turns among themselves (scripts/walk-lanes.mjs runs two lanes at once,
+// The walks of a lane take turns among themselves (scripts/walk-lanes.mjs runs three lanes at once,
 // each with its own turn, servers, ports and build copy); outside a lane, one turn for every walk.
 export const LANE = String(process.env.RENTLETTER_LANE || '').replace(/[^a-z0-9]/gi, '');
 export const turnFor = (lane = LANE) => `/tmp/rentletter-dev-${PORT}${lane ? `.lane-${lane}` : ''}.turn`;

@@ -18,11 +18,14 @@ import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reapRun } from '../tests/helpers/reap.mjs';
 import { refuseRealServices, readTestEnv } from '../tests/helpers/realServices.mjs';
+import { refuseFontHosts } from '../tests/helpers/fontHosts.mjs';
 
 // Before anything starts: no real Supabase or key value host in this shell's environment or in the
 // test environment (tests/test.env); every test server then runs on tests/test.env alone
 // (tests/helpers/testEnv.mjs). A run that would reach a real one fails here, having started nothing.
-try { refuseRealServices(process.env, 'the environment this run was started from'); refuseRealServices(readTestEnv(), 'tests/test.env'); }
+// Nor a Google font host anywhere in the app: every font is served from public/fonts, so a run
+// needs no internet for one (tests/helpers/fontHosts.mjs).
+try { refuseRealServices(process.env, 'the environment this run was started from'); refuseRealServices(readTestEnv(), 'tests/test.env'); refuseFontHosts(fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '')); }
 catch (e) { console.error(`[test-run] ${e.message}`); process.exit(1); }
 
 export const CEILING = Number(process.env.TEST_CEILING_MS || 20 * 60 * 1000);

@@ -54,9 +54,7 @@ export default function CommitmentPoster() {
       <Head>
         <title>Commitment poster — Rentletter admin</title>
         <meta name="robots" content="noindex, nofollow" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Newsreader:wght@400;500&display=swap" />
+        <link rel="stylesheet" href="/fonts/commitment/commitment.css" />
       </Head>
       <main className="po-stage">
         <div className="po-bar" style={{ width: SHEET.width * scale }}>

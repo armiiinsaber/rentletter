@@ -33,8 +33,11 @@ through an invite link needs no account.
 - Styling: the one stylesheet (`GlobalStyle`) lives in `components/ui.js` and
   the tokens in `components/theme.js`; pages and components add inline styles
   and `styled-jsx` on top. Fonts: Inter (the base face) and Fraunces (display),
-  served from `public/fonts`. Google Fonts load only for a realtor's own brand
-  fonts (`lib/brandFonts.js`) and on the founder office's commitment page.
+  served from `public/fonts`. So is every other face: a realtor's own brand
+  fonts (`lib/brandFonts.js`, `public/fonts/brand`) and the founder office's
+  commitment page's (`public/fonts/commitment`). No page asks Google Fonts for
+  anything, and a test run refuses to start while a file of the app names one
+  of its hosts (`tests/helpers/fontHosts.mjs`, `tests/selfHostedFonts.test.mjs`).
 - Motion, the goal: animate only `transform` and `opacity`. All motion behind
   `prefers-reduced-motion: no-preference` with fully static fallbacks. Content
   must render and read even if JS fails. IntersectionObserver + CSS only.
