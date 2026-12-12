@@ -21,6 +21,8 @@ import { Chevron } from './ProfileFacts';
 import NameJobSheet from './NameJobSheet';
 
 const has = (v) => v != null && String(v).trim() !== '';
+// The room the name leaves for Edit beside it: the button (52px) and the gap before it (12px).
+const EDIT_ROOM = 64;
 // "Dec 1, 2026": a date typed as 2026-12-01 is that calendar day.
 const dayOf = (v) => { if (!has(v)) return null; const d = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? `${v}T00:00:00` : v); return Number.isNaN(d.getTime()) ? null : d; };
 const yearsLabel = (v) => { if (!has(v)) return null; const n = Number(v); return Number.isFinite(n) ? `${n}${NBSP}${n === 1 ? 'yr' : 'yrs'}` : String(v); };
@@ -78,6 +80,9 @@ const Tick = () => <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="
 export default function ProfileCard({ profile, facts: f, strength, vault, photo, canEdit, onEdit, onStep, onSetup, onSaveTop = null, empty = false, need = null, noticeEl }) {
   const [about, setAbout] = useState(false);
   const [editTop, setEditTop] = useState(false);
+  // Edit shows on the tenant's own page for a profile that holds something; the name is sized with
+  // room for it whether or not it can be pressed just now, so the name never changes size.
+  const showEdit = !!onSaveTop && !!f && !empty;
   const fresh = useFresh(strength);
   const apps = (profile.applications || []).length;
   const name = (f && f.fullName) || 'Your profile';
@@ -90,21 +95,17 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
           {photo
             ? <button type="button" className="tp-card-photo" data-card-photo="yes" onClick={() => onStep('photo')} aria-label="Your photo. Change it"><img src={photo} alt="" width={88} height={88} /></button>
             : <button type="button" className="tp-card-photo tp-card-photo-none" data-card-photo="no" aria-label="Add a photo" onClick={() => onStep('photo')}><Icon name="user" size={26} /><span className="tp-photo-word" aria-hidden="true">Add a photo</span><span className="tp-photo-plus" aria-hidden="true"><Icon name="plus" size={12} strokeWidth={2.5} /></span></button>}
-          <div className="tp-card-id">
+          <div className={`tp-card-id${showEdit ? ' tp-card-id-edit' : ''}`}>
             {/* The name on one line: a long one steps down in size to fit, never a word alone. Sized
               from the card's own width (the card is the one size container here: a container
               inside it would leave WebKit reading stale positions while a sheet pins the page). */}
-            <h1 id="tp-card-name" className="mp-h1 tp-card-name" data-profile-name="" style={{ whiteSpace: 'nowrap', overflowWrap: 'normal', fontSize: `min(var(--tp-name), calc((100cqi - 2 * var(--card-pad) - var(--tp-name-room)) / ${(Math.max(8, name.length) * 0.56).toFixed(2)}))` }}>{name}</h1>
+            <h1 id="tp-card-name" className="mp-h1 tp-card-name" data-profile-name="" style={{ whiteSpace: 'nowrap', overflowWrap: 'normal', fontSize: `min(var(--tp-name), calc((100cqi - 2 * var(--card-pad) - var(--tp-name-room) - ${showEdit ? EDIT_ROOM : 0}px) / ${(Math.max(8, name.length) * 0.56).toFixed(2)}))` }}>{name}</h1>
+            {/* Edit, beside the name: one sheet for the first name, the last name, the job title and
+                the employer (components/tenant/NameJobSheet.js). The name keeps room for it. */}
+            {showEdit && <button type="button" className="mp-link tp-card-edit" data-card-edit="" aria-label="Edit your name and work" disabled={!canEdit} onClick={() => setEditTop(true)}>Edit</button>}
           </div>
-          {/* The job line, and beside it Edit: one sheet for the first name, the last name, the job
-              title and the employer (components/tenant/NameJobSheet.js). */}
-          {(job || (f && canEdit && !empty)) && (
-            <div className="tp-card-jobrow" data-card-jobrow="">
-              {job ? <p className="tp-card-job" data-card-job="">{noWidow(job)}</p>
-                : <button type="button" className="mp-link tp-card-add" onClick={() => onEdit('employment', 'jobTitle')}>Add your job</button>}
-              {f && canEdit && !empty && onSaveTop && <button type="button" className="mp-link tp-card-edit" data-card-edit="" aria-label="Edit your name and work" onClick={() => setEditTop(true)}>Edit</button>}
-            </div>
-          )}
+          {job ? <p className="tp-card-job" data-card-job="">{noWidow(job)}</p>
+            : f && canEdit && !empty ? <button type="button" className="mp-link tp-card-add" onClick={() => onEdit('employment', 'jobTitle')}>Add your job</button> : null}
         </div>
         {onSaveTop && <NameJobSheet open={editTop} facts={f} email={profile.email} save={onSaveTop} onClose={() => setEditTop(false)} />}
         {noticeEl}
@@ -164,11 +165,12 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
         .tp-card-top { display: grid; grid-template-columns: var(--tp-photo) minmax(0, 1fr); grid-template-areas: 'name name' 'photo job'; gap: var(--s-3) var(--tp-gap); align-items: center; }
         .tp-card-top > .tp-card-id { grid-area: name; }
         .tp-card-top > .tp-card-photo { grid-area: photo; }
-        /* A narrow card: the job line keeps the column's whole width, so its lines stay even, and
-           Edit sits under it; a wide card has Edit at the end of the line. */
-        .tp-card-top > .tp-card-jobrow { grid-area: job; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); }
-        .tp-card-jobrow > .tp-card-job { min-width: 0; }
-        .tp-card-edit { flex: 0 0 auto; }
+        .tp-card-top > .tp-card-job, .tp-card-top > .tp-card-add { grid-area: job; }
+        /* Edit at the end of the name's line. It is 44px tall and the name's line is shorter: it
+           hangs evenly above and below, so the card is no taller for it. */
+        .tp-card-id.tp-card-id-edit { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); }
+        .tp-card-id-edit > .tp-card-name { min-width: 0; }
+        .tp-card-edit { flex: 0 0 auto; margin: -8px 0; }
         .tp-card-id { min-width: 0; display: grid; gap: 6px; }
         .tp-card-name { line-height: 1.08; letter-spacing: -0.025em; }
         .tp-card-job { margin: 0; font-size: var(--t-body-2); line-height: 1.4; color: ${C.inkSoft}; font-weight: 500; text-wrap: balance; overflow-wrap: anywhere; }
@@ -212,7 +214,7 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
         .tp-markbtn .tp-mark { width: 20px; height: 20px; }
         .tp-mark-text { min-width: 0; font-size: var(--t-body-2); line-height: 1.3; font-weight: 600; color: ${C.inkSoft}; text-wrap: balance; }
         .tp-markbtn[data-done='yes'] .tp-mark-text { color: ${C.ink}; font-weight: 700; }
-        .tp-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); border-top: 1px solid var(--rule); padding: var(--s-3) 0 var(--s-2); }
+        .tp-card-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); border-top: 1px solid var(--rule); padding: var(--s-2) 0 var(--s-1); }
         .tp-card-link { font-size: 13px; gap: 4px; }
         .tp-card-about { display: grid; gap: var(--s-1); padding-bottom: var(--s-3); }
         @container (min-width: 560px) {
@@ -225,8 +227,7 @@ export default function ProfileCard({ profile, facts: f, strength, vault, photo,
           .tp-card-in { --tp-name: 40px; --tp-photo: 88px; --tp-gap: var(--s-5); --tp-name-room: calc(var(--tp-photo) + var(--tp-gap)); gap: var(--gap-card); padding-top: var(--s-5); padding-bottom: var(--s-2); }
           .tp-markbtn { min-height: 36px; }
           .tp-card-top { row-gap: 6px; grid-template-areas: 'photo name' 'photo job'; }
-          .tp-card-top > .tp-card-jobrow { align-self: start; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--s-3); }
-          .tp-card-jobrow > .tp-card-job { flex: 1 1 auto; }
+          .tp-card-top > .tp-card-job, .tp-card-top > .tp-card-add { align-self: start; }
           .tp-card-top > .tp-card-id { align-self: end; }
           .tp-photo-word { display: block; }
           .tp-photo-plus { display: none; }

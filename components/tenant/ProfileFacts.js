@@ -220,6 +220,9 @@ export const ProfileStyles = () => (
     .mp-link:focus-visible { outline: none; box-shadow: 0 0 0 2px ${C.paper}, 0 0 0 4px ${C.ink}; }
     @media (hover: hover) { .mp-link:not(:disabled):hover { background: rgba(var(--c-ink-rgb), 0.09); } }
     .mp-link:disabled { opacity: 0.5; cursor: default; }
+    /* A 320 screen: a section's Edit keeps the room its words always took beside the heading (it
+       reaches into the gap and the card's edge by its own padding), so the heading stays on one line. */
+    @media (max-width: 344.98px) { .mp-head > .mp-link { padding: 0 6px; margin: 0 -6px; } }
     .mp-btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0 var(--gap-card); background: transparent; color: ${C.ink}; border: 1.5px solid ${C.ink}; border-radius: var(--btn-radius); font-size: var(--t-body-2); font-weight: 700; cursor: pointer; font-family: inherit; text-decoration: none; }
     .mp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .mp-btn-red { background: var(--action); color: ${C.onRed}; border-color: var(--action); }

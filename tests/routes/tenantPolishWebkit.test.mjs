@@ -1,7 +1,7 @@
 // The tenant profile's polish on the real pages over the fake stack with the fake auth
 // (tests/helpers/fakeNextServer.mjs, FAKE_AUTH=1), in WebKit and in Chrome, on a phone (390) and
 // on a desktop (1280):
-//   the card: an Edit button beside the name and the job line, a real button, that opens a sheet
+//   the card: an Edit button beside the name, over the job line, a real button, that opens a sheet
 //     with First name, Last name, Job title and Employer; no save without a first name; saving
 //     rebuilds the full name from the first and the last and shows on the card at once;
 //   every text action on the page is a button: none is underlined, each is 44px tall;
@@ -85,14 +85,15 @@ async function walkOne(browser, tag, [w, h, phone]) {
   assert.equal(await page.locator('[data-tp-shell]').getAttribute('data-setup'), 'off', `${who}: a profile with a name opens on the full page`);
   assert.equal(flat(await page.locator('[data-profile-name]').innerText()), 'Dana Reyes');
 
-  // Edit: a real button, beside the job line, level with it and inside the card.
+  // Edit: a real button, beside the name, level with it, at the end of its line and inside the card.
   const edit = page.locator('[data-card-edit]');
   assert.deepEqual(await look(edit), { tag: 'BUTTON', text: 'Edit', line: 'none', h: 44, surface: true }, `${who}: Edit is a button`);
   assert.equal(await edit.getAttribute('aria-label'), 'Edit your name and work');
-  const place = await page.evaluate(() => { const b = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }; return { edit: b('[data-card-edit]'), row: b('[data-card-jobrow]'), name: b('[data-profile-name]'), card: b('[data-profile-card]'), wide: document.documentElement.scrollWidth <= window.innerWidth }; });
-  assert.ok(place.edit.top >= place.row.top - 0.5 && place.edit.bottom <= place.row.bottom + 0.5, `${who}: on the job line's row`);
+  const place = await page.evaluate(() => { const b = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; }; return { edit: b('[data-card-edit]'), name: b('[data-profile-name]'), card: b('[data-profile-card]'), job: document.querySelector('[data-card-job], .tp-card-add') ? b('[data-card-job], .tp-card-add') : null, wide: document.documentElement.scrollWidth <= window.innerWidth }; });
+  assert.ok(Math.abs((place.edit.top + place.edit.bottom) / 2 - (place.name.top + place.name.bottom) / 2) <= 3, `${who}: level with the name (${JSON.stringify([place.edit, place.name])})`);
+  assert.ok(place.edit.left >= place.name.right, `${who}: after the name, never over it`);
   assert.ok(place.edit.right <= place.card.right && place.edit.left >= place.card.left && place.wide, `${who}: inside the card, and the page does not scroll sideways`);
-  assert.ok(place.edit.top - place.name.bottom < 120, `${who}: right under the name (${Math.round(place.edit.top - place.name.bottom)}px)`);
+  if (place.job) assert.ok(place.job.top >= place.name.bottom - 1, `${who}: the job line is under the name, the whole width its own`);
   await shot(page, `card-${who}`);
 
   // The sheet: the four fields, with what the profile holds.
