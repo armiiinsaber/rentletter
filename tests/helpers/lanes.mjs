@@ -52,11 +52,16 @@
 // lane b; the evening stayed in lane a. Measured on three lanes: 719s, 702s and 689s in WebKit,
 // 728s, 703s and 712s in Chrome, every walk passing with the counts it had, about 470s under the
 // ceiling. A new walk file goes in whichever lane a run shows shortest.
+// The same build added three walks of the Rentletter check, one a lane so the lanes stay level:
+// the realtor's request (tests/routes/verifyRequestWebkit.test.mjs, port 3211) in lane a, the
+// founder's queue with the result and the landlord's report (verifyOfficeWebkit, port 3212) in
+// lane b, and the tenant's consent (verifyTenantWebkit, port 3213) in lane c.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
     'pillsWebkit', 'appWebkit', 'homeWebkit', 'wordmarkWebkit', 'resetWebkit', 'darkWebkit', 'phoneBarWebkit', 'touchWebkit',
     'eveningWebkit',
+    'verifyRequestWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
@@ -64,11 +69,13 @@ export const LANES = Object.freeze({
     'doorWebkit', 'integrityWebkit', 'billingOffWebkit', 'officeWebkit', 'partiesWebkit', 'creditWebkit', 'dashboardWebkit',
     'applyWebkit', 'accountsWebkit',
     'reportDatesWebkit', 'profileCircleWebkit',
+    'verifyOfficeWebkit',
   ]),
   c: Object.freeze([
     'trentWebkit', 'addressMapWebkit', 'photosFirstWebkit', 'accountsApplyWebkit', 'reconsiderWebkit',
     'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'photosWebkit',
     'tenantPolishWebkit',
+    'verifyTenantWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

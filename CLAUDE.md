@@ -149,6 +149,8 @@ through an invite link needs no account.
   (`tests/helpers/browsers.mjs`), and `tests/routes/eveningWebkit.test.mjs` holds
   the evening.
 - Never loosen a test or raise a timeout.
+- The route walks run in three lanes (`tests/helpers/lanes.mjs`): a new walk
+  file goes in the shortest lane and takes a port no other walk uses.
 - No em dash, en dash or hyphen as punctuation, in copy, comments or commit
   messages.
 - Layout: no line break may leave one word or a few words alone on the next
@@ -170,6 +172,53 @@ sent. The kind of income must never reach a landlord: the report page, the
 PDF, the pasted text and the snapshot they are built from carry the amount
 alone (`lib/parties.js` landlordPartyFacts, landlordFacts;
 `tests/incomeKindLandlord.test.mjs`).
+
+## Rentletter checks (consent, credits, the founder's calls)
+
+A realtor spends one credit to ask Rentletter to phone the employer and the
+previous landlord an applicant listed. The founder office makes the calls and
+records the answers. What was confirmed shows on the applicant and on the
+landlord's report (`lib/verification`, `pages/api/verification`,
+`components/verification`, `pages/admin/checks.js`, `db/036-verification.sql`).
+
+- Consent first. The words and their version are `CONSENT_TEXT` and
+  `CONSENT_VERSION` in `lib/verification/consent.js`; change them together. The
+  box on the apply form starts unticked, is optional, and nothing about
+  applying reads it. A consent is stored with its version, its moment and its
+  application, and the only change it ever takes is being withdrawn, once.
+- The tenant withdraws from their profile (Withdraw consent, a button with a
+  confirm step). That stops any check that has not finished, returns its
+  credit and tells the realtor. A finished check stays on record.
+- Credits are an append only ledger (`credit_ledger`): a grant, a check
+  requested or a refund. No row is ever updated or deleted; the database
+  refuses both. The balance is the sum of the rows whose grant has not expired.
+- One request is one check and one credit, decided in the database under a
+  lock on the realtor's row (`request_verification_check`), never only in the
+  browser. Only the confirm sheet's own button spends. Refunds (could not
+  complete, tenant withdrew) are made by a database trigger and nowhere else.
+- Never ask, record or show an amount of income, the kind of income or a
+  document type anywhere in a check: not in a question, a script, an answer, a
+  note, the founder's screen, the realtor's result or the landlord's report.
+  No call is recorded and there is no recording feature of any kind.
+- The founder's routes (`pages/api/verification/office.js`) open only to the
+  founder's own session (`requireAdmin`). Answers and attempts are written
+  nowhere else, and a finished check, its answers and its attempts never change.
+- The landlord's report says plain facts under the heading Confirmed by
+  Rentletter, frozen in the sent report's snapshot exactly as they were. It is
+  never called verified and never uses the colour, the icon or the place of
+  the realtor's own Employer confirmed or of any verified label: it is its own
+  block on the ink instrument surface, with no tick and no red
+  (`tests/verificationReport.test.mjs`). A check never changes Fit or the
+  verified label.
+- The realtor is told when a check is done, could not complete or the tenant
+  withdrew: an event in the bell's History, an item in its Next list (asked for
+  by the bell itself, so the dashboard's load keeps its query count) and one
+  email. The founder gets one email for each new request, at the address in
+  `VERIFICATION_EMAIL_TO` (`KPI_EMAIL_TO` when unset), never written in code.
+- Ask for consent sends the tenant one email an application in 24 hours.
+- Before `db/036-verification.sql` has run, every part of this stays hidden
+  and the server logs one line (`lib/verification/store.js`).
+- New copy here never says "Ontario and BC".
 
 ## Trent (the voice helper)
 
@@ -197,6 +246,11 @@ the listing form and the dashboard's Listings view.
   confirm action (it rings the control and waits for the realtor's own tap),
   and opens only the routes in `ROUTES`. New listing is not a confirm action:
   Trent presses it and carries the same request on in the form.
+- Trent never asks for a Rentletter check and never confirms one: the ids of
+  Request Rentletter check and of the confirm that spends the credit are on
+  `NEVER_PRESS` in `lib/trent/rules.js`. An id on that list never leaves the
+  page, and a call for it is dropped by the checks the server and the browser
+  both run, whatever the screen says of it.
 - Trent never says that Rentletter or Trent verified anything. Nothing of a
   turn is logged or stored; the turns live in the page's memory.
 - Ears, in this order (`listen` in `lib/trent/speech.js`): a recording sent to
@@ -246,7 +300,8 @@ the listing form and the dashboard's Listings view.
   No green, amber or gold token exists (`tests/noGreenAmber.test.mjs`);
   everywhere else a done state is ink or the red tick.
 - Instrument surfaces (`#101012` family in `components/theme.js`): ink-black
-  panels reserved for AI/verification/live-data moments; paper = human,
+  panels reserved for AI/verification/live-data moments (the founder office,
+  and Confirmed by Rentletter on the applicant and on the landlord's report); paper = human,
   instrument = machine, red = signal between them
 - Identity: paper/ink/red, editorial confidence. Time-magazine-style red bar
   wordmark; the red tick-mark motif is the score/divider language (see

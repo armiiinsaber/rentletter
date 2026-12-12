@@ -13,7 +13,7 @@
 // what the founder types: there is no recording and no way to make one.
 // Same admin session and shell as the other office pages; every request goes through
 // /api/verification/office, which refuses anyone without the founder's session.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { isAdmin } from '../../lib/adminAuth';
 import { C } from '../../components/theme';
@@ -212,15 +212,21 @@ function CheckScreen({ id, onBack, onSignedOut }) {
   const [attempt, setAttempt] = useState({ employer: { outcome: '', note: '' }, landlord: { outcome: '', note: '' } });
   const [finish, setFinish] = useState(null); // 'done' | 'could_not_complete'
   const [reason, setReason] = useState('');
-  const load = useCallback(async () => {
+  // The parent hands a new onSignedOut each time it draws; held in a ref so the first read below
+  // runs once a check, and never again over what the founder is typing.
+  const signedOut = useRef(onSignedOut); signedOut.current = onSignedOut;
+  // keep: after a save, the check itself is read again (its state, its attempts) and what the
+  // founder has typed since stays as typed, so a field filled during the save is never undone.
+  const load = useCallback(async (keep = false) => {
     const { r, j } = await adminFetch(`${API}?view=check&id=${encodeURIComponent(id)}`);
-    if (r && r.status === 401) { onSignedOut(); return; }
+    if (r && r.status === 401) { signedOut.current(); return; }
     if (!r || !r.ok) { setErr((j && j.error) || 'Could not load.'); setState('error'); return; }
     setC(j);
+    if (keep === true) { setState('ready'); return; }
     setPhones({ employer: { phone: j.employer.phone || '', source: j.employer.source || 'independent' }, landlord: { phone: j.landlord.phone || j.landlord.given || '', source: j.landlord.source || (j.landlord.given ? 'applicant' : 'independent') } });
     setAnswers(Object.fromEntries((j.answers || []).map((a) => [a.question, a.answer])));
     setState('ready');
-  }, [id, onSignedOut]);
+  }, [id]);
   useEffect(() => { load(); }, [load]);
   const act = async (label, body) => {
     if (busy) return false;
@@ -265,7 +271,7 @@ function CheckScreen({ id, onBack, onSignedOut }) {
                 </select>
               </label>
             </div>
-            {!closed ? <div className="ck-actions"><button type="button" className="ad-btn secondary sm" data-check-save-phone="" disabled={!!busy} onClick={async () => { if (await act(`phone:${party}`, { action: 'phone', party, phone: ph.phone, source: ph.source })) load(); }}>{busy === `phone:${party}` ? 'Saving' : 'Save number'}</button></div> : null}
+            {!closed ? <div className="ck-actions"><button type="button" className="ad-btn secondary sm" data-check-save-phone="" disabled={!!busy} onClick={async () => { if (await act(`phone:${party}`, { action: 'phone', party, phone: ph.phone, source: ph.source })) load(true); }}>{busy === `phone:${party}` ? 'Saving' : 'Save number'}</button></div> : null}
             <div className="ck-label">Call script</div>
             <p className="ck-line">{script.opening}</p>
             <ol className="ck-script">{script.questions.map((q) => <li key={q}>{q}</li>)}</ol>
@@ -283,7 +289,7 @@ function CheckScreen({ id, onBack, onSignedOut }) {
                   </label>
                   <label className="ck-field"><span>Short note</span><input className="ad-input" value={at.note} maxLength={300} onChange={(e) => setAttempt((x) => ({ ...x, [party]: { ...at, note: e.target.value } }))} data-check-note="" /></label>
                 </div>
-                <div className="ck-actions"><button type="button" className="ad-btn secondary sm" data-check-log="" disabled={!at.outcome || !!busy} onClick={async () => { if (await act(`attempt:${party}`, { action: 'attempt', party, outcome: at.outcome, note: at.note })) { setAttempt((x) => ({ ...x, [party]: { outcome: '', note: '' } })); load(); } }}>{busy === `attempt:${party}` ? 'Logging' : 'Log attempt'}</button></div>
+                <div className="ck-actions"><button type="button" className="ad-btn secondary sm" data-check-log="" disabled={!at.outcome || !!busy} onClick={async () => { if (await act(`attempt:${party}`, { action: 'attempt', party, outcome: at.outcome, note: at.note })) { setAttempt((x) => ({ ...x, [party]: { outcome: '', note: '' } })); load(true); } }}>{busy === `attempt:${party}` ? 'Logging' : 'Log attempt'}</button></div>
               </>
             ) : null}
             <div className="ck-label">Answers</div>
@@ -299,7 +305,7 @@ function CheckScreen({ id, onBack, onSignedOut }) {
                 </label>
               ))}
             </div>
-            {!closed ? <div className="ck-actions"><button type="button" className="ad-btn secondary sm" data-check-save-answers="" disabled={!!busy} onClick={async () => { if (await act(`answers:${party}`, { action: 'answers', answers: Object.fromEntries(QUESTIONS[party].map((q) => [q.key, answers[q.key] || ''])) })) load(); }}>{busy === `answers:${party}` ? 'Saving' : 'Save answers'}</button></div> : null}
+            {!closed ? <div className="ck-actions"><button type="button" className="ad-btn secondary sm" data-check-save-answers="" disabled={!!busy} onClick={async () => { if (await act(`answers:${party}`, { action: 'answers', answers: Object.fromEntries(QUESTIONS[party].map((q) => [q.key, answers[q.key] || ''])) })) load(true); }}>{busy === `answers:${party}` ? 'Saving' : 'Save answers'}</button></div> : null}
           </section>
         );
       })}

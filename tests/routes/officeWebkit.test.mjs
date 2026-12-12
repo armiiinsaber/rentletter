@@ -207,7 +207,7 @@ const TAB_ROW = () => {
     firstAtStart: start[0].left, lastAtEnd: end[end.length - 1].right,
   };
 };
-const TABS = ['Realtors', 'Updates', 'CRM', 'Promos', 'Brokerages', 'Mockups'];
+const TABS = ['Realtors', 'Updates', 'CRM', 'Checks', 'Promos', 'Brokerages', 'Mockups'];
 // The prospect list as db/027 writes it (the real file in PGlite: /__fake/office?crm=after), by priority.
 const PROSPECTS = [['Property.ca', 'B', 'to_contact'], ['Baytree Real Estate Inc.', 'B', 'to_contact'], ['Buttonwood Property Management', 'A', 'to_contact'], ['RE/MAX Plus City, GTA Landlord', 'A', 'to_contact'], ['BREL (getwhatyouwant.ca)', 'B', 'to_contact'], ['DASH Property Management', 'C', 'to_contact'], ['Lionheart Property Management', 'C', 'to_contact'], ['Right At Home Realty', 'B', 'intro_drafted'], ['Sotheby\'s International Realty Canada', 'D', 'intro_drafted'], ['Qterra', 'A', 'parked'], ['FirstService Residential', 'D', 'parked'], ['Royal York Property Management', 'A', 'watch']];
 const records = (page) => page.locator('[data-crm-list] [data-record]').evaluateAll((els) => els.map((e) => ({ name: e.querySelector('.crm-ag-name').textContent, category: e.querySelector('[data-category]')?.dataset.category || null, status: e.querySelector('[data-status]')?.dataset.status || null, priority: e.dataset.priority })));

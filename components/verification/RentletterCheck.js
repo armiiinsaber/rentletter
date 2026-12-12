@@ -45,7 +45,13 @@ export const CHECK_COPY = Object.freeze({
   ask: 'Ask for consent',
   asked: (first) => `Asked. ${first} got one email with a link to the consent box.`,
   sheetTitle: (name) => `Request a Rentletter check on ${name}?`,
-  sheetWhat: 'Rentletter calls the employer and the previous landlord this applicant listed. We confirm that they work there now, their start date, their role, and full time or part time. We confirm the dates they rented, whether rent was paid on time, whether proper notice was given, and whether the landlord would rent to them again. We never ask about income.',
+  // What will be checked, a short paragraph each: none runs long enough to end on a stray line.
+  sheetWhat: Object.freeze([
+    'Rentletter calls the employer and the previous landlord this applicant listed.',
+    'With the employer we confirm that they work there now, their start date, their role, and full time or part time.',
+    'With the landlord we confirm the dates they rented, whether rent was paid on time, whether proper notice was given, and whether they would rent to them again.',
+    'We never ask about income.',
+  ]),
   confirm: 'Use 1 credit',
   cancel: 'Cancel',
   requested: 'Rentletter has the request. You will get a notice and an email when the check is done.',
@@ -156,8 +162,8 @@ export default function RentletterCheck({ applicant, credits, onChanged }) {
       <Sheet open={sheet} onClose={() => { if (!busy) setSheet(false); }} role="alertdialog" label={CHECK_COPY.sheetTitle(name)} busy={!!busy} maxWidth={480}>
         <div data-rentletter-sheet="" style={{ padding: '4px 20px 20px' }}>
           <h3 data-sheet-drag="" style={{ fontSize: 18, fontWeight: 800, color: C.ink, letterSpacing: '-0.015em', marginBottom: 8, textWrap: 'balance' }}>{noWidow(CHECK_COPY.sheetTitle(name))}</h3>
-          <p style={{ fontSize: 14, color: C.inkSoft, lineHeight: 1.55, marginBottom: 12, textWrap: 'balance' }}>{noWidow(CHECK_COPY.sheetWhat)}</p>
-          <p data-rentletter-remaining="" style={{ fontSize: 14, color: C.ink, fontWeight: 600, lineHeight: 1.55, marginBottom: 18, textWrap: 'balance' }}>{noWidow(remainingLine(balance))}</p>
+          {CHECK_COPY.sheetWhat.map((para) => <p key={para} style={{ fontSize: 14, color: C.inkSoft, lineHeight: 1.55, marginBottom: 8, textWrap: 'balance' }}>{noWidow(para)}</p>)}
+          <p data-rentletter-remaining="" style={{ fontSize: 14, color: C.ink, fontWeight: 600, lineHeight: 1.55, margin: '12px 0 18px', textWrap: 'balance' }}>{noWidow(remainingLine(balance))}</p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {/* The one control that spends the credit. A direct hit only (lib/motion.js), and never Trent's. */}
             <button type="button" data-destructive="" data-trent="listing.confirmCheck" data-rentletter-confirm="" onClick={confirm} disabled={!!busy} autoFocus
