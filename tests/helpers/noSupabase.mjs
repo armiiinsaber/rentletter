@@ -16,36 +16,28 @@
 // (guard.answered); noSupabaseLeft then also asserts that no request for a Google map host left.
 // Google's speech and text to speech hosts (GOOGLE_VOICE_HOSTS) are stopped the same way and
 // counted with them: a browser never asks them at all, since Trent's voice goes through our server.
-// Google's font hosts (tests/helpers/fontHosts.mjs GOOGLE_FONT_HOSTS) are stopped too, and no walk
-// may answer them: the app serves every font itself (public/fonts), so a page that still asks
-// fonts.googleapis.com or fonts.gstatic.com for anything fails noSupabaseLeft, stopped or not,
-// instead of drawing a font that depends on the network.
+// Google's font hosts are stopped and checked for every walk's browser in tests/helpers/browsers.mjs,
+// not here, so a request for one is counted once.
 import assert from 'node:assert/strict';
 import { isGoogleMapHost, isGoogleVoiceHost } from './realServices.mjs';
-import { isGoogleFontHost } from './fontHosts.mjs';
 
 const isGoogle = (h) => isGoogleMapHost(h) || isGoogleVoiceHost(h);
 
 const HOST = /(^|\.)supabase\.co$/i;
 const hostOf = (url) => { try { return new URL(url).hostname; } catch (e) { return ''; } };
-// The page a request came from; a service worker's request has no frame, and asking throws.
-const askedFrom = (r) => { try { return r.frame().url(); } catch (e) { return 'a service worker'; } };
 
 export async function blockSupabase(ctx) {
   const seen = []; const kept = new Set();
-  const google = []; const fonts = [];
-  ctx.on('request', (r) => { const h = hostOf(r.url()); if (HOST.test(h)) seen.push(r); else if (isGoogle(h)) google.push(r); else if (isGoogleFontHost(h)) fonts.push(r); });
+  const google = [];
+  ctx.on('request', (r) => { const h = hostOf(r.url()); if (HOST.test(h)) seen.push(r); else if (isGoogle(h)) google.push(r); });
   await ctx.route(/supabase\.co\//, (route) => { kept.add(route.request()); return route.abort(); });
   await ctx.route((url) => isGoogle(url.hostname), (route) => { kept.add(route.request()); return route.abort(); });
-  await ctx.route((url) => isGoogleFontHost(url.hostname), (route) => route.abort());
   const guard = {
     answered: (request) => { kept.add(request); },
     left: () => seen.filter((r) => !kept.has(r)).map((r) => `${r.method()} ${hostOf(r.url())}${new URL(r.url()).pathname}`),
     stopped: () => seen.filter((r) => kept.has(r)).length,
     googleLeft: () => google.filter((r) => !kept.has(r)).map((r) => `${r.method()} ${hostOf(r.url())}${new URL(r.url()).pathname}`),
     googleKept: () => google.filter((r) => kept.has(r)).length,
-    // Every request a page made for a Google font host, stopped or not: there should be none.
-    fontsAsked: () => fonts.map((r) => `${r.method()} ${hostOf(r.url())}${new URL(r.url()).pathname} from ${askedFrom(r)}`),
   };
   ctx.__noSupabase = guard;
   return guard;
@@ -56,5 +48,4 @@ export function noSupabaseLeft(ctx, tag = '') {
   assert.ok(guard, `${tag}: the context stops supabase.co requests (blockSupabase)`);
   assert.deepEqual(guard.left(), [], `${tag}: no request left the browser for a supabase.co host`);
   assert.deepEqual(guard.googleLeft(), [], `${tag}: no request left the browser for a Google map, places or speech host`);
-  assert.deepEqual(guard.fontsAsked(), [], `${tag}: no page asked a Google font host for anything; every font is served from public/fonts`);
 }

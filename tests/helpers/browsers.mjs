@@ -4,6 +4,7 @@
 // on this machine, as before.
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { isGoogleFontHost } from './fontHosts.mjs';
 
 let pw = null; try { pw = await import('playwright-core'); } catch (e) { pw = null; }
 let version = '';
@@ -28,11 +29,38 @@ function zoned(browser) {
   browser.__rlZoned = true;
   return browser;
 }
+// EVERY WALK'S BROWSER STOPS GOOGLE'S FONT HOSTS, and a walk whose page asked one fails. The app
+// serves every font itself (public/fonts, tests/helpers/fontHosts.mjs), so a page that still asks
+// fonts.googleapis.com or fonts.gstatic.com would draw a font that depends on the network. Each
+// context a launched browser opens, and each page opened straight from it, stops both hosts and
+// writes down every request a page made for them; closing that context, or the browser, fails with
+// the list when there is one, after the close itself. A layer of its own over zoned, wrapped once.
+const FONT_HOSTS = /^https?:\/\/fonts\.(googleapis|gstatic)\.com(:\d+)?\//i;
+const where = (url) => { try { const u = new URL(url); return u.hostname + u.pathname; } catch (e) { return String(url); } };
+const fontsAsked = (asked) => new Error(`A page asked a Google font host: ${asked.join(', ')}. Every font is served by the app itself (public/fonts).`);
+async function fontsStopped(ctx) {
+  if (!ctx || ctx.__rlFonts) return ctx;
+  const asked = []; ctx.__rlFonts = asked;
+  ctx.on('request', (r) => { let host = ''; try { host = new URL(r.url()).hostname; } catch (e) { host = ''; } if (isGoogleFontHost(host)) asked.push(`${r.method()} ${where(r.url())}`); });
+  await ctx.route(FONT_HOSTS, (route) => route.abort());
+  const close = ctx.close.bind(ctx);
+  ctx.close = async (options) => { const list = asked.splice(0); await close(options); if (list.length) throw fontsAsked(list); };
+  return ctx;
+}
+function fontsGuarded(browser) {
+  if (!browser || browser.__rlFonts) return browser;
+  const newContext = browser.newContext.bind(browser); const newPage = browser.newPage.bind(browser); const close = browser.close.bind(browser);
+  browser.newContext = async (options) => fontsStopped(await newContext(options));
+  browser.newPage = async (options) => { const page = await newPage(options); await fontsStopped(page.context()); return page; };
+  browser.close = async (options) => { const list = browser.contexts().flatMap((c) => (c.__rlFonts ? c.__rlFonts.splice(0) : [])); await close(options); if (list.length) throw fontsAsked(list); };
+  browser.__rlFonts = true;
+  return browser;
+}
 if (pw) {
   for (const engine of [pw.webkit, pw.chromium, pw.firefox]) {
     if (!engine || engine.__rlZoned) continue;
     const launch = engine.launch.bind(engine);
-    engine.launch = async (options) => zoned(await launch(options));
+    engine.launch = async (options) => fontsGuarded(zoned(await launch(options)));
     engine.__rlZoned = true;
   }
 }
