@@ -13,7 +13,7 @@
 // what the founder types: there is no recording and no way to make one.
 // Same admin session and shell as the other office pages; every request goes through
 // /api/verification/office, which refuses anyone without the founder's session.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { isAdmin } from '../../lib/adminAuth';
 import { C } from '../../components/theme';
@@ -34,6 +34,14 @@ const API = '/api/verification/office';
 const stamp = (iso) => (iso ? new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Toronto' }) : '');
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Toronto' }) : 'None');
 const send = (body) => adminFetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, { retry5xx: 0 });
+// An answer from the server can arrive while the founder is typing. React treats an update made
+// while a key is being handled as urgent and draws it at once, before it has read that key: the
+// field was drawn again with what it held before the key, and the key was lost (a note typed as a
+// read of the screen landed came back empty, and was saved empty). Everything an answer changes is
+// drawn as a transition, which waits until the key has been read. The office walk
+// (tests/routes/verifyOfficeWebkit.test.mjs) lets a held read go from inside the key that types a
+// note, and reads the note back.
+const answered = (fn) => startTransition(fn);
 
 export default function Checks() {
   const router = useRouter();
@@ -46,13 +54,15 @@ export default function Checks() {
   const [err, setErr] = useState('');
   const load = useCallback(async () => {
     const [q, m, o] = await Promise.all([adminFetch(`${API}?view=queue`), adminFetch(`${API}?view=metrics`), adminFetch('/api/admin/overview')]);
-    if ([q, m].some((x) => x.r && x.r.status === 401)) { setState('signedout'); return; }
-    if (!q.r || !q.r.ok || !m.r || !m.r.ok) { setErr((q.j && q.j.error) || (m.j && m.j.error) || 'Could not load.'); setState('error'); return; }
-    if (q.j.migration) setMigration(q.j.migration);
-    if (!q.j.ready || !m.j.ready) { setState('migration'); return; }
-    setQueue(q.j.checks || []); setMetrics(m.j);
-    setRealtors(o.r && o.r.ok && Array.isArray(o.j.realtors) ? o.j.realtors.map((r) => ({ id: r.id, name: r.name || r.email || 'A realtor', email: r.email || '' })) : []);
-    setState('ready');
+    answered(() => {
+      if ([q, m].some((x) => x.r && x.r.status === 401)) { setState('signedout'); return; }
+      if (!q.r || !q.r.ok || !m.r || !m.r.ok) { setErr((q.j && q.j.error) || (m.j && m.j.error) || 'Could not load.'); setState('error'); return; }
+      if (q.j.migration) setMigration(q.j.migration);
+      if (!q.j.ready || !m.j.ready) { setState('migration'); return; }
+      setQueue(q.j.checks || []); setMetrics(m.j);
+      setRealtors(o.r && o.r.ok && Array.isArray(o.j.realtors) ? o.j.realtors.map((r) => ({ id: r.id, name: r.name || r.email || 'A realtor', email: r.email || '' })) : []);
+      setState('ready');
+    });
   }, []);
   useEffect(() => { load(); }, [load]);
   const open = (id) => router.push(id ? `/admin/checks?id=${encodeURIComponent(id)}` : '/admin/checks', undefined, { shallow: true });
@@ -140,12 +150,14 @@ function Grant({ realtors, onDone, onSignedOut }) {
     if (busy) return;
     setBusy(label); setErr(''); setNote('');
     const { r, j } = await send({ action: 'grant', profileId: who, amount: Number(n), days: d === '' || d == null ? null : Number(d) });
-    setBusy('');
-    if (r && r.status === 401) { onSignedOut(); return; }
-    if (!r || !r.ok) { setErr((j && j.error) || 'That did not save.'); return; }
-    const name = (realtors.find((x) => x.id === who) || {}).name || 'the realtor';
-    setNote(`Granted ${n} ${Number(n) === 1 ? 'credit' : 'credits'} to ${name}${d === '' || d == null ? ', with no end date' : `, ending in ${d} days`}.`);
-    setAmount(''); setDays(''); onDone();
+    answered(() => {
+      setBusy('');
+      if (r && r.status === 401) { onSignedOut(); return; }
+      if (!r || !r.ok) { setErr((j && j.error) || 'That did not save.'); return; }
+      const name = (realtors.find((x) => x.id === who) || {}).name || 'the realtor';
+      setNote(`Granted ${n} ${Number(n) === 1 ? 'credit' : 'credits'} to ${name}${d === '' || d == null ? ', with no end date' : `, ending in ${d} days`}.`);
+      setAmount(''); setDays(''); onDone();
+    });
   };
   return (
     <section aria-labelledby="ck-grant-h" data-checks-grant="">
@@ -219,23 +231,28 @@ function CheckScreen({ id, onBack, onSignedOut }) {
   // founder has typed since stays as typed, so a field filled during the save is never undone.
   const load = useCallback(async (keep = false) => {
     const { r, j } = await adminFetch(`${API}?view=check&id=${encodeURIComponent(id)}`);
-    if (r && r.status === 401) { signedOut.current(); return; }
-    if (!r || !r.ok) { setErr((j && j.error) || 'Could not load.'); setState('error'); return; }
-    setC(j);
-    if (keep === true) { setState('ready'); return; }
-    setPhones({ employer: { phone: j.employer.phone || '', source: j.employer.source || 'independent' }, landlord: { phone: j.landlord.phone || j.landlord.given || '', source: j.landlord.source || (j.landlord.given ? 'applicant' : 'independent') } });
-    setAnswers(Object.fromEntries((j.answers || []).map((a) => [a.question, a.answer])));
-    setState('ready');
+    answered(() => {
+      if (r && r.status === 401) { signedOut.current(); return; }
+      if (!r || !r.ok) { setErr((j && j.error) || 'Could not load.'); setState('error'); return; }
+      setC(j);
+      if (keep === true) { setState('ready'); return; }
+      setPhones({ employer: { phone: j.employer.phone || '', source: j.employer.source || 'independent' }, landlord: { phone: j.landlord.phone || j.landlord.given || '', source: j.landlord.source || (j.landlord.given ? 'applicant' : 'independent') } });
+      setAnswers(Object.fromEntries((j.answers || []).map((a) => [a.question, a.answer])));
+      setState('ready');
+    });
   }, [id]);
   useEffect(() => { load(); }, [load]);
   const act = async (label, body) => {
     if (busy) return false;
     setBusy(label); setErr('');
     const { r, j } = await send({ id, ...body });
-    setBusy('');
-    if (r && r.status === 401) { onSignedOut(); return false; }
-    if (!r || !r.ok) { setErr((j && j.error) || 'That did not save.'); return false; }
-    return true;
+    const ok = !!(r && r.ok);
+    answered(() => {
+      setBusy('');
+      if (r && r.status === 401) onSignedOut();
+      else if (!ok) setErr((j && j.error) || 'That did not save.');
+    });
+    return ok;
   };
   if (state === 'loading') return <Loader label="Loading the check" tone="ink" />;
   if (state === 'error' || !c) return <div className="ad-card ck-state" role="alert"><p>{err}</p><button type="button" className="ad-btn secondary" onClick={onBack}>Back to Checks</button></div>;
@@ -264,9 +281,9 @@ function CheckScreen({ id, onBack, onSignedOut }) {
             <p className="ck-line" data-check-contact="">{contact[party]}</p>
             <div className="ck-label">Phone number used</div>
             <div className="ck-fields two">
-              <label className="ck-field"><span>Number</span><input className="ad-input" inputMode="tel" value={ph.phone} disabled={closed} onChange={(e) => setPhones((p) => ({ ...p, [party]: { ...ph, phone: e.target.value } }))} placeholder="416 555 0100" data-check-phone="" /></label>
+              <label className="ck-field"><span>Number</span><input className="ad-input" inputMode="tel" value={ph.phone} disabled={closed} onChange={(e) => { const phone = e.target.value; setPhones((p) => ({ ...p, [party]: { ...(p[party] || ph), phone } })); }} placeholder="416 555 0100" data-check-phone="" /></label>
               <label className="ck-field"><span>Where it came from</span>
-                <select className="ad-input" value={ph.source} disabled={closed} onChange={(e) => setPhones((p) => ({ ...p, [party]: { ...ph, source: e.target.value } }))} data-check-source="">
+                <select className="ad-input" value={ph.source} disabled={closed} onChange={(e) => { const source = e.target.value; setPhones((p) => ({ ...p, [party]: { ...(p[party] || ph), source } })); }} data-check-source="">
                   {Object.entries(PHONE_SOURCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </select>
               </label>
@@ -282,14 +299,14 @@ function CheckScreen({ id, onBack, onSignedOut }) {
               <>
                 <div className="ck-fields two" style={{ marginTop: 10 }}>
                   <label className="ck-field"><span>How the call ended</span>
-                    <select className="ad-input" value={at.outcome} onChange={(e) => setAttempt((x) => ({ ...x, [party]: { ...at, outcome: e.target.value } }))} data-check-outcome="">
+                    <select className="ad-input" value={at.outcome} onChange={(e) => { const outcome = e.target.value; setAttempt((x) => ({ ...x, [party]: { ...x[party], outcome } })); }} data-check-outcome="">
                       <option value="">Choose</option>
                       {Object.entries(OUTCOMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                     </select>
                   </label>
-                  <label className="ck-field"><span>Short note</span><input className="ad-input" value={at.note} maxLength={300} onChange={(e) => setAttempt((x) => ({ ...x, [party]: { ...at, note: e.target.value } }))} data-check-note="" /></label>
+                  <label className="ck-field"><span>Short note</span><input className="ad-input" value={at.note} maxLength={300} onChange={(e) => { const note = e.target.value; setAttempt((x) => ({ ...x, [party]: { ...x[party], note } })); }} data-check-note="" /></label>
                 </div>
-                <div className="ck-actions"><button type="button" className="ad-btn secondary sm" data-check-log="" disabled={!at.outcome || !!busy} onClick={async () => { if (await act(`attempt:${party}`, { action: 'attempt', party, outcome: at.outcome, note: at.note })) { setAttempt((x) => ({ ...x, [party]: { outcome: '', note: '' } })); load(true); } }}>{busy === `attempt:${party}` ? 'Logging' : 'Log attempt'}</button></div>
+                <div className="ck-actions"><button type="button" className="ad-btn secondary sm" data-check-log="" disabled={!at.outcome || !!busy} onClick={async () => { if (await act(`attempt:${party}`, { action: 'attempt', party, outcome: at.outcome, note: at.note })) { answered(() => setAttempt((x) => ({ ...x, [party]: { outcome: '', note: '' } }))); load(true); } }}>{busy === `attempt:${party}` ? 'Logging' : 'Log attempt'}</button></div>
               </>
             ) : null}
             <div className="ck-label">Answers</div>
@@ -321,7 +338,7 @@ function CheckScreen({ id, onBack, onSignedOut }) {
       ) : null}
       {finish ? (
         <Sheet eyebrow="Finish the check" title={finish === 'done' ? `Mark the check on ${c.applicantName} done?` : `The check on ${c.applicantName} could not complete?`} onClose={() => !busy && setFinish(null)}
-          footer={<><button type="button" className="ad-btn secondary" disabled={!!busy} onClick={() => setFinish(null)}>Cancel</button><button type="button" className="ad-btn primary" data-check-finish-confirm="" disabled={!!busy || (finish === 'could_not_complete' && !reason.trim())} style={{ marginLeft: 'auto' }} onClick={async () => { if (await act('finish', { action: 'finish', result: finish, reason })) { setFinish(null); setReason(''); load(); } else setFinish(null); }}>{busy === 'finish' ? 'Saving' : finish === 'done' ? 'Mark done' : 'Return the credit'}</button></>}>
+          footer={<><button type="button" className="ad-btn secondary" disabled={!!busy} onClick={() => setFinish(null)}>Cancel</button><button type="button" className="ad-btn primary" data-check-finish-confirm="" disabled={!!busy || (finish === 'could_not_complete' && !reason.trim())} style={{ marginLeft: 'auto' }} onClick={async () => { if (await act('finish', { action: 'finish', result: finish, reason })) { answered(() => { setFinish(null); setReason(''); }); load(); } else answered(() => setFinish(null)); }}>{busy === 'finish' ? 'Saving' : finish === 'done' ? 'Mark done' : 'Return the credit'}</button></>}>
           {finish === 'done' ? <p className="ck-line">The realtor gets a notice and an email. The check then stays exactly as it is: its answers and attempts can no longer change.</p> : (
             <>
               <p className="ck-line" style={{ marginBottom: 12 }}>The realtor gets their credit back, a notice and an email with this one line. Say why in plain words, with no amount of money.</p>

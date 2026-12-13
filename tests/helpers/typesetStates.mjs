@@ -18,6 +18,8 @@
 //                 states, STATES unless given) at 390, calls measure(page, name, kind, widths) after
 //                 each, and answers the names that did not open; onContext(context, key) is called
 //                 once for each browser context it opens.
+import { blockSupabase, noSupabaseLeft } from './noSupabase.mjs';
+
 const wait = (p, ms = 400) => p.waitForTimeout(ms);
 const settle = async (p) => { await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await wait(p, 400); };
 export const open = async (p, path) => { await p.goto(path, { waitUntil: 'load', timeout: 60000 }); await settle(p); };
@@ -975,7 +977,7 @@ export const STATES = [
 // each state and each step. Answers [{ name, error }] for the states that did not open.
 export async function sweep({ browser, bases, states = STATES, contextOptions, concurrency = 4, measure, onContext }) {
   const ctx = {};
-  for (const [k, base] of Object.entries(bases)) { ctx[k] = await browser.newContext({ ...contextOptions, baseURL: base }); await ctx[k].route(/supabase\.co\//, (r) => r.abort()); if (onContext) await onContext(ctx[k], k); }
+  for (const [k, base] of Object.entries(bases)) { ctx[k] = await browser.newContext({ ...contextOptions, baseURL: base }); await blockSupabase(ctx[k]); if (onContext) await onContext(ctx[k], k); }
   const failed = [];
   const one = async (s) => {
     const key = s.server === 'on' ? 'on' : 'off';
@@ -997,6 +999,8 @@ export async function sweep({ browser, bases, states = STATES, contextOptions, c
   await pool(rest.filter((s) => s.phase === 'write'), concurrency);
   await on;
   await pool(rest.filter((s) => s.phase === 'alone'), 1);
+  // No page asked supabase.co, Google's map, speech or font hosts (tests/helpers/noSupabase.mjs).
+  for (const [k, c] of Object.entries(ctx)) noSupabaseLeft(c, `the wrapped text walk, billing ${k}`);
   for (const c of Object.values(ctx)) await c.close();
   return failed;
 }

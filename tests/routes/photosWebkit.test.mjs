@@ -29,6 +29,7 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { takeTurn, giveTurn, leaveTurn, onStuck, walkStep, START_TIMEOUT, STOP_TIMEOUT } from '../helpers/devServer.mjs';
 import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } from '../helpers/browsers.mjs';
 import { reap } from '../helpers/reap.mjs';
+import { blockSupabase, noSupabaseLeft } from '../helpers/noSupabase.mjs';
 import { MEASURE_SOURCE } from '../helpers/measureLines.mjs';
 import { INVITE_TOKEN } from './fixture.mjs';
 import { jpegMetadata, TOO_LARGE_MESSAGE, MAX_SOURCE_BYTES } from '../../lib/listingPhotos.js';
@@ -86,7 +87,7 @@ function jpegSize(b) { let at = 2; while (at + 9 < b.length && b[at] === 0xff) {
 
 const context = async (browser, width, height, { phone = false, dark = false, standalone = false } = {}) => {
   const ctx = await browser.newContext({ baseURL: BASE, viewport: { width, height }, serviceWorkers: 'block', ...(phone ? { userAgent: UA, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : {}) });
-  await ctx.route(/supabase\.co\//, (r) => r.abort());
+  await blockSupabase(ctx); // supabase.co, Google's map, speech and font hosts (tests/helpers/noSupabase.mjs)
   if (dark) await ctx.addInitScript(() => { try { window.localStorage.setItem('rl-theme', 'dark'); } catch (e) { /* none */ } });
   // The installed app, as iOS sets it.
   if (standalone) await ctx.addInitScript(() => { Object.defineProperty(window.navigator, 'standalone', { get: () => true, configurable: true }); });
@@ -103,6 +104,10 @@ const NEW_WORDS = /pg-|lf-help|lf-hint|lf-err|lf-after|lf-static|lg-|mp-p/;
 const orphans = async (page) => (await page.evaluate(MEASURE_SOURCE)).orphans.filter((o) => NEW_WORDS.test(o));
 const openEdit = async (page) => {
   await page.goto('/listing/L1', { waitUntil: 'load', timeout: 120000 });
+  // The listing is on screen from the server before its controls are live, and a press that comes
+  // then is lost: press Edit once the page has landed (html[data-landed], set once the page is live
+  // and nothing is on its way, components/nav/RouteFrame.js).
+  await page.locator('html[data-landed]').waitFor({ state: 'attached', timeout: 60000 });
   await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
   await page.locator('[data-listing-form]').waitFor({ timeout: 60000 });
   await page.locator('[data-photo-grid]').waitFor({ timeout: 30000 });
@@ -266,7 +271,7 @@ async function formWalk(browser, tag) {
   await page.goto('/dashboard', { waitUntil: 'load', timeout: 120000 }); await page.waitForTimeout(800);
   assert.match(await page.locator('body').textContent(), /Private room/, `${tag}: and so does its card`);
   assert.deepEqual(errors.filter((e) => !/Load failed|cancelled/i.test(e)), [], `${tag}: no page error`);
-  await ctx.close();
+  noSupabaseLeft(ctx, tag); await ctx.close();
 }
 
 // ── a phone: the long press drag, the apply page, the viewer ────────────────────────────────────
@@ -322,7 +327,7 @@ async function phoneWalk(browser, tag) {
     const wide = await page.evaluate(() => [...document.querySelectorAll('[data-listing-form] .lf-chip')].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim()));
     assert.deepEqual(wide, [], `${tag}: no choice is cut off at ${width}`);
   }
-  await ctx.close();
+  noSupabaseLeft(ctx, tag); await ctx.close();
 
   // The apply page: the cover first, the rest lazily, nothing moving while they load.
   const actx = await context(browser, 390, 844, { phone: true }); const apply = await actx.newPage();
@@ -385,7 +390,7 @@ async function phoneWalk(browser, tag) {
   await apply.locator('[data-viewer-close]').tap(); await viewer.waitFor({ state: 'detached', timeout: 10000 }); await apply.waitForTimeout(150); // the focus goes back on the next frame
   assert.ok(await apply.evaluate(() => document.activeElement && document.activeElement.hasAttribute('data-gallery-cover')), `${tag}: Close gives the focus back to the photo`);
   assert.equal(await apply.evaluate(() => document.documentElement.style.overflow), '', `${tag}: and the page scrolls again`);
-  await actx.close();
+  noSupabaseLeft(actx, tag); await actx.close();
 
   // The installed app: the page never zooms, the viewer still zooms its photo.
   const sctx = await context(browser, 390, 844, { phone: true, standalone: true }); const sapp = await sctx.newPage();
@@ -433,7 +438,7 @@ async function phoneWalk(browser, tag) {
   }
   assert.equal(await pageScale(), 1, `${appTag}: the page at scale 1 throughout`);
   await sapp.locator('[data-viewer-close]').tap(); await sapp.locator('[data-photo-viewer]').waitFor({ state: 'detached', timeout: 10000 });
-  await sctx.close();
+  noSupabaseLeft(sctx, tag); await sctx.close();
 
   // No photos: no gallery, and the banner is where it always was.
   await fake('/__fake/photos?listing=L1&n=0');
@@ -444,7 +449,7 @@ async function phoneWalk(browser, tag) {
   await fake('/__fake/state?details=0');
   await none.reload({ waitUntil: 'load' }); await none.locator('.mp-ink').waitFor({ timeout: 60000 }); await none.waitForTimeout(500);
   assert.equal(await none.evaluate(() => Math.round(document.querySelector('.mp-ink').getBoundingClientRect().top + window.scrollY)), withNone, `${tag}: the page is the same as before db/028`);
-  await nctx.close();
+  noSupabaseLeft(nctx, tag); await nctx.close();
   assert.deepEqual(errors.filter((e) => !/Load failed|cancelled/i.test(e)), [], `${tag}: no page error`);
 }
 
@@ -478,7 +483,7 @@ async function createWalk(browser, tag) {
   assert.deepEqual(made.slice(-2).map((p) => p.position), [0, 1], `${tag}: in the order of the grid`);
   await page.getByRole('button', { name: 'Done', exact: true }).click(); await page.waitForTimeout(600);
   assert.match(await page.locator('body').textContent(), /6 bed/, `${tag}: its card says 6 bed`);
-  await ctx.close();
+  noSupabaseLeft(ctx, tag); await ctx.close();
 
   // Before db/028: no type, no bathrooms, no photos; pets and Advanced settings as after; it saves.
   await fake('/__fake/state?details=0&unit=reset&listing=L1');
@@ -493,7 +498,7 @@ async function createWalk(browser, tag) {
   await old.locator('[data-listing-form]').waitFor({ state: 'detached', timeout: 30000 }).catch(() => old.locator('[data-listing-form]').waitFor({ state: 'hidden', timeout: 5000 }));
   await old.waitForTimeout(500);
   assert.match(await old.locator('body').textContent(), /3 bed/, `${tag}: and it saves as before`);
-  await octx.close();
+  noSupabaseLeft(octx, tag); await octx.close();
   assert.deepEqual(errors.filter((e) => !/Load failed|cancelled/i.test(e)), [], `${tag}: no page error`);
 }
 
@@ -512,14 +517,14 @@ async function darkShots(browser, tag) {
     await page.goto(`/apply/${INVITE_TOKEN}`, { waitUntil: 'load', timeout: 120000 }); await page.locator('[data-listing-gallery]').waitFor({ timeout: 60000 }); await page.waitForTimeout(1200);
     await shot(page, `${tag}-${width}-dark-apply`);
     await page.locator('[data-gallery-cover]').click(); await page.locator('[data-photo-viewer]').waitFor({ timeout: 15000 }); await page.waitForTimeout(600); await shot(page, `${tag}-${width}-dark-viewer`);
-    await ctx.close();
+    noSupabaseLeft(ctx, tag); await ctx.close();
   }
   // The light apply page and viewer at 1280, which the walks above do not visit.
   const ctx = await context(browser, 1280, 900); const page = await ctx.newPage();
   await page.goto(`/apply/${INVITE_TOKEN}`, { waitUntil: 'load', timeout: 120000 }); await page.locator('[data-listing-gallery]').waitFor({ timeout: 60000 }); await page.waitForTimeout(1200);
   await shot(page, `${tag}-1280-apply`);
   await page.locator('[data-gallery-cover]').click(); await page.locator('[data-photo-viewer]').waitFor({ timeout: 15000 }); await page.waitForTimeout(600); await shot(page, `${tag}-1280-viewer`);
-  await ctx.close();
+  noSupabaseLeft(ctx, tag); await ctx.close();
 }
 
 async function walk(type, launch, tag) {

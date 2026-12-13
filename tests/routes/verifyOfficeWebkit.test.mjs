@@ -22,6 +22,7 @@ import { fakeBuild } from '../helpers/fakeBuild.mjs';
 import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } from '../helpers/browsers.mjs';
 import { reap } from '../helpers/reap.mjs';
 import { readPage, pageProblems } from '../helpers/textLines.mjs';
+import { blockSupabase, noSupabaseLeft } from '../helpers/noSupabase.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 const PORT = 3212; const BASE = process.env.VERIFY_OFFICE_BASE || `http://localhost:${PORT}`;
@@ -74,7 +75,7 @@ async function walk(engine, launch, tag) {
     const session = decodeURIComponent(/rl_admin=([^;]+)/.exec(login.headers.get('set-cookie') || '')[1]);
     const context = async (width, founder) => {
       const ctx = await browser.newContext({ baseURL: BASE, viewport: { width, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
-      await ctx.route(/supabase\.co\//, (r) => r.abort());
+      await blockSupabase(ctx); // supabase.co, Google's map, speech and font hosts (tests/helpers/noSupabase.mjs)
       if (founder) await ctx.addCookies([{ name: 'rl_admin', value: session, url: BASE, httpOnly: true, sameSite: 'Strict' }]);
       return ctx;
     };
@@ -95,7 +96,7 @@ async function walk(engine, launch, tag) {
     await open(stranger, '/admin/checks');
     assert.match(new URL(stranger.url()).pathname + new URL(stranger.url()).search, /^\/admin\?next=(%2F|\/)admin(%2F|\/)checks$/, `${tag}: without the founder's session the page goes to the office sign in`);
     assert.equal(await stranger.evaluate(async () => (await fetch('/api/verification/office?view=queue')).status), 401, `${tag}: and the route answers 401 to a signed in realtor`);
-    await out.close();
+    noSupabaseLeft(out, `${tag} stranger`); await out.close();
 
     // ── 1. The pilot is granted, and a request waits in the queue ──
     walkStep(`${tag}: the grant and the queue`);
@@ -151,15 +152,39 @@ async function walk(engine, launch, tag) {
     await employer.locator('[data-check-source]').selectOption('independent');
     await employer.locator('[data-check-save-phone]').click();
     await desk.locator('[data-check-screen="in_progress"]').waitFor({ timeout: 30000 });
+    // A read of the screen that lands while the founder types takes nothing typed. In the gate of
+    // 2026-12-13 the read after the landlord's number answered inside the key that typed the note:
+    // the screen was drawn again before that key was read, the note came back empty, and the note
+    // with an amount was saved without it. The read is held here in the page and let go from inside
+    // that key, so it lands there every time.
+    await desk.evaluate(() => {
+      const real = window.fetch; let go = null;
+      window.__heldRead = 'waiting';
+      window.fetch = async (input, init) => {
+        const url = String(input && input.url ? input.url : input);
+        if (window.__heldRead !== 'waiting' || !/\/api\/verification\/office\?view=check&/.test(url)) return real(input, init);
+        window.__heldRead = 'reading';
+        const r = await real(input, init); const body = await r.json();
+        await new Promise((resolve) => { go = resolve; window.__heldRead = 'held'; });
+        window.fetch = real;
+        return { ok: r.ok, status: r.status, json: async () => body };
+      };
+      document.addEventListener('input', (e) => { if (go && e.target.matches('[data-check-party="employer"] [data-check-note]')) { const now = go; go = null; window.__heldRead = 'let go inside the key'; now(); } }, { capture: true });
+    });
     await landlord.locator('[data-check-phone]').fill('416 555 0188');
     await landlord.locator('[data-check-source]').selectOption('applicant');
     await landlord.locator('[data-check-save-phone]').click();
     await desk.waitForFunction(() => document.querySelector('[data-check-party="landlord"] [data-check-source]').value === 'applicant' && !document.querySelector('[data-check-save-phone][disabled]'));
+    await desk.waitForFunction(() => window.__heldRead === 'held', null, { timeout: 30000 });
     // The attempts: when and how each ended, with a short note; an amount in a note is refused.
     const log = async (party, outcome, note) => { await party.locator('[data-check-outcome]').selectOption(outcome); await party.locator('[data-check-note]').fill(note || ''); await party.locator('[data-check-log]').click(); };
     await log(employer, 'reached', 'Said the pay is $85,000');
     await desk.getByRole('alert').filter({ hasText: 'An amount of money is never recorded.' }).waitFor({ timeout: 30000 });
     assert.equal((await fake('/__fake/verification')).attempts.length, 0, `${tag}: nothing with an amount is kept`);
+    assert.equal(await desk.evaluate(() => window.__heldRead), 'let go inside the key', `${tag}: the read landed inside the key that typed the note`);
+    assert.equal(await employer.locator('[data-check-note]').inputValue(), 'Said the pay is $85,000', `${tag}: and the note is still as typed`);
+    assert.equal(await employer.locator('[data-check-outcome]').inputValue(), 'reached', `${tag}: with how the call ended`);
+    await desk.waitForFunction(() => document.querySelector('[data-check-party="landlord"] [data-check-phone]').value === '416 555 0188', null, { timeout: 30000 });
     await log(employer, 'voicemail', 'Left a message');
     await employer.locator('[data-check-attempts] li').first().waitFor({ timeout: 30000 });
     await log(employer, 'reached', 'HR confirmed');
@@ -289,6 +314,7 @@ async function walk(engine, launch, tag) {
     assert.equal(await page.locator('[data-rentletter-request]').isDisabled(), false, `${tag}: and may ask again`);
     assert.deepEqual(await lines(page, ['rentletter']), [], `${tag}: could not complete at 1440`);
     assert.deepEqual(errors, [], `${tag}: no page error`);
+    noSupabaseLeft(pub, `${tag} landlord`); noSupabaseLeft(office, `${tag} office`); noSupabaseLeft(realtor, `${tag} realtor`);
     await pub.close(); await office.close(); await realtor.close();
 
     // ── 6. The words at 320, 390 and 1920 ──
@@ -299,7 +325,7 @@ async function walk(engine, launch, tag) {
       assert.deepEqual(await lines(d), [], `${tag} ${w}: the Checks tab`);
       await open(d, `/admin/checks?id=${state.checks[0].id}`); await d.locator('[data-check-screen]').waitFor({ timeout: 60000 });
       assert.deepEqual(await lines(d), [], `${tag} ${w}: a request's screen`);
-      await a.close();
+      noSupabaseLeft(a, `${tag} ${w} office`); await a.close();
       const b = await context(w, false); const p = await b.newPage();
       await applicant(p, 'J1'); await p.locator('[data-rentletter-result]').waitFor({ timeout: 30000 });
       assert.deepEqual(await lines(p, ['rentletter']), [], `${tag} ${w}: the realtor's result`);
@@ -308,7 +334,7 @@ async function walk(engine, launch, tag) {
       await open(p, `/r/${sent.snapshot.token}`); await p.locator('[data-confirmed-by-rentletter]').waitFor({ timeout: 60000 });
       assert.deepEqual(await lines(p), [], `${tag} ${w}: the landlord's report`);
       await shot(p, `report-${tag}-${w}`);
-      await b.close();
+      noSupabaseLeft(b, `${tag} ${w} realtor`); await b.close();
     }
   } finally { await browser.close(); }
 }
