@@ -2,7 +2,7 @@
 // ONE listing: extracted verbatim from pages/listing/[id].js so the real page (Supabase SSR)
 // and /demo/dashboard (in-memory fixture) render the SAME component. All I/O goes through
 // useAdapter() (lib/dashboardAdapter).
-import React, { useState, useEffect, useRef } from 'react';
+import React, { startTransition, useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { GlobalStyle, Icon, TickMeter, ConfirmSheet, StatusPills, StackedLines } from '../../components/ui';
@@ -115,12 +115,15 @@ export default function ListingView({ initialProfile, initialListing, initialApp
   // or photos not set up yet: nothing is drawn and the page is as it was.
   const [cover, setCover] = useState(null);
   const coverFor = listing && listing.id ? listing.id : null;
+  // An answer that lands while the realtor types (in the listing form, the send sheet or any field on
+  // this page) is drawn as a transition, so it never puts the field back as it was before the key
+  // (pages/admin/checks.js answered; tests/routes/photosWebkit.test.mjs holds it).
   useEffect(() => {
     if (!coverFor) return undefined;
     let live = true;
     setCover(null);
     adapter.fetch('/api/listings/photos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listingId: coverFor, action: 'list' }) })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (live && j && j.available && Array.isArray(j.photos) && j.photos[0] && j.photos[0].url) setCover(j.photos[0].url); }).catch(() => {});
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (live && j && j.available && Array.isArray(j.photos) && j.photos[0] && j.photos[0].url) startTransition(() => setCover(j.photos[0].url)); }).catch(() => {});
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coverFor]);
@@ -157,8 +160,10 @@ export default function ListingView({ initialProfile, initialListing, initialApp
         if (!list) { const r = await adapter.fetch(url); const j = await r.json().catch(() => ({})); if (r.ok && Array.isArray(j.applicants)) list = j.applicants; }
       } catch (e) { list = null; }
       if (cancelled) return;
-      if (list) setApplicants(list); else if (!seenApplicants(initialListing.id)) setError('Could not load the applicants. Pull down or reopen the listing to try again.');
-      setApplicantsLoaded(true);
+      startTransition(() => {
+        if (list) setApplicants(list); else if (!seenApplicants(initialListing.id)) setError('Could not load the applicants. Pull down or reopen the listing to try again.');
+        setApplicantsLoaded(true);
+      });
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -307,7 +312,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
   }, [applicantsLoaded]);
   useEffect(() => {
     if (!listing?.id || !referralsEnabled()) return; // lib/features.js: no referral read while paused
-    adapter.fetch(`/api/referrals/list?listingId=${encodeURIComponent(listing.id)}`).then((r) => (r.ok ? r.json() : { byLink: {} })).then((j) => setReferrals(j.byLink || {})).catch(() => {});
+    adapter.fetch(`/api/referrals/list?listingId=${encodeURIComponent(listing.id)}`).then((r) => (r.ok ? r.json() : { byLink: {} })).then((j) => startTransition(() => setReferrals(j.byLink || {}))).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listing?.id]);
   const [editOpen, setEditOpen] = useState(false);
@@ -468,13 +473,15 @@ export default function ListingView({ initialProfile, initialListing, initialApp
         body: JSON.stringify({ listingId: listing.id, regenerate }),
       });
       const j = await r.json();
-      if (!r.ok) { setError(j?.error || 'Could not create invite link.'); setInviteLoading(false); return; }
-      setInviteUrl(j.url);
-      if (j.shortCode) setShortCode(String(j.shortCode));
-      setListing((l) => ({ ...l, invite_token: j.token, invite_url: j.url }));
-      setInviteLoading(false);
+      if (!r.ok) { startTransition(() => { setError(j?.error || 'Could not create invite link.'); setInviteLoading(false); }); return; }
+      startTransition(() => {
+        setInviteUrl(j.url);
+        if (j.shortCode) setShortCode(String(j.shortCode));
+        setListing((l) => ({ ...l, invite_token: j.token, invite_url: j.url }));
+        setInviteLoading(false);
+      });
     } catch (e) {
-      setError('Could not create invite link.'); setInviteLoading(false);
+      startTransition(() => { setError('Could not create invite link.'); setInviteLoading(false); });
     }
   };
 
@@ -487,7 +494,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
       try {
         const r = await adapter.fetch('/api/listings/invite', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listingId: listing.id, regenerate: false }) });
         const j = await r.json().catch(() => ({}));
-        if (!cancelled && r.ok && j?.shortCode) setShortCode(String(j.shortCode));
+        if (!cancelled && r.ok && j?.shortCode) startTransition(() => setShortCode(String(j.shortCode)));
       } catch (e) { /* the kit shows the long link until the code exists */ }
     })();
     return () => { cancelled = true; };
@@ -540,7 +547,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
       const j = await r.json();
       if (!r.ok || !Array.isArray(j.applicants)) return;
       const fresh = j.applicants.find((x) => x.linkId === linkId);
-      if (fresh) setApplicants((prev) => prev.map((x) => (x.linkId === linkId ? fresh : x)));
+      if (fresh) startTransition(() => setApplicants((prev) => prev.map((x) => (x.linkId === linkId ? fresh : x))));
       patchSignalsListing(listing.id, j.applicants);
     } catch (e) { /* the row keeps what it has until the next load */ }
   };
@@ -567,7 +574,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
     try {
       const r = await adapter.fetch(`/api/listings/applicants?listingId=${encodeURIComponent(listing.id)}`);
       const j = await r.json();
-      if (r.ok && Array.isArray(j.applicants)) setApplicants(j.applicants);
+      if (r.ok && Array.isArray(j.applicants)) startTransition(() => setApplicants(j.applicants));
     } catch (e) { /* keep current */ }
   };
 

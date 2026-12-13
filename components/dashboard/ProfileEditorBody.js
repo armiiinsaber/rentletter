@@ -12,7 +12,7 @@
 //     the moment they're chosen.
 // Each field says a muted Saved beside its label for two seconds after its write lands; there is
 // no banner. The bottom Save button exists only for a modal host (onClose).
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { startTransition, useState, useRef, useEffect, useCallback } from 'react';
 import Head from 'next/head';
 import { C, R } from '../theme';
 import { noWidow } from '../../lib/typeset';
@@ -97,11 +97,13 @@ export default function ProfileEditorBody({ profile, onSaved, onClose, onDirtyCh
     try {
       const { ok, data, error: upErr } = await postJson('/api/profile/branding', { brand_fonts: fp });
       if (!ok || !data) {
-        setFontId(prev); setFontState('error');
-        setError(`Could not save the font pairing${upErr ? ': ' + upErr : ''}. Your reports keep using the previous pairing.`);
+        startTransition(() => {
+          setFontId(prev); setFontState('error');
+          setError(`Could not save the font pairing${upErr ? ': ' + upErr : ''}. Your reports keep using the previous pairing.`);
+        });
         return;
       }
-      onSaved?.(data); setFontState('saved'); setTimeout(() => setFontState((st) => (st === 'saved' ? 'idle' : st)), 2000);
+      startTransition(() => { onSaved?.(data); setFontState('saved'); }); setTimeout(() => setFontState((st) => (st === 'saved' ? 'idle' : st)), 2000);
     } catch (e) { setFontId(prev); setFontState('error'); setError('Could not save the font pairing. Please try again.'); }
   };
   const [logoUrl, setLogoUrl] = useState(profile?.logo_url || '');
@@ -125,21 +127,20 @@ export default function ProfileEditorBody({ profile, onSaved, onClose, onDirtyCh
     try {
       const supabase = getSupabaseBrowserClient();
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { setError('Your session expired. Please sign in again.'); setLogoBusy(false); return; }
+      if (!user) { startTransition(() => { setError('Your session expired. Please sign in again.'); setLogoBusy(false); }); return; }
       const path = `${user.id}/logo.${ext}`;
       const { error: upErr } = await supabase.storage
         .from('logos').upload(path, file, { upsert: true, contentType: file.type, cacheControl: '3600' });
-      if (upErr) { setError('Upload failed: ' + upErr.message); setLogoBusy(false); return; }
+      if (upErr) { startTransition(() => { setError('Upload failed: ' + upErr.message); setLogoBusy(false); }); return; }
       const { data: pub } = supabase.storage.from('logos').getPublicUrl(path);
       const url = `${pub.publicUrl}?v=${Date.now()}`; // cache-bust
       const { ok, data, error: dbErr } = await postJson('/api/profile/branding', { logo_url: url });
-      if (!ok) { setError('Could not save logo: ' + dbErr); setLogoBusy(false); return; }
-      setLogoUrl(url);
-      onSaved?.(data);
+      if (!ok) { startTransition(() => { setError('Could not save logo: ' + dbErr); setLogoBusy(false); }); return; }
+      startTransition(() => { setLogoUrl(url); onSaved?.(data); });
     } catch (e) {
-      setError('Could not upload the logo. Please try again.');
+      startTransition(() => setError('Could not upload the logo. Please try again.'));
     }
-    setLogoBusy(false);
+    startTransition(() => setLogoBusy(false));
   };
 
   const removeLogo = async () => {
@@ -148,17 +149,16 @@ export default function ProfileEditorBody({ profile, onSaved, onClose, onDirtyCh
     try {
       const supabase = getSupabaseBrowserClient();
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) { setError('Your session expired. Please sign in again.'); setLogoBusy(false); return; }
+      if (!user) { startTransition(() => { setError('Your session expired. Please sign in again.'); setLogoBusy(false); }); return; }
       const paths = Object.values(ALLOWED).map((ext) => `${user.id}/logo.${ext}`);
       await supabase.storage.from('logos').remove(paths).catch(() => {});
       const { ok, data, error: dbErr } = await postJson('/api/profile/branding', { logo_url: null });
-      if (!ok) { setError('Could not remove logo: ' + dbErr); setLogoBusy(false); return; }
-      setLogoUrl('');
-      onSaved?.(data);
+      if (!ok) { startTransition(() => { setError('Could not remove logo: ' + dbErr); setLogoBusy(false); }); return; }
+      startTransition(() => { setLogoUrl(''); onSaved?.(data); });
     } catch (e) {
-      setError('Could not remove the logo.');
+      startTransition(() => setError('Could not remove the logo.'));
     }
-    setLogoBusy(false);
+    startTransition(() => setLogoBusy(false));
   };
 
   // ── Detail-field persistence ───────────────────────────────────────────────────────────
@@ -200,23 +200,27 @@ export default function ProfileEditorBody({ profile, onSaved, onClose, onDirtyCh
         board: f.board || null,
         province: normalizeProvince(f.province),
       });
-      if (!details.ok) { setError(details.error || 'Could not save.'); setSaveState('error'); return false; }
+      // What the answers change is drawn as a transition: the realtor is often typing in the next
+      // field by now, and drawn at once it would put that field back as it was before the key
+      // (pages/admin/checks.js answered).
+      if (!details.ok) { startTransition(() => { setError(details.error || 'Could not save.'); setSaveState('error'); }); return false; }
       const colours = await postJson('/api/profile/branding', {
         brand_color: /^#[0-9a-fA-F]{6}$/.test(bc) ? bc.toLowerCase() : null,
         brand_color_secondary: /^#[0-9a-fA-F]{6}$/.test(bcs) ? bcs.toLowerCase() : null,
       });
-      onSaved?.(colours.data || details.data);
-      flashSaved(DETAIL_KEYS.filter((k) => f[k] !== savedFormRef.current[k]));
-      setSavedForm({ ...f }); // detail fields are now saved, clears the dirty state
-      setSaveState('saved');
+      startTransition(() => {
+        onSaved?.(colours.data || details.data);
+        flashSaved(DETAIL_KEYS.filter((k) => f[k] !== savedFormRef.current[k]));
+        setSavedForm({ ...f }); // detail fields are now saved, clears the dirty state
+        setSaveState('saved');
+      });
       return true;
     } catch (e) {
-      setError('Could not save. Please try again.');
-      setSaveState('error');
+      startTransition(() => { setError('Could not save. Please try again.'); setSaveState('error'); });
       return false;
     } finally {
       savingRef.current = false;
-      setSaving(false);
+      startTransition(() => setSaving(false));
     }
   }, [onSaved]);
 
@@ -286,7 +290,7 @@ export default function ProfileEditorBody({ profile, onSaved, onClose, onDirtyCh
         // One write: the colours and the derived palette. The route drops brand_palette on its
         // own when the column is not there yet, so colour persistence never depends on it.
         const { data } = await postJson('/api/profile/branding', { brand_color: p, brand_color_secondary: s, ...(p && s ? { brand_palette: buildPalette(p, s) } : {}) });
-        if (data) onSaved?.(data);
+        if (data) startTransition(() => onSaved?.(data));
       } catch (e) { /* non-fatal, colours still feed generation from live state */ }
     }, 600);
     return () => clearTimeout(t);

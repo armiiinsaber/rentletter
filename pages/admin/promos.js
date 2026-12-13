@@ -2,7 +2,7 @@
 // redeemed. Same admin session, shell and ink treatment as /admin/crm. Every write goes through
 // /api/admin/promos (service role); the database enforces the 10-active-lifetime cap and the
 // one-code-per-profile rule — this page just shows those refusals as a plain sentence.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { C, R } from '../../components/theme';
 import { Icon, ConfirmSheet } from '../../components/ui';
 import { isAdmin } from '../../lib/adminAuth';
@@ -38,10 +38,14 @@ export default function Promos() {
   const load = useCallback(async () => {
     setState((s) => (s === 'ready' ? s : 'loading'));
     const { r, j } = await adminFetch('/api/admin/promos');
-    if (r && r.status === 401) { setState('signedout'); return; }
-    if (!r || !r.ok) { setErr(j.error || 'Could not load.'); setState('error'); return; }
-    if (j.migrationMissing) { setState('migration'); return; }
-    setData(j); setState('ready');
+    // Answers are drawn as transitions, so one that lands in a key typed on this page never puts
+    // the field back (pages/admin/checks.js answered).
+    startTransition(() => {
+      if (r && r.status === 401) { setState('signedout'); return; }
+      if (!r || !r.ok) { setErr(j.error || 'Could not load.'); setState('error'); return; }
+      if (j.migrationMissing) { setState('migration'); return; }
+      setData(j); setState('ready');
+    });
   }, []);
   useEffect(() => { load(); }, [load]);
   const post = async (body) => { const { r, j } = await adminFetch('/api/admin/promos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, { retry5xx: 0 }); if (r && r.status === 401) { setState('signedout'); return { error: 'Signed out.' }; } if (!r || !r.ok) return { error: j.error || 'That didn’t save.' }; return j; };
@@ -152,7 +156,7 @@ function CreateSheet({ cap, lifetimeActive, post, onClose, onCreated }) {
     if (!c) { setCheck({ code: c, state: 'idle' }); return undefined; }
     if (!CODE_RE.test(c)) { setCheck({ code: c, state: 'bad' }); return undefined; }
     setCheck({ code: c, state: 'checking' });
-    const t = setTimeout(async () => { const r = await post({ action: 'check', code: c }); setCheck((cur) => (cur.code === c ? { code: c, state: r.error ? 'idle' : r.available ? 'free' : 'taken' } : cur)); }, 350);
+    const t = setTimeout(async () => { const r = await post({ action: 'check', code: c }); startTransition(() => setCheck((cur) => (cur.code === c ? { code: c, state: r.error ? 'idle' : r.available ? 'free' : 'taken' } : cur))); }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code]);

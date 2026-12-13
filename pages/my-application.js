@@ -39,7 +39,7 @@
 // works: it opens that application's own page at /my-application/[rl].
 // On the realtor tokens (components/tenant/ProfileFacts.js ProfileStyles): the card, the eyebrow,
 // the text button, the line and card gaps. The layout's own rules are in ProfileLayoutStyles.
-import { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { startTransition, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { C } from '../components/theme';
@@ -96,8 +96,11 @@ export default function MyProfile() {
 
   const loadProfile = async () => {
     const r = await fetch('/api/tenant/profile');
-    if (r.ok) { setProfile(await r.json()); setPhase('profile'); return true; }
-    try { const j = await r.json(); setAccounts(!!(j && j.accounts)); } catch (e) { /* the emailed link alone */ }
+    // What an answer changes is drawn as a transition: an answer can land in the middle of a key
+    // typed in a form on this page, and drawn at once it would put the field back as it was before
+    // that key (pages/admin/checks.js answered; tests/routes/tenantPolishWebkit.test.mjs holds it).
+    if (r.ok) { const j = await r.json(); startTransition(() => { setProfile(j); setPhase('profile'); }); return true; }
+    try { const j = await r.json(); startTransition(() => setAccounts(!!(j && j.accounts))); } catch (e) { /* the emailed link alone */ }
     return false;
   };
 
@@ -114,7 +117,7 @@ export default function MyProfile() {
     flags.account = { confirmed: ['ok', 'Your email is confirmed. You can apply with your profile and share it now.'], expired: ['warn', 'That confirmation link expired or was already used. Sign in and send yourself a new one.'], error: ['warn', 'We couldn’t confirm your email just now. Please try the link again.'], unavailable: ['warn', 'Confirming is temporarily unavailable. Please try again shortly.'] };
     for (const k of ['link', 'email', 'account']) if (q[k] && flags[k][q[k]]) { const [tone, text] = flags[k][q[k]]; setNotice({ tone, text }); }
     if (q.link || q.email || q.account) router.replace('/my-application', undefined, { shallow: true });
-    (async () => { if (!(await loadProfile())) setPhase('entry'); })();
+    (async () => { if (!(await loadProfile())) startTransition(() => setPhase('entry')); })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.isReady]);
 
@@ -133,9 +136,9 @@ export default function MyProfile() {
       const r = await fetch('/api/tenant/request-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j?.error || 'Something went wrong. Please try again.');
-      setPhase('sent');
-    } catch (err) { setEntryErr(err.message); }
-    setSending(false);
+      startTransition(() => setPhase('sent'));
+    } catch (err) { startTransition(() => setEntryErr(err.message)); }
+    startTransition(() => setSending(false));
   };
   const openLegacy = (e) => {
     e.preventDefault();
@@ -152,7 +155,7 @@ export default function MyProfile() {
     try { await post({ action: 'sign-out' }); } catch (e) { /* ignore */ }
     let on = accounts;
     try { const r = await fetch('/api/tenant/profile'); if (!r.ok) { const j = await r.json(); on = !!(j && j.accounts); } } catch (e) { /* as it was */ }
-    setAccounts(on); setProfile(null); setPhase('entry');
+    startTransition(() => { setAccounts(on); setProfile(null); setPhase('entry'); });
   };
 
   const header = (right) => <TenantBar>{right}</TenantBar>;
@@ -192,7 +195,7 @@ export default function MyProfile() {
           <h1 className="mp-h1" style={{ marginTop: 'var(--gap-line)' }}>{noWidow('Welcome back.')}</h1>
           <p className="mp-p" style={{ marginTop: 'var(--gap-line)' }}>{noWidow('Sign in to open your rental profile and your applications.')}</p>
           {noticeEl && <div style={{ marginTop: 'var(--gap-card)' }}>{noticeEl}</div>}
-          <TenantAuthForm start="signin" signUpHref="/tenant/signup" onDone={async ({ next }) => { if (next && next !== '/my-application') { window.location.assign(next); return; } setNotice(null); if (!(await loadProfile())) window.location.assign('/my-application'); }} />
+          <TenantAuthForm start="signin" signUpHref="/tenant/signup" onDone={async ({ next }) => { if (next && next !== '/my-application') { window.location.assign(next); return; } startTransition(() => setNotice(null)); if (!(await loadProfile())) window.location.assign('/my-application'); }} />
         </div>
         <div className="rl-card mp-card">
           <button type="button" onClick={() => setLegacyOpen((v) => !v)} aria-expanded={legacyOpen} className="mp-link" style={{ width: '100%', justifyContent: 'space-between', textDecoration: 'none', gap: 'var(--s-2)' }}>
@@ -317,7 +320,7 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
   // withdraw-consent). It throws with the line to show; the row then says it was withdrawn.
   const withdrawConsent = async (applicationNumber) => {
     await post({ action: 'withdraw-consent', applicationNumber });
-    setProfile((x) => ({ ...x, applications: (x.applications || []).map((a) => (a.applicationNumber === applicationNumber ? { ...a, consent: { ...(a.consent || {}), ready: true, given: false, endedAt: new Date().toISOString() } } : a)) }));
+    startTransition(() => setProfile((x) => ({ ...x, applications: (x.applications || []).map((a) => (a.applicationNumber === applicationNumber ? { ...a, consent: { ...(a.consent || {}), ready: true, given: false, endedAt: new Date().toISOString() } } : a)) })));
   };
   const p = personal.data && !personal.data.failed ? personal.data : null;
   const vault = store.vault && !store.vault.failed ? store.vault : null;
@@ -360,24 +363,26 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
     setSaving(true); setSaveError('');
     try {
       const j = await post({ action: 'update-facts', form: draft });
-      setProfile((x) => ({ ...x, facts: j.facts, factsUpdatedAt: j.factsUpdatedAt, profileRevision: j.profileRevision }));
-      const id = editing; returnTo.current = id; setEditing(null); setDraft(null); setJustSaved(id);
-      setToast('Saved to your profile, applies to your next applications');
+      startTransition(() => {
+        setProfile((x) => ({ ...x, facts: j.facts, factsUpdatedAt: j.factsUpdatedAt, profileRevision: j.profileRevision }));
+        const id = editing; returnTo.current = id; setEditing(null); setDraft(null); setJustSaved(id);
+        setToast('Saved to your profile, applies to your next applications');
+      });
       if (toastTimer.current) clearTimeout(toastTimer.current);
       toastTimer.current = setTimeout(() => { setToast(''); setJustSaved(null); }, 4500);
-    } catch (err) { setSaveError(err.message); }
-    setSaving(false);
+    } catch (err) { startTransition(() => setSaveError(err.message)); }
+    startTransition(() => setSaving(false));
   };
   // The first run's save: the same action and payload as an edit, the whole draft.
   const saveRun = async (form) => {
     const j = await post({ action: 'update-facts', form });
-    setProfile((x) => ({ ...x, facts: j.facts, factsUpdatedAt: j.factsUpdatedAt, profileRevision: j.profileRevision }));
+    startTransition(() => setProfile((x) => ({ ...x, facts: j.facts, factsUpdatedAt: j.factsUpdatedAt, profileRevision: j.profileRevision })));
     return j;
   };
   // The card's Edit sheet (the name and the work): the same save, and the page says it saved.
   const saveTop = async (form) => {
     const j = await saveRun(form);
-    setToast('Saved to your profile, applies to your next applications');
+    startTransition(() => setToast('Saved to your profile, applies to your next applications'));
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(''), 4500);
     return j;
@@ -458,15 +463,15 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
   const requestEmailChange = async (e) => {
     e.preventDefault(); if (emailBusy) return;
     setEmailBusy(true); setEmailMsg('');
-    try { const j = await post({ action: 'request-email-change', newEmail }); setProfile((x) => ({ ...x, pendingEmail: j.pendingEmail })); setNewEmail(''); setEmailMsg('Check the new address for a confirmation link. Until you confirm, this email keeps working.'); }
-    catch (err) { setEmailMsg(err.message); }
-    setEmailBusy(false);
+    try { const j = await post({ action: 'request-email-change', newEmail }); startTransition(() => { setProfile((x) => ({ ...x, pendingEmail: j.pendingEmail })); setNewEmail(''); setEmailMsg('Check the new address for a confirmation link. Until you confirm, this email keeps working.'); }); }
+    catch (err) { startTransition(() => setEmailMsg(err.message)); }
+    startTransition(() => setEmailBusy(false));
   };
-  const cancelEmailChange = async () => { try { await post({ action: 'cancel-email-change' }); setProfile((x) => ({ ...x, pendingEmail: null })); setEmailMsg(''); } catch (err) { setEmailMsg(err.message); } };
+  const cancelEmailChange = async () => { try { await post({ action: 'cancel-email-change' }); startTransition(() => { setProfile((x) => ({ ...x, pendingEmail: null })); setEmailMsg(''); }); } catch (err) { startTransition(() => setEmailMsg(err.message)); } };
   const linkApplication = async (e) => {
     e.preventDefault(); setLinkMsg('');
-    try { await post({ action: 'link-application', applicationNumber: linkApp, ownerToken: linkKey }); setLinkApp(''); setLinkKey(''); setLinkOpen(false); await loadProfile(); setToast('Application added to your profile'); setTimeout(() => setToast(''), 4000); }
-    catch (err) { setLinkMsg(err.message); }
+    try { await post({ action: 'link-application', applicationNumber: linkApp, ownerToken: linkKey }); startTransition(() => { setLinkApp(''); setLinkKey(''); setLinkOpen(false); }); await loadProfile(); startTransition(() => setToast('Application added to your profile')); setTimeout(() => setToast(''), 4000); }
+    catch (err) { startTransition(() => setLinkMsg(err.message)); }
   };
 
   // Apply with a link: one line, the invite link and the button, the page's one red action. In the
@@ -497,7 +502,7 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
   const copyNumber = async (n) => {
     let ok = false;
     try { await navigator.clipboard.writeText(n); ok = true; } catch (e) { ok = false; }
-    setToast(ok ? 'Application number copied' : 'Could not copy the number');
+    startTransition(() => setToast(ok ? 'Application number copied' : 'Could not copy the number'));
     clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3000);
   };
   // No name yet: every save asks for one (pages/api/tenant/profile.js), so the card says so, with

@@ -11,7 +11,7 @@
 // filled in, with the next step offered. It opens again from the card (Fill in step by step).
 // Continue is the screen's one red button. The line moves by transform alone, and not at all
 // under reduced motion.
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
 import { C } from '../theme';
 import { noWidow } from '../../lib/typeset';
 import { estimateNetIncome } from '../../lib/taxEstimate';
@@ -60,8 +60,10 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
   const keep = async () => {
     await saving.current.catch(() => {});
     const j = await save(draft);
-    setDraft({ ...(j.facts || {}), email: profile.email, prevLandlordEmail: draft.prevLandlordEmail, prevLandlordPhone: draft.prevLandlordPhone });
-    setDirty(false);
+    startTransition(() => {
+      setDraft({ ...(j.facts || {}), email: profile.email, prevLandlordEmail: draft.prevLandlordEmail, prevLandlordPhone: draft.prevLandlordPhone });
+      setDirty(false);
+    });
   };
   // AS THE TENANT GOES: what is typed on a screen is saved a moment after the typing stops, before
   // Continue is pressed, through the same save (the whole draft). So half a step is on the profile
@@ -69,12 +71,14 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
   // quiet: no button changes, and what is on screen is never replaced by the answer (the tenant may
   // have typed on). A profile with no first name yet cannot save (the route asks for one), so the
   // first screen saves once the first name is there. A failed quiet save says nothing: Continue
-  // saves again and says so if that fails.
+  // saves again and says so if that fails. What the answer changes is drawn as a transition: the
+  // answer can land in the middle of the next key, and drawn at once it would put the field back
+  // as it was before that key (pages/admin/checks.js answered).
   useEffect(() => {
     if (!dirty || done || busy || !has(draft.firstName)) return undefined;
     const sent = draft;
     const t = setTimeout(() => {
-      saving.current = saving.current.catch(() => {}).then(() => save(sent)).then(() => { if (latest.current === sent) setDirty(false); }).catch(() => {});
+      saving.current = saving.current.catch(() => {}).then(() => save(sent)).then(() => { if (latest.current === sent) startTransition(() => setDirty(false)); }).catch(() => {});
     }, AUTOSAVE_MS);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -84,8 +88,9 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
     if (step.need && !has(draft.firstName)) { setError('Add your first name to continue.'); return; }
     if (to > at && dirty) {
       setBusy('save'); setError('');
-      try { await keep(); } catch (e) { setError(e.message); setBusy(''); return; }
-      setBusy('');
+      try { await keep(); } catch (e) { startTransition(() => { setError(e.message); setBusy(''); }); return; }
+      startTransition(() => { setBusy(''); setError(''); setAt(to); });
+      return;
     }
     setError(''); setAt(to);
   };
@@ -93,8 +98,8 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
     if (busy) return;
     if (dirty && has(draft.firstName)) {
       setBusy('leave');
-      try { await keep(); } catch (e) { setError(e.message); setBusy(''); return; }
-      setBusy('');
+      try { await keep(); } catch (e) { startTransition(() => { setError(e.message); setBusy(''); }); return; }
+      startTransition(() => setBusy(''));
     }
     onLeave();
   };

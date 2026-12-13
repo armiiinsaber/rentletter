@@ -8,7 +8,7 @@
 // /api/profile/update, with a muted Saved beside the label for two seconds. A name that does not
 // pass is said under the field and nothing is sent. Before db/033 has run the route answers that
 // the column was skipped: the field says the name could not be kept, and the name stays Trent.
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
 import { C } from '../theme';
 import { useAdapter } from '../../lib/dashboardAdapter';
 import { cleanAssistantName, nameOf, DEFAULT_NAME, NAME_MAX, NAME_ERROR } from '../../lib/trent/rules';
@@ -40,12 +40,12 @@ export default function TrentName({ profile, onSaved, inputStyle }) {
       // A name with an accent or in another alphabet, before db/034 has run: the database still
       // holds the first rule (plain letters) and refuses it. The same line as before db/033.
       if ((!r.ok || j.error) && /[^\x20-\x7e]/.test(named.value) && /assistant_name/.test(String(j.error || ''))) { setError(NAME_NOT_KEPT); setValue(saved); return; }
-      if (!r.ok || j.error) { setError(j.error || 'Could not save. Please try again.'); return; }
+      if (!r.ok || j.error) { startTransition(() => setError(j.error || 'Could not save. Please try again.')); return; }
       if (Array.isArray(j.skipped) && j.skipped.includes('assistant_name')) { setError(NAME_NOT_KEPT); setValue(saved); return; }
-      setSaved(named.value);
-      if (j.profile && onSaved) onSaved(j.profile);
-      setFlash(true); clearTimeout(timer.current); timer.current = setTimeout(() => setFlash(false), 2000);
-    } catch (e) { setError('Could not save. Please try again.'); }
+      // Drawn as a transition: the realtor may be typing in the next field of the profile by now
+      // (pages/admin/checks.js answered).
+      startTransition(() => { setSaved(named.value); if (j.profile && onSaved) onSaved(j.profile); setFlash(true); }); clearTimeout(timer.current); timer.current = setTimeout(() => setFlash(false), 2000);
+    } catch (e) { startTransition(() => setError('Could not save. Please try again.')); }
   };
   return (
     <section className="rl-card pe-card" aria-labelledby="pe-helper" data-profile-group="helper">

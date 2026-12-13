@@ -18,7 +18,7 @@
 //     DOCUMENT_DAYS, the periods lib/tenantVault.js keeps;
 //   · the date each file was read and the source of each fact read from one sit behind Details.
 // "verified" is never said here: a fact is read from a document, on a date.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { noWidow, dateLong } from '../../lib/typeset';
 import { sharePayload, sourceLine, SOURCE } from '../../lib/profileFacts';
 import { KIND_LABEL, VAULT_MIME, ID_DAYS, DOCUMENT_DAYS, IDLE_MONTHS, checkText, agreesText } from '../../lib/tenantVaultRules';
@@ -65,12 +65,14 @@ export function useVault(onChanged) {
   const [agents, setAgents] = useState(null); // sharing with a listing agent: the tenant's units and waiting invites
   const told = useRef(onChanged); told.current = onChanged;
   const load = useCallback(async () => {
-    try { const r = await fetch('/api/tenant/vault'); if (r.ok) setVault(await r.json()); else setVault({ failed: true }); } catch (e) { setVault({ failed: true }); }
+    // Every answer is drawn as a transition: it can land in the middle of a key typed anywhere on
+    // the profile page, and drawn at once it would put that field back as it was (pages/admin/checks.js).
+    try { const r = await fetch('/api/tenant/vault'); if (r.ok) { const j = await r.json(); startTransition(() => setVault(j)); } else startTransition(() => setVault({ failed: true })); } catch (e) { startTransition(() => setVault({ failed: true })); }
     // Who can see the profile, and each realtor's views of it (pages/api/tenant/shares.js).
-    try { const r = await fetch('/api/tenant/shares'); const j = r.ok ? await r.json() : null; setShares(j && Array.isArray(j.shares) ? j.shares : []); setAgents(j && j.agents ? j.agents : null); } catch (e) { setShares([]); }
+    try { const r = await fetch('/api/tenant/shares'); const j = r.ok ? await r.json() : null; startTransition(() => { setShares(j && Array.isArray(j.shares) ? j.shares : []); setAgents(j && j.agents ? j.agents : null); }); } catch (e) { startTransition(() => setShares([])); }
   }, []);
   useEffect(() => { load(); }, [load]);
-  const reload = useCallback(async () => { await load(); if (told.current) told.current(); }, [load]);
+  const reload = useCallback(async () => { await load(); if (told.current) startTransition(() => told.current()); }, [load]);
 
   const post = async (body) => {
     const r = await fetch('/api/tenant/vault', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -81,9 +83,9 @@ export function useVault(onChanged) {
   const act = async (key, body, done) => {
     if (busy) return;
     setBusy(key); setMessage(null);
-    try { await post(body); setAsking(''); await reload(); if (done) setMessage({ tone: 'ok', text: done }); }
-    catch (e) { setMessage({ tone: 'warn', text: e.message }); }
-    setBusy('');
+    try { await post(body); startTransition(() => setAsking('')); await reload(); if (done) startTransition(() => setMessage({ tone: 'ok', text: done })); }
+    catch (e) { startTransition(() => setMessage({ tone: 'warn', text: e.message })); }
+    startTransition(() => setBusy(''));
   };
   const stop = async (id) => {
     if (busy) return;
@@ -92,9 +94,9 @@ export function useVault(onChanged) {
       const r = await fetch('/api/tenant/shares', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'stop', id }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok || j?.error) throw new Error(j?.error || 'Something went wrong. Please try again.');
-      setAsking(''); await reload();
-    } catch (e) { setMessage({ tone: 'warn', text: e.message, where: 'shares' }); }
-    setBusy('');
+      startTransition(() => setAsking('')); await reload();
+    } catch (e) { startTransition(() => setMessage({ tone: 'warn', text: e.message, where: 'shares' })); }
+    startTransition(() => setBusy(''));
   };
   const add = async (file) => {
     if (!file || busy) return;
@@ -105,9 +107,9 @@ export function useVault(onChanged) {
       const data = await readBase64(file);
       await post({ action: 'upload', file: { name: file.name, type: file.type, data } });
       await reload();
-      setMessage({ tone: 'ok', text: 'Read and added to your profile.' });
-    } catch (e) { setMessage({ tone: 'warn', text: e.message }); }
-    setBusy('');
+      startTransition(() => setMessage({ tone: 'ok', text: 'Read and added to your profile.' }));
+    } catch (e) { startTransition(() => setMessage({ tone: 'warn', text: e.message })); }
+    startTransition(() => setBusy(''));
   };
   return { vault, shares, agents, busy, asking, setAsking, message, load, reload, act, stop, add };
 }

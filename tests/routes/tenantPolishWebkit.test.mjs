@@ -11,6 +11,9 @@
 //     ("Shared with 0 realtors") and the section is never left started;
 //   progress saves as the tenant goes: half a step typed in the guided setup in one browser, never
 //     Continue pressed, is on the profile when the same tenant signs in in a second browser context.
+//   the typing race: an answer held in the page and let go inside a key never takes that key, on
+//     the first run (its quiet save, and the read after it), the card's Edit sheet (the vault load),
+//     a section's form (the shares load) and the search for a listing agent (its answer).
 // The fake stack server is this file's own, started in its turn (tests/helpers/devServer.mjs).
 // RL_SHOTS=<folder> also writes screenshots there; it changes nothing else.
 import { test, before, after } from 'node:test';
@@ -69,6 +72,35 @@ const orphans = async (page) => (await page.evaluate(MEASURE_SOURCE)).orphans.fi
 // How a control is drawn: its tag, its words, whether it is underlined, its height, and whether it
 // has a button's own surface (a fill or a line), which bare text never has.
 const look = (loc) => loc.evaluate((el) => { const c = getComputedStyle(el); const r = el.getBoundingClientRect(); const clear = (v) => v === 'rgba(0, 0, 0, 0)' || v === 'transparent'; return { tag: el.tagName, text: el.innerText.replace(/\s+/g, ' ').trim(), line: c.textDecorationLine, h: Math.round(r.height), surface: !clear(c.backgroundColor) || (c.borderTopStyle !== 'none' && c.borderTopWidth !== '0px' && !clear(c.borderTopColor)) }; });
+
+// THE TYPING RACE (pages/admin/checks.js answered): an answer that lands in the middle of a key never
+// takes that key. WebKit sometimes runs an answer there on its own; here the next answer to `src` is
+// held in the page and let go from inside the next key typed in `field`, so it lands there every time.
+// Armed before the page's own scripts (holdOnOpen, for a load as the page opens) or on the open page.
+const HOLD = ({ src, method, field }) => {
+  const re = new RegExp(src); const real = window.__realFetch || (window.__realFetch = window.fetch);
+  window.__held = 'waiting'; window.__holdField = field; window.__letGo = null;
+  window.fetch = async (input, init) => {
+    const url = String(input && input.url ? input.url : input);
+    const m = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    if (window.__held !== 'waiting' || !re.test(url) || (method && m !== method)) return real(input, init);
+    window.__held = 'reading';
+    const r = await real(input, init); const text = await r.text();
+    await new Promise((resolve) => { window.__letGo = resolve; window.__held = 'held'; });
+    window.fetch = real;
+    return { ok: r.ok, status: r.status, statusText: r.statusText, headers: r.headers, url: r.url, redirected: r.redirected, type: r.type, json: async () => JSON.parse(text), text: async () => text, clone() { return this; } };
+  };
+  if (!window.__holdKey) { window.__holdKey = true; document.addEventListener('input', (e) => { if (window.__letGo && e.target.matches && e.target.matches(window.__holdField)) { const go = window.__letGo; window.__letGo = null; window.__held = 'let go inside the key'; go(); } }, { capture: true }); }
+};
+const holdOnOpen = (page, src, field, method) => page.addInitScript(HOLD, { src: src.source, method, field });
+const holdNext = (page, src, field, method) => page.evaluate(HOLD, { src: src.source, method, field });
+const heldNow = (page) => page.waitForFunction(() => window.__held === 'held', null, { timeout: 30000 });
+const typeAtEnd = async (page, sel, text) => { const f = page.locator(sel); await f.evaluate((el) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }); await f.pressSequentially(text, { delay: 60 }); };
+const keyKept = async (page, sel, want, what) => {
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.__held), 'let go inside the key', `${what}: the answer landed inside the key`);
+  assert.equal(await page.locator(sel).inputValue(), want, `${what}: and the key is kept`);
+};
 
 async function walkOne(browser, tag, [w, h, phone]) {
   const who = `${tag}${w}`; const email = `polish.${who}@example.com`;
@@ -197,10 +229,60 @@ async function walkOne(browser, tag, [w, h, phone]) {
   await ctx.close();
 }
 
+// ── the typing race on the tenant's profile: each answer that can land while the tenant types ──
+async function typingRace(browser, tag) {
+  const n = tag === 'webkit' ? 1 : 2;
+  const signedIn = async (who, query) => {
+    const { token } = await fake(`/__fake/tenant?who=${who}&${query}`);
+    const ctx = await context(browser, 1280, 900, false);
+    await ctx.addCookies([{ name: 'rl_tenant', value: encodeURIComponent(token), url: BASE, httpOnly: true, sameSite: 'Lax' }]);
+    return ctx;
+  };
+  const landed = (page) => page.locator('html[data-landed]').waitFor({ state: 'attached', timeout: 60000 });
+  // The first run's quiet save, and the read of the profile that follows every save.
+  for (const [i, src, method, what] of [[1, /\/api\/tenant\/profile$/, 'POST', 'the first run, its quiet save'], [2, /\/api\/tenant\/personal/, 'GET', 'the first run, the read after its save']]) {
+    walkStep(`${tag}: the typing race, ${what}`);
+    const ctx = await signedIn(`8${n}${i}`, 'facts=none'); const page = await ctx.newPage();
+    const sel = '[data-run-screen="name"] [data-field="firstName"]';
+    await page.goto('/my-application', { waitUntil: 'load', timeout: 120000 }); await page.locator(sel).waitFor({ timeout: 60000 });
+    await landed(page); await page.waitForLoadState('networkidle', { timeout: 30000 });
+    await holdNext(page, src, sel, method);
+    await typeAtEnd(page, sel, 'Ana'); await heldNow(page); await typeAtEnd(page, sel, 'x');
+    await keyKept(page, sel, 'Anax', `${tag}: ${what}`);
+    await ctx.close();
+  }
+  // The card's Edit sheet while the vault loads, and a section's form while the shares load.
+  for (const [i, src, open, sel, what] of [
+    [3, /\/api\/tenant\/vault$/, '[data-card-edit]', '[data-name-job] [data-field="jobTitle"]', 'the card Edit sheet, the vault load'],
+    [4, /\/api\/tenant\/shares$/, '[data-section-edit="employment"]', '[data-section-form] [data-field="jobTitle"]', 'a section form, the shares load'],
+  ]) {
+    walkStep(`${tag}: the typing race, ${what}`);
+    const ctx = await signedIn(`8${n}${i}`, 'facts=full'); const page = await ctx.newPage();
+    await holdOnOpen(page, src, sel, 'GET');
+    await page.goto('/my-application', { waitUntil: 'load', timeout: 120000 }); await page.locator(open).waitFor({ timeout: 60000 });
+    await landed(page); await heldNow(page);
+    await page.locator(open).click(); await page.locator(sel).waitFor({ timeout: 15000 }); await page.waitForTimeout(450);
+    const before = await page.locator(sel).inputValue();
+    await typeAtEnd(page, sel, 'x');
+    await keyKept(page, sel, `${before}x`, `${tag}: ${what}`);
+    await ctx.close();
+  }
+  // The search for a listing agent: its answer lands in the next key.
+  walkStep(`${tag}: the typing race, the search for a listing agent`);
+  const ctx = await signedIn(`8${n}5`, 'facts=full&docs=1&share=new&agent=1&personal=1'); const page = await ctx.newPage();
+  const box = '[data-agent-search]';
+  await page.goto('/my-application', { waitUntil: 'load', timeout: 120000 }); await page.locator(box).waitFor({ state: 'attached', timeout: 60000 });
+  await landed(page); await page.waitForLoadState('networkidle', { timeout: 30000 }); await page.locator(box).scrollIntoViewIfNeeded();
+  await holdNext(page, /\/api\/tenant\/shares$/, box, 'POST');
+  await typeAtEnd(page, box, 'Gu'); await heldNow(page); await typeAtEnd(page, box, 'a');
+  await keyKept(page, box, 'Gua', `${tag}: the search for a listing agent`);
+  await ctx.close();
+}
+
 async function walk(browserType, launch, tag) {
   await fake('/__fake/state?accounts=1'); // db/031-tenant-accounts.sql has run: tenants have accounts
   const browser = await browserType.launch(launch);
-  try { for (const size of [[390, 844, true], [1280, 900, false]]) await walkOne(browser, tag, size); }
+  try { for (const size of [[390, 844, true], [1280, 900, false]]) await walkOne(browser, tag, size); await typingRace(browser, tag); }
   finally { await browser.close(); }
 }
 

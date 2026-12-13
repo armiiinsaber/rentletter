@@ -35,7 +35,7 @@
 // (a mask the bar's own shape), so what passes under the bar shows through its glass. Under the
 // bar, never over it, and never a target (pointer-events none); on the body with the bar, and in a
 // view transition a picture of its own (rl-main-fade) that holds still and fades with it.
-import { useEffect, useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { C } from '../theme';
 import { Icon } from '../ui';
@@ -57,7 +57,9 @@ export const TAB_ROOM = `calc(${END_GAP + TAB_H + TAB_INSET}px + var(--safe-bott
 export const END_ROOM = `calc(${END_GAP}px + var(--safe-bottom))`;
 // The count as last read this session, so the number does not blink between the two screens.
 let held = 0; const listeners = new Set();
-export function setCirclePending(n) { held = Math.max(0, Number(n) || 0); for (const l of listeners) l(held); }
+// Told as a transition: the count answers while the shell may hold the new listing panel, and an
+// answer drawn in the middle of a key typed there would put the field back (pages/admin/checks.js).
+export function setCirclePending(n) { held = Math.max(0, Number(n) || 0); startTransition(() => { for (const l of listeners) l(held); }); }
 // One read per screen at most: the phone tabs and the sidebar are both on the page at once.
 let inflight = null; let inflightAt = 0;
 

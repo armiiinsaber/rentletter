@@ -24,7 +24,7 @@
 // (components/tenant/profileSteps.js composeAnswers); a suggestion that holds a number or a name
 // the answers do not is not shown (addsNothing). With words in the box it offers to improve them.
 // openHelper: a number the page raises to open the helper from the progress panel or the card.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import { noWidow, dateLong } from '../../lib/typeset';
 import { MOTION_QUERY, DURATION, CURVE } from '../../lib/motion';
 import { C, LIGHT } from '../theme';
@@ -75,7 +75,9 @@ const Switch = ({ on, onChange, label, busy, ...rest }) => (
 export function usePersonal(profile, again = 0) {
   const [data, setData] = useState(null);
   const load = useCallback(async () => {
-    try { const r = await fetch('/api/tenant/personal'); if (!r.ok) { setData({ failed: true }); return; } const j = await r.json(); setData(j); } catch (e) { setData({ failed: true }); }
+    // Drawn as a transition: the answer can land in the middle of a key typed anywhere on the
+    // profile page, and drawn at once it would put that field back as it was (pages/admin/checks.js).
+    try { const r = await fetch('/api/tenant/personal'); if (!r.ok) { startTransition(() => setData({ failed: true })); return; } const j = await r.json(); startTransition(() => setData(j)); } catch (e) { startTransition(() => setData({ failed: true })); }
   }, []);
   useEffect(() => { load(); }, [load, profile && profile.factsUpdatedAt, again]);
   return { data, load };
@@ -83,9 +85,9 @@ export function usePersonal(profile, again = 0) {
 
 export default function ProfilePersonal({ data, load, openHelper = 0 }) {
   const [busy, setBusy] = useState('');
-  const [note, setNote] = useState(null); // { where, tone, text }
+  const [note, setNoteNow] = useState(null); // { where, tone, text }
   const [text, setText] = useState('');
-  const [suggestion, setSuggestion] = useState('');
+  const [suggestion, setSuggestionNow] = useState('');
   const [asking, setAsking] = useState(false); // remove the photo?
   const [englishFailed, setEnglishFailed] = useState(false); // the English version could not be prepared just now
   const [englishDraft, setEnglishDraft] = useState(null); // the tenant's own change to the English version, while they type it
@@ -97,6 +99,10 @@ export default function ProfilePersonal({ data, load, openHelper = 0 }) {
   const answerBox = useRef(null);
   const helperBtn = useRef(null);
   const focusGuide = useRef(false);
+  // The note and the suggestion are set as answers come in: drawn as transitions, so one landing in
+  // the middle of a key typed in About you never puts the field back (pages/admin/checks.js answered).
+  const setNote = (v) => startTransition(() => setNoteNow(v));
+  const setSuggestion = (v) => startTransition(() => setSuggestionNow(v));
   useEffect(() => { if (data && !data.failed) setText((t) => t || data.about || ''); }, [data]);
 
   const post = async (body) => {
@@ -108,16 +114,16 @@ export default function ProfilePersonal({ data, load, openHelper = 0 }) {
   const act = async (key, where, body, done) => {
     if (busy) return null;
     setBusy(key); setNote(null);
-    try { const j = await post(body); await load(); if (done) setNote({ where, tone: 'ok', text: done }); setBusy(''); return j; }
-    catch (e) { setNote({ where, tone: 'warn', text: e.message }); setBusy(''); return null; }
+    try { const j = await post(body); await load(); startTransition(() => { if (done) setNote({ where, tone: 'ok', text: done }); setBusy(''); }); return j; }
+    catch (e) { startTransition(() => { setNote({ where, tone: 'warn', text: e.message }); setBusy(''); }); return null; }
   };
   const pickPhoto = async (e) => {
     const f = e.target.files && e.target.files[0]; e.target.value = '';
     if (!f || busy) return;
     setBusy('photo'); setNote(null);
-    try { const small = await smallPhoto(f); await post({ action: 'photo', type: 'image/jpeg', data: small }); await load(); setNote({ where: 'photo', tone: 'ok', text: 'Photo saved.' }); }
-    catch (err) { setNote({ where: 'photo', tone: 'warn', text: err.message }); }
-    setBusy('');
+    try { const small = await smallPhoto(f); await post({ action: 'photo', type: 'image/jpeg', data: small }); await load(); startTransition(() => setNote({ where: 'photo', tone: 'ok', text: 'Photo saved.' })); }
+    catch (err) { startTransition(() => setNote({ where: 'photo', tone: 'warn', text: err.message })); }
+    startTransition(() => setBusy(''));
   };
   // The one ask for a suggestion: from the words in the box, or from the answers to the guided
   // start (from: the note composed from them). A suggestion made from answers that holds a number
@@ -128,12 +134,12 @@ export default function ProfilePersonal({ data, load, openHelper = 0 }) {
     try {
       const j = await post({ action: 'suggest', text: from });
       if (made && !addsNothing(j.suggestion || '', made)) { const held = new Error(NO_SUGGESTION); held.code = 'no_suggestion'; throw held; }
-      setSuggestion(j.suggestion || ''); setGuide(-1);
+      setSuggestion(j.suggestion || ''); startTransition(() => setGuide(-1));
     }
     // The helper could not be reached: said calmly, as something to try again. It answered and
     // had nothing to offer: said as before.
     catch (e) { setNote({ where: 'about', tone: e.code === 'helper_unreachable' ? 'calm' : 'warn', text: e.message }); }
-    setBusy('');
+    startTransition(() => setBusy(''));
   };
   const suggest = () => ask(text);
   // The guided start: one question a screen; Write it asks once the last is answered or skipped.
@@ -188,7 +194,7 @@ export default function ProfilePersonal({ data, load, openHelper = 0 }) {
               {asking ? (
                 <div className="mp-actions" data-photo-confirm="">
                   <p className="mp-p" style={{ flex: '1 1 100%' }}>{noWidow('Remove your photo? The file is deleted now.')}</p>
-                  <button type="button" data-destructive="" className="mp-btn" disabled={!!busy} onClick={async () => { const j = await act('photo-delete', 'photo', { action: 'photo-delete' }, 'Photo removed. The file is gone.'); if (j) setAsking(false); }}><Pending busy={busy === 'photo-delete'} label="Removing">Remove photo</Pending></button>
+                  <button type="button" data-destructive="" className="mp-btn" disabled={!!busy} onClick={async () => { const j = await act('photo-delete', 'photo', { action: 'photo-delete' }, 'Photo removed. The file is gone.'); if (j) startTransition(() => setAsking(false)); }}><Pending busy={busy === 'photo-delete'} label="Removing">Remove photo</Pending></button>
                   <button type="button" className="mp-link" disabled={!!busy} onClick={() => setAsking(false)}>Keep it</button>
                 </div>
               ) : (
@@ -249,7 +255,7 @@ export default function ProfilePersonal({ data, load, openHelper = 0 }) {
               <textarea id="pp-about" className="mp-input pp-area" data-about-text="" rows={6} dir={textDirection(text)} spellCheck={spellChecked(text)} value={text} onChange={(e) => { setText(e.target.value); setNote(null); }} style={{ fontSize: 'var(--t-body)' }} />
               <div className="mp-source" data-about-count="" style={{ marginTop: 'var(--s-1)', color: count > ABOUT_MAX ? C.danger : undefined }}>{`${count} of ${ABOUT_MAX}`}</div>
               <div className="mp-actions">
-                <button type="button" data-about-save="" className="mp-btn" disabled={!!busy || !changed || count > ABOUT_MAX} onClick={async () => { const j = await act('about', 'saved', { action: 'about', text }, text.trim() ? 'Saved.' : 'Removed.'); if (j) { setEnglishFailed(!!j.englishFailed); setEnglishDraft(null); } }}><Pending busy={busy === 'about'} label="Saving">Save</Pending></button>
+                <button type="button" data-about-save="" className="mp-btn" disabled={!!busy || !changed || count > ABOUT_MAX} onClick={async () => { const j = await act('about', 'saved', { action: 'about', text }, text.trim() ? 'Saved.' : 'Removed.'); if (j) startTransition(() => { setEnglishFailed(!!j.englishFailed); setEnglishDraft(null); }); }}><Pending busy={busy === 'about'} label="Saving">Save</Pending></button>
                 {note && note.where === 'saved' && <span role="status" data-note-tone={note.tone} className={note.tone === 'warn' ? 'mp-alert' : 'mp-note'}>{noWidow(note.text)}</span>}
               </div>
               {/* The English version of words that are not English: read, approved, changed or removed by the tenant. */}
@@ -261,7 +267,7 @@ export default function ProfilePersonal({ data, load, openHelper = 0 }) {
                       <textarea id="pp-english" aria-label="The English version" className="mp-input pp-area" data-english-text="" rows={6} dir={textDirection(englishDraft)} spellCheck={spellChecked(englishDraft)} value={englishDraft} onChange={(e) => { setEnglishDraft(e.target.value); setNote(null); }} style={{ fontSize: 'var(--t-body)' }} />
                       <div className="mp-source" data-english-count="" style={{ marginTop: 'var(--s-1)', color: draftCount > ENGLISH_MAX ? C.danger : undefined }}>{`${draftCount} of ${ENGLISH_MAX}`}</div>
                       <div className="mp-actions">
-                        <button type="button" data-english-save="" className="mp-btn" disabled={!!busy || !englishDraft.trim() || draftCount > ENGLISH_MAX} onClick={async () => { const j = await act('english-edit', 'english', { action: 'english-edit', text: englishDraft }); if (j) setEnglishDraft(null); }}><Pending busy={busy === 'english-edit'} label="Saving">Save the English</Pending></button>
+                        <button type="button" data-english-save="" className="mp-btn" disabled={!!busy || !englishDraft.trim() || draftCount > ENGLISH_MAX} onClick={async () => { const j = await act('english-edit', 'english', { action: 'english-edit', text: englishDraft }); if (j) startTransition(() => setEnglishDraft(null)); }}><Pending busy={busy === 'english-edit'} label="Saving">Save the English</Pending></button>
                         <button type="button" className="mp-link" disabled={!!busy} onClick={() => { setEnglishDraft(null); setNote(null); }}>Cancel</button>
                       </div>
                     </>
@@ -273,7 +279,7 @@ export default function ProfilePersonal({ data, load, openHelper = 0 }) {
                       <div className="mp-actions">
                         {!english.approvedAt && <button type="button" data-english-approve="" className="mp-btn" disabled={!!busy} onClick={() => act('english-approve', 'english', { action: 'english-approve', text: english.text })}><Pending busy={busy === 'english-approve'} label="Saving">Looks right</Pending></button>}
                         <button type="button" data-english-edit="" className="mp-link" disabled={!!busy} onClick={() => { setEnglishDraft(english.text); setNote(null); }}>Edit the English</button>
-                        <button type="button" data-english-remove="" data-destructive="" className="mp-link" disabled={!!busy} onClick={async () => { const j = await act('english-remove', 'english', { action: 'english-remove' }); if (j) setEnglishFailed(false); }}>Remove the English</button>
+                        <button type="button" data-english-remove="" data-destructive="" className="mp-link" disabled={!!busy} onClick={async () => { const j = await act('english-remove', 'english', { action: 'english-remove' }); if (j) startTransition(() => setEnglishFailed(false)); }}>Remove the English</button>
                       </div>
                     </>
                   )}
@@ -283,7 +289,7 @@ export default function ProfilePersonal({ data, load, openHelper = 0 }) {
                 <div className="pp-suggestion" data-about-english="missing">
                   <p role="status" className="mp-note" data-english-missing="">{noWidow(englishFailed ? ENGLISH_NOT_READY : ENGLISH_NONE)}</p>
                   <div className="mp-actions">
-                    <button type="button" data-english-prepare="" className="mp-link" disabled={!!busy} onClick={async () => { const j = await act('english-prepare', 'english', { action: 'english-prepare' }); if (j) setEnglishFailed(!!j.englishFailed); }}><Pending busy={busy === 'english-prepare'} label="Preparing the English version">{englishFailed ? 'Try again' : 'Prepare the English version'}</Pending></button>
+                    <button type="button" data-english-prepare="" className="mp-link" disabled={!!busy} onClick={async () => { const j = await act('english-prepare', 'english', { action: 'english-prepare' }); if (j) startTransition(() => setEnglishFailed(!!j.englishFailed)); }}><Pending busy={busy === 'english-prepare'} label="Preparing the English version">{englishFailed ? 'Try again' : 'Prepare the English version'}</Pending></button>
                   </div>
                   {said('english')}
                 </div>

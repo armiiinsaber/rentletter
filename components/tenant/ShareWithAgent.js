@@ -7,7 +7,7 @@
 // db/024-share-roles.sql): the same shares, the same view log and the same Stop sharing as a
 // share with their realtor. Nothing is shared by an invite, and nobody shares for the tenant.
 // On the realtor tokens (components/tenant/ProfileFacts.js ProfileStyles).
-import { useEffect, useRef, useState } from 'react';
+import { startTransition, useEffect, useRef, useState } from 'react';
 import { noWidow, dateLong } from '../../lib/typeset';
 import { Pending } from '../brand/Loader';
 
@@ -37,8 +37,10 @@ export default function ShareWithAgent({ agents, onChanged }) {
     if (words.length < 2 || !rl) { setFound(null); return undefined; }
     const mine = ++seq.current;
     const t = setTimeout(async () => {
-      try { const j = await post({ action: 'agent-search', applicationNumber: rl, q: words }); if (mine === seq.current) setFound(j.results || []); }
-      catch (e) { if (mine === seq.current) { setFound(null); setNote({ tone: 'warn', text: e.message }); } }
+      // The answer comes while the tenant may still be typing: drawn as a transition, so a key it
+      // lands in is never put back (pages/admin/checks.js answered).
+      try { const j = await post({ action: 'agent-search', applicationNumber: rl, q: words }); if (mine === seq.current) startTransition(() => setFound(j.results || [])); }
+      catch (e) { if (mine === seq.current) startTransition(() => { setFound(null); setNote({ tone: 'warn', text: e.message }); }); }
     }, 300);
     return () => clearTimeout(t);
   }, [q, rl]);
@@ -46,11 +48,11 @@ export default function ShareWithAgent({ agents, onChanged }) {
   const act = async (key, body, done, retry = null) => {
     if (busy) return false;
     setBusy(key); setNote(null);
-    try { await post(body); setBusy(''); if (done) setNote({ tone: 'ok', text: done }); if (onChanged) await onChanged(); return true; }
-    catch (e) { setBusy(''); setNote({ tone: 'warn', text: e.message, retry }); return false; }
+    try { await post(body); startTransition(() => { setBusy(''); if (done) setNote({ tone: 'ok', text: done }); }); if (onChanged) await onChanged(); return true; }
+    catch (e) { startTransition(() => { setBusy(''); setNote({ tone: 'warn', text: e.message, retry }); }); return false; }
   };
-  const share = async (agent) => { const ok = await act(`share:${agent.id}`, { action: 'agent-share', applicationNumber: rl, agentId: agent.id }, `Shared with ${agent.name}, as listing agent.`, () => share(agent)); if (ok) { setPicked(null); setQ(''); setFound(null); } };
-  const invite = async (e) => { e.preventDefault(); const ok = await act('invite', { action: 'agent-invite', applicationNumber: rl, email }, 'Invite sent. Nothing is shared until they join and you share.'); if (ok) setEmail(''); };
+  const share = async (agent) => { const ok = await act(`share:${agent.id}`, { action: 'agent-share', applicationNumber: rl, agentId: agent.id }, `Shared with ${agent.name}, as listing agent.`, () => share(agent)); if (ok) startTransition(() => { setPicked(null); setQ(''); setFound(null); }); };
+  const invite = async (e) => { e.preventDefault(); const ok = await act('invite', { action: 'agent-invite', applicationNumber: rl, email }, 'Invite sent. Nothing is shared until they join and you share.'); if (ok) startTransition(() => setEmail('')); };
 
   if (!agents || !agents.available) return <p role="status" data-agent-absent="" className="mp-note" style={{ marginTop: 'var(--gap-card)' }}>{noWidow('Sharing with a listing agent is not available yet.')}</p>;
   return (

@@ -10,7 +10,7 @@
 // step on it comes from one function, components/dashboard/board.js boardOf: the tiles, the cards,
 // Needs you, the sidebar's count and the Needs attention first order. While the data loads the page
 // shows its own shape in pale placeholders (components/dashboard/BoardSkeleton.js).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { GlobalStyle, Icon, ConfirmSheet } from '../../components/ui';
@@ -160,11 +160,14 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   // photos are set up, the answer is empty and every card is as it was.
   const [covers, setCovers] = useState(coversSeen);
   const listingCount = listings ? listings.length : 0;
+  // An answer that lands while the realtor types (in the listing form or the new listing panel) is
+  // drawn as a transition, so it never puts the field back as it was before the key
+  // (pages/admin/checks.js answered).
   useEffect(() => {
     if (!listingCount) return undefined;
     let live = true;
     adapter.fetch('/api/listings/photos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'covers' }) })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (!live || !j || !j.covers || typeof j.covers !== 'object') return; coversSeen = j.covers; setCovers(j.covers); }).catch(() => {});
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (!live || !j || !j.covers || typeof j.covers !== 'object') return; coversSeen = j.covers; startTransition(() => setCovers(j.covers)); }).catch(() => {});
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listingCount]);
@@ -260,7 +263,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
         const warmed = loadRound > 0 ? null : takeWarm(SIGNALS_URL);
         const got = warmed ? await warmed : await adapter.fetch(SIGNALS_URL).then(async (r) => ({ ok: r.ok, json: await r.json().catch(() => ({})) })).catch(() => ({ ok: false, json: {} }));
         if (cancelled) return;
-        if (got.ok && got.json?.signals) { setSignals({ ...got.json.signals, loaded: true }); return; }
+        if (got.ok && got.json?.signals) { startTransition(() => setSignals({ ...got.json.signals, loaded: true })); return; }
       }
       const get = (u) => adapter.fetch(u).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       const ls = (listings || []).slice(0, 12);
@@ -274,7 +277,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
       if (cancelled) return;
       const applicantsByListing = {};
       ls.forEach((l, i) => { applicantsByListing[l.id] = apps[i]?.applicants || []; });
-      setSignals({ applicantsByListing, people: ppl?.people || [], notifications: notif?.items || [], referralsInbox: inbox?.referrals || [], referralsSent: Object.values(sent?.byLink || {}), latestEventAt: null, loaded: true });
+      startTransition(() => setSignals({ applicantsByListing, people: ppl?.people || [], notifications: notif?.items || [], referralsInbox: inbox?.referrals || [], referralsSent: Object.values(sent?.byLink || {}), latestEventAt: null, loaded: true }));
     })();
     return () => { cancelled = true; window.removeEventListener('pagehide', leaving); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -297,13 +300,13 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
     forgetWarm(SIGNALS_URL);
     const signalsRead = adapter.fetch(`${SIGNALS_URL}?fresh=1`).then(async (r) => {
       const j = await r.json().catch(() => ({}));
-      if (r.ok && j && j.signals) setSignals({ ...j.signals, loaded: true });
+      if (r.ok && j && j.signals) startTransition(() => setSignals({ ...j.signals, loaded: true }));
     }).catch(() => {});
     const build = typeof window !== 'undefined' && window.__NEXT_DATA__ ? window.__NEXT_DATA__.buildId : null;
     const listingsRead = !build ? null : adapter.fetch(`/_next/data/${encodeURIComponent(build)}/dashboard.json`, { headers: { 'x-nextjs-data': '1' } }).then(async (r) => {
       const j = r.ok ? await r.json().catch(() => null) : null;
       const next = j && j.pageProps ? j.pageProps.initialListings : null;
-      if (Array.isArray(next) && JSON.stringify(next) !== JSON.stringify(listings || [])) { setListingsError(null); setListings(next); }
+      if (Array.isArray(next) && JSON.stringify(next) !== JSON.stringify(listings || [])) startTransition(() => { setListingsError(null); setListings(next); });
     }).catch(() => {});
     await Promise.all([signalsRead, listingsRead]);
   };

@@ -6,7 +6,7 @@
 // Then 3 SVG concepts render live; "Use this logo" saves it (rasterized to PNG).
 // No API calls in demo mode — this component is only mounted in the authenticated
 // profile editor. Brand colours are controlled by the parent (saved with the profile).
-import { useState, useEffect, useRef } from 'react';
+import { startTransition, useState, useEffect, useRef } from 'react';
 import { C, LIGHT, R } from '../theme';
 import ColorWheel from './ColorWheel';
 import { Pending, ScreenLoader } from '../brand/Loader';
@@ -161,28 +161,30 @@ export default function LogoStudio({ fullName, brokerage, primary, secondary, on
       // Flush unsaved name/brokerage first — the server reads the saved row, not this form.
       if (onEnsureProfileSaved) {
         const ok = await onEnsureProfileSaved();
-        if (!ok) { setError('Your name and brokerage could not be saved just now, so we can’t build the wordmark. Check the message at the top of the form and try again.'); return null; }
+        if (!ok) { startTransition(() => setError('Your name and brokerage could not be saved just now, so we can’t build the wordmark. Check the message at the top of the form and try again.')); return null; }
       }
       const r = await fetch('/api/branding/generate-logo', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       let j = null;
       try { j = await r.json(); } catch (e) { j = null; } // a platform timeout returns a non-JSON body
-      if (r.status === 429) { setLimitMsg(j?.error || "You've hit today's generation limit."); return null; }
+      // What the answer changes is drawn as a transition: the realtor may be typing (a brief, a colour)
+      // while the generator works (pages/admin/checks.js answered).
+      if (r.status === 429) { startTransition(() => setLimitMsg(j?.error || "You've hit today's generation limit.")); return null; }
       if (j?.code === 'profile_incomplete') {
-        setError('Your name and brokerage aren’t saved yet. Save them at the top of the form, then generate again.'); return null;
+        startTransition(() => setError('Your name and brokerage aren’t saved yet. Save them at the top of the form, then generate again.')); return null;
       }
       if (r.status === 504 || (!j && !r.ok)) {
-        setError('The generator took too long to answer. Please try again, if it keeps happening, try a shorter description.'); return null;
+        startTransition(() => setError('The generator took too long to answer. Please try again, if it keeps happening, try a shorter description.')); return null;
       }
       if (!r.ok || !Array.isArray(j?.variations) || j.variations.length === 0) {
-        setError(j?.error || 'Could not generate logos. Please try again.'); return null;
+        startTransition(() => setError(j?.error || 'Could not generate logos. Please try again.')); return null;
       }
       return j.variations;
     } catch (e) {
-      setError('Could not reach the generator. Check your connection and try again.'); return null;
+      startTransition(() => setError('Could not reach the generator. Check your connection and try again.')); return null;
     } finally {
-      setBusy(false);
+      startTransition(() => setBusy(false));
     }
   };
 
@@ -194,11 +196,11 @@ export default function LogoStudio({ fullName, brokerage, primary, secondary, on
       conversationContext: rounds.map((r) => r.brief).filter(Boolean),
     });
     if (!vars) return;
-    setRounds((prev) => {
+    startTransition(() => setRounds((prev) => {
       const next = [...prev, { brief: brief.trim() || 'Logo concepts', variations: vars }];
       setRoundIdx(next.length - 1);
       return next;
-    });
+    }));
   };
 
   // Enter the focused refine view for one chosen concept.
@@ -219,8 +221,7 @@ export default function LogoStudio({ fullName, brokerage, primary, secondary, on
       conversationContext: [...rounds.map((r) => r.brief).filter(Boolean), `Refining "${refineCurrent.label}": ${change}`],
     });
     if (!vars) return;
-    setRefineResults(vars);
-    setRefineBrief('');
+    startTransition(() => { setRefineResults(vars); setRefineBrief(''); });
     setTimeout(() => refineRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30);
   };
 
@@ -248,16 +249,18 @@ export default function LogoStudio({ fullName, brokerage, primary, secondary, on
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ svg: v.svg }),
       });
       const j = await r.json();
-      if (!r.ok) { setError(j?.error || 'Could not save that logo.'); setUsingKey(null); return; }
-      setSavedKey(key); // confirm on THIS card
-      setToast('Logo saved, now your branding logo.');
+      if (!r.ok) { startTransition(() => { setError(j?.error || 'Could not save that logo.'); setUsingKey(null); }); return; }
+      startTransition(() => {
+        setSavedKey(key); // confirm on THIS card
+        setToast('Logo saved, now your branding logo.');
+        onChosen?.(j.logo_url, j.profile);
+      });
       if (toastTimer.current) clearTimeout(toastTimer.current);
       toastTimer.current = setTimeout(() => setToast(''), 4500);
-      onChosen?.(j.logo_url, j.profile);
     } catch (e) {
-      setError('Could not save that logo.');
+      startTransition(() => setError('Could not save that logo.'));
     }
-    setUsingKey(null);
+    startTransition(() => setUsingKey(null));
   };
 
   return (

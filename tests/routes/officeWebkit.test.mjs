@@ -36,6 +36,9 @@
 //      balanced, and the prospect sheet, whose status change moves the card on the board.
 //  11. The realtors table with the long brokerage and names at the long end: at 1280 every cell
 //      one line or two balanced ones and the table inside its card; the cards at 390 and 320 too.
+//  12. The typing race: an answer held in the page and let go inside a key never takes that key, in
+//      the overview's search (the overview load) and the new promo code (its uniqueness check).
+// OFFICE_BASE and OFFICE_PASSWORD point the walk at a server already running; OFFICE_ONLY=race runs 12.
 // Screenshots to /tmp/office/<engine>/. A WebKit walk fails, never skips, when the binary is missing.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,14 +55,14 @@ import { TRIGGER_SENTENCE, monthName, monthOf, addMonths, daysLeft } from '../..
 import { LOGO } from '../../lib/brand/logoPaths.js';
 import { LIGHT } from '../../components/theme.js';
 
-const PORT = 3179; const BASE = `http://localhost:${PORT}`;
+const PORT = 3179; const BASE = process.env.OFFICE_BASE || `http://localhost:${PORT}`;
 const ROOT = new URL('../..', import.meta.url).pathname;
 const OUT = '/tmp/office';
-const PASSWORD = randomBytes(18).toString('hex'); // made up for this run, known only to this process
+const PASSWORD = process.env.OFFICE_PASSWORD || randomBytes(18).toString('hex'); // made up for this run, known only to this process
 let fake = null; let turn = false; let session = null;
 const listeners = (port) => { try { return execSync(`lsof -tiTCP:${port} -sTCP:LISTEN`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().split(/\s+/).filter(Boolean).map(Number); } catch (e) { return []; } };
 before(async () => {
-  if (!(haveWebkit || haveChrome)) return;
+  if (!(haveWebkit || haveChrome) || process.env.OFFICE_BASE) return;
   if (!(await takeTurn())) return; // the file is leaving: its hook already gave up
   turn = true;
   onStuck(() => { if (fake) { try { process.kill(-fake.pid); } catch (e) { /* gone */ } } for (const pid of listeners(PORT)) { try { process.kill(pid, 'SIGKILL'); } catch (e) { /* gone */ } } });
@@ -73,7 +76,7 @@ before(async () => {
 after(async () => {
   leaveTurn();
   if (fake) { try { process.kill(-fake.pid); } catch (e) { /* gone */ } }
-  for (const pid of listeners(PORT)) { try { process.kill(pid, 'SIGKILL'); } catch (e) { /* gone */ } }
+  if (!process.env.OFFICE_BASE) for (const pid of listeners(PORT)) { try { process.kill(pid, 'SIGKILL'); } catch (e) { /* gone */ } }
   if (turn) giveTurn();
 }, { timeout: STOP_TIMEOUT });
 
@@ -560,8 +563,67 @@ async function walk(type, opts, engine) {
   } finally { await browser.close(); }
 }
 
+// THE TYPING RACE (pages/admin/checks.js answered): an answer that lands in the middle of a key never
+// takes that key. WebKit sometimes runs an answer there on its own; here the next answer to `src` is
+// held in the page and let go from inside the next key typed in `field`, so it lands there every time.
+const HOLD = ({ src, method, field }) => {
+  const re = new RegExp(src); const real = window.__realFetch || (window.__realFetch = window.fetch);
+  window.__held = 'waiting'; window.__holdField = field; window.__letGo = null;
+  window.fetch = async (input, init) => {
+    const url = String(input && input.url ? input.url : input);
+    const m = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    if (window.__held !== 'waiting' || !re.test(url) || (method && m !== method)) return real(input, init);
+    window.__held = 'reading';
+    const r = await real(input, init); const text = await r.text();
+    await new Promise((resolve) => { window.__letGo = resolve; window.__held = 'held'; });
+    window.fetch = real;
+    return { ok: r.ok, status: r.status, statusText: r.statusText, headers: r.headers, url: r.url, redirected: r.redirected, type: r.type, json: async () => JSON.parse(text), text: async () => text, clone() { return this; } };
+  };
+  if (!window.__holdKey) { window.__holdKey = true; document.addEventListener('input', (e) => { if (window.__letGo && e.target.matches && e.target.matches(window.__holdField)) { const go = window.__letGo; window.__letGo = null; window.__held = 'let go inside the key'; go(); } }, { capture: true }); }
+};
+async function officeRace(type, opts, engine) {
+  const browser = await type.launch(opts);
+  try {
+    const keyKept = async (page, sel, want, what) => {
+      await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(() => window.__held), 'let go inside the key', `${engine}: ${what}: the answer landed inside the key`);
+      assert.equal(await page.locator(sel).inputValue(), want, `${engine}: ${what}: and the key is kept`);
+    };
+    // The overview's search is on screen while the overview loads.
+    walkStep(`${engine}: the typing race, the overview's search`);
+    let ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' }); await signIn(ctx);
+    let page = await ctx.newPage();
+    await page.addInitScript(HOLD, { src: '\\/api\\/admin\\/overview', method: 'GET', field: 'input[type="search"]' });
+    await page.goto('/admin', { waitUntil: 'load', timeout: 120000 }); await page.waitForFunction(() => window.__held === 'held', null, { timeout: 30000 });
+    const search = page.locator('input[type="search"]'); await search.waitFor({ timeout: 30000 });
+    await search.focus(); await search.pressSequentially('x', { delay: 60 });
+    await keyKept(page, 'input[type="search"]', 'x', 'the overview search, the overview load');
+    await ctx.close();
+    // A new promo code: its uniqueness check answers in the next key. The fake stack has no promo
+    // tables, so the promo route is answered in the browser: a list ready, and each code free.
+    walkStep(`${engine}: the typing race, a new promo code`);
+    ctx = await browser.newContext({ baseURL: BASE, viewport: { width: 1440, height: 900 }, serviceWorkers: 'block', reducedMotion: 'reduce' }); await signIn(ctx);
+    page = await ctx.newPage();
+    await page.route('**/api/admin/promos', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(route.request().method() === 'GET' ? { codes: [], lifetimeActive: 0, cap: 10 } : { available: true }) }));
+    await page.goto('/admin/promos', { waitUntil: 'load', timeout: 120000 });
+    const add = page.getByRole('button', { name: 'New code' }).first(); await add.waitFor({ timeout: 30000 }); await page.waitForFunction(() => { const b = [...document.querySelectorAll('button[aria-label="New code"]')][0]; return b && !b.disabled; }, null, { timeout: 30000 });
+    await add.click();
+    const code = page.locator('.ad-input.ad-mono'); await code.waitFor({ timeout: 15000 }); await page.waitForTimeout(400);
+    await code.focus(); await code.fill(''); await page.waitForTimeout(600);
+    await page.evaluate(HOLD, { src: '\\/api\\/admin\\/promos', method: 'POST', field: '.ad-input.ad-mono' });
+    await code.pressSequentially('abc', { delay: 60 }); await page.waitForFunction(() => window.__held === 'held', null, { timeout: 30000 });
+    await code.pressSequentially('d', { delay: 60 });
+    await keyKept(page, '.ad-input.ad-mono', 'abcd', 'a new promo code, its uniqueness check');
+    await ctx.close();
+  } finally { await browser.close(); }
+}
+const ONLY = String(process.env.OFFICE_ONLY || '').split(',').filter(Boolean);
 test('the Commitment section and the poster, behind the office gate, in WebKit', { timeout: 600000 }, async () => {
   requireWebkit();
-  await walk(pw.webkit, {}, 'webkit');
+  if (!ONLY.length || ONLY.includes('office')) await walk(pw.webkit, {}, 'webkit');
+  if (!ONLY.length || ONLY.includes('race')) await officeRace(pw.webkit, {}, 'webkit');
 });
-test('the same in Chrome, and the poster PDF is one Letter page', { skip: haveChrome ? false : 'Chrome binary absent', timeout: 600000 }, () => walk(pw.chromium, { executablePath: chromeBin }, 'chrome'));
+test('the same in Chrome, and the poster PDF is one Letter page', { skip: haveChrome ? false : 'Chrome binary absent', timeout: 600000 }, async () => {
+  if (!ONLY.length || ONLY.includes('office')) await walk(pw.chromium, { executablePath: chromeBin }, 'chrome');
+  if (!ONLY.length || ONLY.includes('race')) await officeRace(pw.chromium, { executablePath: chromeBin }, 'chrome');
+});

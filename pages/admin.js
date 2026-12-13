@@ -3,7 +3,7 @@
 // session; every read + action is re-checked server-side in /api/admin/*. Shows realtor
 // onboarding at a glance; lets the founder suspend or HARD-DELETE accounts. Tenants appear as
 // one count — no tenant PII is ever sent to this page. Shell + styles: components/admin/AdminShell.
-import { useState, useEffect, useMemo } from 'react';
+import { startTransition, useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/router';
 import { C, R } from '../components/theme';
 import { Icon } from '../components/ui';
@@ -61,9 +61,13 @@ export default function Admin({ authed: initialAuthed }) {
   const load = async () => {
     setErr('');
     const { r, j } = await adminFetch('/api/admin/overview'); // retries a 401 (session store catching up) and one 5xx/network failure
-    if (r && r.status === 401) { setAuthed(false); return; }
-    if (!r || !r.ok) { setErr(j.error || (r ? `Failed to load (${r.status}).` : 'Failed to load · no response.')); return; }
-    setData(j);
+    // Drawn as a transition: the search is on screen while this loads, and an answer landing in a
+    // key typed there would put the field back (pages/admin/checks.js answered).
+    startTransition(() => {
+      if (r && r.status === 401) { setAuthed(false); return; }
+      if (!r || !r.ok) { setErr(j.error || (r ? `Failed to load (${r.status}).` : 'Failed to load · no response.')); return; }
+      setData(j);
+    });
   };
   useEffect(() => { if (authed) load(); }, [authed]);
 

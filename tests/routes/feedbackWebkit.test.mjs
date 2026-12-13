@@ -25,7 +25,9 @@
 //   Leased, not Rented: Mark as leased, "Leased Nov 26" on the page and the card, the Leased heading
 //     and stage, the apply page's "This unit has been leased.", with the stored status still rented;
 //   before db/030 has run: none of the new fields, the form as it was, and a save goes through;
-//   and no line of the new words ends on a single word at 320, 390, 1440 and 1920.
+//   and no line of the new words ends on a single word at 320, 390, 1440 and 1920;
+//   the typing race: an answer held in the page and let go inside a key typed in the listing form
+//     never takes that key, on the listing page, the dashboard and the shell.
 // The fake stack server is this file's own, started in its turn (tests/helpers/devServer.mjs).
 // RL_SHOTS=<folder> also writes the screenshots of the report there; it changes nothing else.
 import { test, before, after } from 'node:test';
@@ -565,8 +567,54 @@ async function beforeWalk(browser, tag) {
 }
 
 // FEEDBACK_ONLY=form,photo... runs those parts alone (for working on one); unset, all of them.
+// THE TYPING RACE (pages/admin/checks.js answered): an answer that lands in the middle of a key never
+// takes that key. WebKit sometimes runs an answer there on its own; here the next answer to `src` is
+// held in the page and let go from inside the next key typed in `field`, so it lands there every time.
+const HOLD = ({ src, method, field }) => {
+  const re = new RegExp(src); const real = window.__realFetch || (window.__realFetch = window.fetch);
+  window.__held = 'waiting'; window.__holdField = field; window.__letGo = null;
+  window.fetch = async (input, init) => {
+    const url = String(input && input.url ? input.url : input);
+    const m = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    if (window.__held !== 'waiting' || !re.test(url) || (method && m !== method)) return real(input, init);
+    window.__held = 'reading';
+    const r = await real(input, init); const text = await r.text();
+    await new Promise((resolve) => { window.__letGo = resolve; window.__held = 'held'; });
+    window.fetch = real;
+    return { ok: r.ok, status: r.status, statusText: r.statusText, headers: r.headers, url: r.url, redirected: r.redirected, type: r.type, json: async () => JSON.parse(text), text: async () => text, clone() { return this; } };
+  };
+  if (!window.__holdKey) { window.__holdKey = true; document.addEventListener('input', (e) => { if (window.__letGo && e.target.matches && e.target.matches(window.__holdField)) { const go = window.__letGo; window.__letGo = null; window.__held = 'let go inside the key'; go(); } }, { capture: true }); }
+};
+// The listing form while each of its three hosts takes an answer: the listing page (the credits
+// load), the dashboard (the covers load) and the shell on another page (the Circle count, with a
+// request waiting so the count changes).
+async function raceWalk(browser, tag) {
+  const cases = [
+    ['the listing page, the credits load', '/listing/L1', /\/api\/verification\/credits/, 'GET', 'edit'],
+    ['the dashboard, the covers load', '/dashboard', /\/api\/listings\/photos/, 'POST', 'new'],
+    ['the shell on the listing page, the Circle count', '/listing/L1', /\/api\/circle/, 'POST', 'new'],
+  ];
+  for (const [what, path, src, method, how] of cases) {
+    walkStep(`${tag}: the typing race in the listing form, ${what}`);
+    if (src.source.includes('circle')) await fake('/__fake/circle?seed=1');
+    const ctx = await context(browser, 1280, 900); const page = await ctx.newPage();
+    await page.addInitScript(() => { try { for (const k of Object.keys(window.localStorage)) if (k.startsWith('rl-listing-draft')) window.localStorage.removeItem(k); } catch (e) { /* none */ } });
+    const field = how === 'edit' ? '#lf-unit' : '#lf-address, #lf-address-nomap';
+    await page.addInitScript(HOLD, { src: src.source, method, field });
+    await page.goto(path, { waitUntil: 'load', timeout: 120000 }); await page.locator('html[data-landed]').waitFor({ state: 'attached', timeout: 60000 });
+    await page.waitForFunction(() => window.__held === 'held', null, { timeout: 30000 });
+    if (how === 'edit') await page.getByRole('button', { name: 'Edit', exact: true }).first().click(); else await page.locator('[data-shell-new]').first().click();
+    const f = page.locator(field).first(); await f.waitFor({ timeout: 30000 }); await page.waitForTimeout(500);
+    const before = await f.inputValue();
+    await f.evaluate((el) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }); await f.pressSequentially('x', { delay: 60 }); await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => window.__held), 'let go inside the key', `${tag}: ${what}: the answer landed inside the key`);
+    assert.equal(await f.inputValue(), `${before}x`, `${tag}: ${what}: and the key is kept`);
+    await ctx.close();
+    if (src.source.includes('circle')) await fake('/__fake/circle?seed=0');
+  }
+}
 const ONLY = String(process.env.FEEDBACK_ONLY || '').split(',').filter(Boolean);
-const PARTS = [['form', 'the listing form', formWalk], ['new', 'a new listing', newListingWalk], ['photo', 'the photo grid', photoWalk], ['cover', 'the cover on the cards and the listing page', coverWalk], ['before', 'before db/030', beforeWalk], ['leased', 'Leased', leasedWalk]];
+const PARTS = [['form', 'the listing form', formWalk], ['new', 'a new listing', newListingWalk], ['photo', 'the photo grid', photoWalk], ['cover', 'the cover on the cards and the listing page', coverWalk], ['before', 'before db/030', beforeWalk], ['leased', 'Leased', leasedWalk], ['race', 'the typing race in the listing form', raceWalk]];
 async function walk(type, launch, tag) {
   const browser = await type.launch(launch);
   try {

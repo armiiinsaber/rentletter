@@ -6,7 +6,7 @@
 // name is rebuilt from the first and the last as every other save does (lib/tenantProfile.js
 // joinName here, withName on the server). No save goes through without a first name. One sheet
 // (components/Sheet.js): a bottom sheet on a phone, a centred dialog from 1024px.
-import { useEffect, useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 import Sheet from '../Sheet';
 import { Field } from '../apply/fields';
 import { Pending } from '../brand/Loader';
@@ -42,8 +42,9 @@ export default function NameJobSheet({ open, facts, email, save, onClose }) {
     const firstName = draft.firstName.trim(); const lastName = draft.lastName.trim(); const employer = draft.employer.trim();
     try {
       await save({ ...f, email, firstName, lastName, fullName: joinName(firstName, lastName), jobTitle: draft.jobTitle.trim(), employer, ...(f.employmentType === 'self-employed' ? { businessName: employer } : {}) });
-      setBusy(false); onClose({ saved: true });
-    } catch (err) { setError((err && err.message) || NAME_JOB.failed); setBusy(false); }
+      // Drawn as a transition, so an answer landing in the middle of a key never puts a field back.
+      startTransition(() => { setBusy(false); onClose({ saved: true }); });
+    } catch (err) { startTransition(() => { setError((err && err.message) || NAME_JOB.failed); setBusy(false); }); }
   };
   return (
     <Sheet open={open} onClose={() => onClose({ saved: false })} label={NAME_JOB.title} dirty={dirty} busy={busy} maxWidth={520}>

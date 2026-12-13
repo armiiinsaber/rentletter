@@ -21,7 +21,7 @@
 // Before db/021-realtor-circle.sql has run the screen says the circle is not available yet.
 // In the sandbox (/demo/dashboard?circle=1) the same screen runs over sample realtors kept in
 // the browser tab (lib/demoAdapter.js): it says so at the top, and nothing is sent to anyone.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
 import Head from 'next/head';
 import { GlobalStyle, ConfirmSheet, StatusPills, LabelValue } from '../ui';
 import { C } from '../theme';
@@ -127,12 +127,17 @@ export default function CircleView({ initialProfile, entitlement = null }) {
 
   const load = useCallback(async () => {
     const { ok, status, j } = await post(adapter, '/api/circle', { action: 'load' });
+    // Every answer on this screen is drawn as a transition: it can land in the middle of a key typed
+    // in the search, the areas or the brokerage, and drawn at once it would put that field back
+    // (pages/admin/checks.js answered; tests/routes/profileCircleWebkit.test.mjs holds it).
+    startTransition(() => {
     if (status === 402) { setState('locked'); return; }
     if (!ok) { setState((s) => (s === 'ready' ? s : 'failed')); return; }
     if (!j.available) { setState('unavailable'); return; }
     setData(j); setState('ready'); setCirclePending((j.requests || []).length);
     setAreas((v) => v || (j.me.serviceAreas || []).join(', '));
     setForm((f) => f || { legalName: j.brokerage?.legalName || j.me.brokerage || initialProfile?.brokerage || '', address: j.brokerage?.address || initialProfile?.brokerage_address || '', phone: j.brokerage?.phone || '', brokerName: j.brokerage?.brokerName || '', brokerEmail: j.brokerage?.brokerEmail || '', hstNumber: j.brokerage?.hstNumber || '' });
+    });
   }, [adapter, initialProfile]);
   // The sandbox loads too: its adapter answers from sample realtors (lib/demoAdapter.js).
   useEffect(() => { load(); }, [load]);
@@ -147,9 +152,11 @@ export default function CircleView({ initialProfile, entitlement = null }) {
     const t = setTimeout(async () => {
       const { ok, j } = await post(adapter, '/api/circle', { action: 'search', q: words });
       if (mine !== seq.current) return;
-      setSearching(false);
-      if (!ok) { setError(j.error || FAILED); return; }
-      setFound({ q: words, results: j.results || [] });
+      startTransition(() => {
+        setSearching(false);
+        if (!ok) { setError(j.error || FAILED); return; }
+        setFound({ q: words, results: j.results || [] });
+      });
     }, 300);
     return () => clearTimeout(t);
   }, [q, adapter]);
@@ -157,9 +164,8 @@ export default function CircleView({ initialProfile, entitlement = null }) {
   const act = async (key, body, { then } = {}) => {
     setBusy(key); setError('');
     const { ok, j } = await post(adapter, '/api/circle', body);
-    setBusy('');
-    if (!ok) { setError(j.error || FAILED); return false; }
-    if (then) then(j);
+    startTransition(() => { setBusy(''); if (!ok) setError(j.error || FAILED); else if (then) then(j); });
+    if (!ok) return false;
     await load();
     return true;
   };
@@ -168,35 +174,35 @@ export default function CircleView({ initialProfile, entitlement = null }) {
     const set = (s, id) => setFound((f) => (f ? { ...f, results: f.results.map((x) => (x.id === r.id ? { ...x, state: s, connectionId: id === undefined ? x.connectionId : id } : x)) } : f));
     set('sent'); setError('');
     const { ok, j } = await post(adapter, '/api/circle', { action: 'request', profileId: r.id });
-    if (!ok) { set('none'); setError(j.error || FAILED); return; }
-    set(j.state || 'sent', j.connectionId || null);
+    if (!ok) { startTransition(() => { set('none'); setError(j.error || FAILED); }); return; }
+    startTransition(() => set(j.state || 'sent', j.connectionId || null));
     load();
   };
   const acceptFound = (r) => act(`accept:${r.connectionId}`, { action: 'accept', id: r.connectionId }, { then: () => setFound((f) => (f ? { ...f, results: f.results.map((x) => (x.id === r.id ? { ...x, state: 'connected' } : x)) } : f)) });
   const copy = async (link, from) => { const ok = await writeClipboard(link); setCopied(ok ? from : ''); clearTimeout(copyTimer.current); copyTimer.current = setTimeout(() => setCopied(''), 2000); };
-  const confirmAsk = async () => { if (!ask) return; const done = await act(`${ask.kind}:${ask.id}`, { action: ask.kind, id: ask.id }); if (done) setFound(null); setAsk(null); };
+  const confirmAsk = async () => { if (!ask) return; const done = await act(`${ask.kind}:${ask.id}`, { action: ask.kind, id: ask.id }); startTransition(() => { if (done) setFound(null); setAsk(null); }); };
   const saveSetting = async (key, body) => {
     setBusy(key); setError('');
     const { ok, j } = await post(adapter, '/api/circle', { action: 'settings', ...body });
-    setBusy('');
-    if (!ok) { setError(j.error || FAILED); return false; }
-    setData((d) => (d ? { ...d, me: { ...d.me, ...(typeof j.findable === 'boolean' ? { findable: j.findable } : {}), ...(j.doesRentals !== undefined ? { doesRentals: j.doesRentals } : {}), ...(j.serviceAreas ? { serviceAreas: j.serviceAreas } : {}) } } : d));
+    startTransition(() => setBusy(''));
+    if (!ok) { startTransition(() => setError(j.error || FAILED)); return false; }
+    startTransition(() => setData((d) => (d ? { ...d, me: { ...d.me, ...(typeof j.findable === 'boolean' ? { findable: j.findable } : {}), ...(j.doesRentals !== undefined ? { doesRentals: j.doesRentals } : {}), ...(j.serviceAreas ? { serviceAreas: j.serviceAreas } : {}) } } : d)));
     return true;
   };
   const saveBrokerage = async (e) => {
     e.preventDefault(); setBusy('brokerage'); setFormNote(''); setError('');
     const { ok, j } = await post(adapter, '/api/circle/brokerage', { action: 'save', ...form });
-    setBusy('');
-    if (!ok) { setFormNote(j.error || FAILED); return; }
-    setData((d) => (d ? { ...d, brokerage: j.brokerage } : d));
-    setFormNote(j.sample ? 'Saved in the sample workspace. No email is sent here.' : j.emailed ? `Saved. We emailed ${j.brokerage.brokerName}.` : 'Saved. The email could not be sent. Use Send again.');
+    if (!ok) { startTransition(() => { setBusy(''); setFormNote(j.error || FAILED); }); return; }
+    startTransition(() => { setBusy(''); setData((d) => (d ? { ...d, brokerage: j.brokerage } : d)); setFormNote(j.sample ? 'Saved in the sample workspace. No email is sent here.' : j.emailed ? `Saved. We emailed ${j.brokerage.brokerName}.` : 'Saved. The email could not be sent. Use Send again.'); });
   };
   const resend = async () => {
     setBusy('resend'); setFormNote('');
     const { ok, j } = await post(adapter, '/api/circle/brokerage', { action: 'resend' });
-    setBusy('');
-    setFormNote(ok && j.sample ? 'No email is sent in the sample workspace.' : ok && j.emailed ? `Sent again to ${j.brokerage.brokerName}.` : (j.error || 'The email could not be sent. Try again.'));
-    if (ok && j.brokerage) setData((d) => (d ? { ...d, brokerage: j.brokerage } : d));
+    startTransition(() => {
+      setBusy('');
+      setFormNote(ok && j.sample ? 'No email is sent in the sample workspace.' : ok && j.emailed ? `Sent again to ${j.brokerage.brokerName}.` : (j.error || 'The email could not be sent. Try again.'));
+      if (ok && j.brokerage) setData((d) => (d ? { ...d, brokerage: j.brokerage } : d));
+    });
   };
   // Find a realtor, from the empty circle: the search field, on screen and focused.
   const toSearch = () => {

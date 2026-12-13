@@ -17,6 +17,9 @@
 //   3. The tenant's profile (pages/my-application.js): the full name and the phone edited in place
 //      in Contact with their input types and autocomplete, through POST /api/tenant/profile; a
 //      profile with no name says so at the top, cannot save until it has one, and saves once fixed.
+//   4. The typing race: an answer held in the page and let go inside a key never takes that key, on
+//      the profile (the save made on leaving a field) and in Circle's search (its answer).
+// PROFILE_CIRCLE_BASE points the walk at a server already running; PROFILE_CIRCLE_ONLY=race runs one part.
 // The pages are served from the run's one production build (tests/helpers/fakeBuild.mjs), in this
 // walk's own copy, on its own port, with service workers blocked, and no request leaves the browser
 // for a supabase.co host (tests/helpers/noSupabase.mjs). A WebKit walk fails, never skips, when the
@@ -30,7 +33,7 @@ import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } fr
 import { reap } from '../helpers/reap.mjs';
 import { blockSupabase, noSupabaseLeft } from '../helpers/noSupabase.mjs';
 
-const PORT = 3191; const BASE = `http://localhost:${PORT}`;
+const PORT = 3191; const BASE = process.env.PROFILE_CIRCLE_BASE || `http://localhost:${PORT}`;
 const ROOT = new URL('../..', import.meta.url).pathname;
 const UA_PHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 // The one sentence on saving (components/dashboard/ProfileView.js SAVE_LINE; tests/profileCircle.test.mjs
@@ -40,7 +43,7 @@ const SAVE_LINE = 'Changes save on their own when you leave a field or make a ch
 let fake = null; let turn = false;
 const listeners = (port) => { try { return execSync(`lsof -tiTCP:${port} -sTCP:LISTEN`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().split(/\s+/).filter(Boolean).map(Number); } catch (e) { return []; } };
 before(async () => {
-  if (!(haveWebkit || haveChrome)) return;
+  if (!(haveWebkit || haveChrome) || process.env.PROFILE_CIRCLE_BASE) return;
   if (!(await takeTurn())) return; // the file is leaving: its hook already gave up
   turn = true; // one walk at a time (tests/helpers/devServer.mjs)
   onStuck(() => { if (fake) { try { process.kill(-fake.pid); } catch (e) { /* gone */ } } for (const pid of listeners(PORT)) { try { process.kill(pid, 'SIGKILL'); } catch (e) { /* gone */ } } });
@@ -54,7 +57,7 @@ before(async () => {
 after(async () => {
   leaveTurn();
   if (fake) { try { process.kill(-fake.pid); } catch (e) { /* gone */ } }
-  for (const pid of listeners(PORT)) { try { process.kill(pid, 'SIGKILL'); } catch (e) { /* gone */ } }
+  if (!process.env.PROFILE_CIRCLE_BASE) for (const pid of listeners(PORT)) { try { process.kill(pid, 'SIGKILL'); } catch (e) { /* gone */ } }
   if (turn) giveTurn();
 }, { timeout: STOP_TIMEOUT });
 
@@ -325,12 +328,52 @@ async function tenantWalk(browser) {
   await ctx.close();
 }
 
+// THE TYPING RACE (pages/admin/checks.js answered): an answer that lands in the middle of a key never
+// takes that key. WebKit sometimes runs an answer there on its own; here the next answer to `src` is
+// held in the page and let go from inside the next key typed in `field`, so it lands there every time.
+const HOLD = ({ src, method, field }) => {
+  const re = new RegExp(src); const real = window.__realFetch || (window.__realFetch = window.fetch);
+  window.__held = 'waiting'; window.__holdField = field; window.__letGo = null;
+  window.fetch = async (input, init) => {
+    const url = String(input && input.url ? input.url : input);
+    const m = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    if (window.__held !== 'waiting' || !re.test(url) || (method && m !== method)) return real(input, init);
+    window.__held = 'reading';
+    const r = await real(input, init); const text = await r.text();
+    await new Promise((resolve) => { window.__letGo = resolve; window.__held = 'held'; });
+    window.fetch = real;
+    return { ok: r.ok, status: r.status, statusText: r.statusText, headers: r.headers, url: r.url, redirected: r.redirected, type: r.type, json: async () => JSON.parse(text), text: async () => text, clone() { return this; } };
+  };
+  if (!window.__holdKey) { window.__holdKey = true; document.addEventListener('input', (e) => { if (window.__letGo && e.target.matches && e.target.matches(window.__holdField)) { const go = window.__letGo; window.__letGo = null; window.__held = 'let go inside the key'; go(); } }, { capture: true }); }
+};
+const typeAtEnd = async (page, sel, text) => { const el = page.locator(sel); await el.evaluate((n) => { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }); await el.pressSequentially(text, { delay: 60 }); };
+// The profile: the save made on leaving a field answers while the next one is typed in. Circle: the
+// search answers in the next key.
+async function raceWalk(browser) {
+  const name = browser.browserType().name();
+  const cases = [
+    ['the profile, the save on leaving a field', '/profile', /\/api\/profile\/branding/, '#profile-field-phone', async (page) => { await typeAtEnd(page, '#profile-field-full_name', ' Jr'); await page.locator('#profile-field-phone').click(); }, '9'],
+    ['Circle, the search', '/circle', /\/api\/circle/, '#cv-search', async (page) => { await typeAtEnd(page, '#cv-search', 'ma'); }, 'r'],
+  ];
+  for (const [what, path, src, field, start, key] of cases) {
+    walkStep(`${name}: the typing race, ${what}`);
+    const ctx = await desk(browser, 1440); const page = await ctx.newPage();
+    await page.goto(path, { waitUntil: 'load', timeout: 120000 }); await page.locator(field).waitFor({ timeout: 60000 });
+    await page.locator('html[data-landed]').waitFor({ state: 'attached', timeout: 60000 }); await page.waitForLoadState('networkidle', { timeout: 30000 });
+    await page.evaluate(HOLD, { src: src.source, method: 'POST', field });
+    await start(page); await page.waitForFunction(() => window.__held === 'held', null, { timeout: 30000 });
+    const before = await page.locator(field).inputValue();
+    await typeAtEnd(page, field, key); await page.waitForTimeout(400);
+    assert.equal(await page.evaluate(() => window.__held), 'let go inside the key', `${name}: ${what}: the answer landed inside the key`);
+    assert.equal(await page.locator(field).inputValue(), `${before}${key}`, `${name}: ${what}: and the key is kept`);
+    noSupabaseLeft(ctx, `${name}: ${what}`); await ctx.close();
+  }
+}
+const ONLY = String(process.env.PROFILE_CIRCLE_ONLY || '').split(',').filter(Boolean);
 async function walk(browserType, launch) {
   const browser = await browserType.launch(launch);
   try {
-    await profileWalk(browser);
-    await circleWalk(browser);
-    await tenantWalk(browser);
+    for (const [key, part] of [['profile', profileWalk], ['circle', circleWalk], ['tenant', tenantWalk], ['race', raceWalk]]) if (!ONLY.length || ONLY.includes(key)) await part(browser);
   } finally { await browser.close(); }
 }
 
