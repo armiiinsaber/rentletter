@@ -42,7 +42,14 @@ test('19: no em or en dash, as a character or an entity, in any file under lib a
   for (const p of builders) { const s = read(p); assert.equal(/[—–]|&mdash;|&ndash;/.test(s), false, `${p} carries a dash`); }
   const send = read('pages/api/send.js');
   assert.match(send, /Apply in seconds: open your profile/); assert.match(send, /fresh link, no password needed/); assert.match(send, /\nThe Rentletter desk\n/); assert.match(send, /\n\s+Not legal advice\n/); assert.doesNotMatch(send, /Ontario and BC/);
+  // The email's footer keeps its notice alone in its cell; the country is the landing page's footer.
+  assert.match(send, /color: #86868b;">\n\s+Not legal advice\n\s+<\/td>/);
   assert.match(read('lib/tenantEmails.js'), /ignore this email; nothing changes/);
+  // The landing page's footer: the year, the country and the notice, with no dash between them.
+  const legal = read('pages/index.js').match(/<div className="lp-legal"[^>]*>\n\s+(.+)\n/);
+  assert.ok(legal, 'the landing page has its legal line');
+  assert.equal(legal[1].trim(), '<span>© {new Date().getFullYear()} Rentletter</span><span>Canada</span><span>Not legal advice</span>');
+  assert.equal(/[—–]|&mdash;|&ndash;| - /.test(legal[1]), false, 'no dash in the legal line');
 });
 
 test('20: the request email no longer says documents verify credit', () => {

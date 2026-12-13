@@ -506,10 +506,10 @@ export default function Home() {
                 <FooterCol title="Company" links={[['Compliance', '/compliance'], ['Privacy', '/privacy'], ['Terms', '/terms'], ['Tenant profile', '/my-application']]} />
                 <FooterCol title="Contact" links={[['info@rentletter.ca', 'mailto:info@rentletter.ca']]} />
               </div>
-              {/* Two facts, a dot between them drawn in the gap and clipped where a line wraps: no line
-                  starts or ends with a dot, and no fact breaks across lines. */}
+              {/* Three facts, a dot between each two drawn in the gap and clipped where a line wraps:
+                  no line starts or ends with a dot, and no fact breaks across lines. */}
               <div className="lp-legal" style={{ marginTop: 'clamp(32px, 4vw, 48px)', paddingTop: 24, borderTop: `1px solid ${C.rule}`, fontSize: 12.5, color: C.inkMute }}>
-                <span>© {new Date().getFullYear()} Rentletter</span><span>Not legal advice</span>
+                <span>© {new Date().getFullYear()} Rentletter</span><span>Canada</span><span>Not legal advice</span>
               </div>
             </div>
           </footer>

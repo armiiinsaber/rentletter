@@ -30,11 +30,6 @@ const FAQS = [
   },
   {
     category: 'General',
-    q: 'Is it only for Ontario?',
-    a: 'No. Ontario and British Columbia.',
-  },
-  {
-    category: 'General',
     q: 'Who is behind Rentletter?',
     a: 'Rentletter is an independent product built in Toronto. For anything this page does not cover, email info@rentletter.ca, the Rentletter team responds within 24 hours.',
   },

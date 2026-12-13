@@ -2,8 +2,10 @@
 // answers, meta and social tags, the emails and their footers, and the sign up flow say what a
 // realtor gets without a place. The provinces stay wherever they are legal or functional: the
 // terms, the privacy policy, the compliance page, the province pickers and the app's own rules.
-// One sentence cannot be said without a place and waits for the founder's decision: the FAQ's
-// "Is it only for Ontario?" and its answer, held here as they are so the decision is one change.
+// The founder's decisions (copy-cleanup): the FAQ's "Is it only for Ontario?" and its answer are
+// gone, the hero keeps the red rule alone above the headline, the landing page's footer reads
+// "© 2026 Rentletter · Canada · Not legal advice" (the year is the current one), and the emails'
+// footers stay as they were.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -34,14 +36,30 @@ test('no selling page, meta tag, social tag or email names Ontario and BC', () =
   // The emails' footers: the name and the address, nothing between them.
   for (const f of emails) if (/rentletter\.ca<\/p>/.test(src(f))) assert.match(src(f), /Rentletter &middot; rentletter\.ca<\/p>/, f);
   assert.match(src('pages/api/send.js'), /\n\s+Not legal advice\n/);
+  // and they stay as they were: the country is the landing page's footer alone.
+  for (const f of [...emails, 'pages/api/send.js', 'lib/verification/emails.js', 'lib/documentCheck/emails.js']) assert.doesNotMatch(copyOf(src(f)), /Canada (&middot;|·)|(&middot;|·) Canada/, `${f}: the footer is as it was`);
+  // The landing page's footer: three facts, the year, the country and the notice, a dot between each
+  // two drawn in the gap (.lp-legal), so no line starts or ends with a dot.
+  assert.match(home, /<div className="lp-legal"[^>]*>\n\s+<span>© \{new Date\(\)\.getFullYear\(\)\} Rentletter<\/span><span>Canada<\/span><span>Not legal advice<\/span>\n\s+<\/div>/);
+  assert.match(home, /\.lp-legal > span \+ span::before \{ content: '·';/);
+  // The hero: the red rule alone above the headline, no label and no place.
+  const heroAt = home.indexOf('<div className="lp-hero-text">');
+  const aboveHeadline = home.slice(heroAt, home.indexOf('<h1', heroAt));
+  assert.ok(heroAt > 0 && /<span className="rl-rule-draw" style=\{\{ height: 2, background: C\.red,/.test(aboveHeadline), 'the red rule is above the headline');
+  assert.equal(aboveHeadline.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/<[^>]*>/g, '').trim(), '', 'and nothing else is: no label');
+  assert.doesNotMatch(aboveHeadline, /lp-eyebrow/, 'no eyebrow label');
 });
 
-test("the FAQ's general answers name no market, and the one question about place waits for a decision", () => {
+test("the FAQ's general answers name no market, and the question about place is gone", () => {
   const faq = copyOf(src('pages/faq.js'));
   assert.match(faq, /send a co branded shortlist to your landlord client\. Built in Toronto\.',/);
   const pairs = faq.split('\n').filter((l) => PAIR.test(l));
-  assert.deepEqual(pairs.map((l) => l.trim()), ["a: 'No. Ontario and British Columbia.',"], 'only the answer to "Is it only for Ontario?" names the two');
-  assert.match(faq, /q: 'Is it only for Ontario\?',\n\s+a: 'No\. Ontario and British Columbia\.',/);
+  assert.deepEqual(pairs.map((l) => l.trim()), [], 'no line of the FAQ names the two');
+  assert.doesNotMatch(faq, /Is it only for Ontario/, 'the question is gone');
+  assert.doesNotMatch(faq, /No\. Ontario and British Columbia\./, 'and its answer with it');
+  // The general group keeps its other three questions, in their order.
+  const general = [...faq.matchAll(/category: 'General',\n\s+q: '([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(general, ['What is Rentletter?', 'Does it run credit or background checks?', 'Who is behind Rentletter?']);
 });
 
 test('the provinces stay where they are legal or functional', () => {
