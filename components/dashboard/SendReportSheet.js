@@ -60,6 +60,8 @@ export const SEND_COPY = Object.freeze({
 //   rows      reportRows(...)                 missing  sendMissing(...)
 //   busy      the report is going             note     what the send route answered, when it failed
 //   onSend, onCancel, onAddEmail, onSaveSignature(value) -> error line | null, onPreview(event)
+// The sheet's one style sheet, drawn by whichever body is shown.
+const SrsStyle = () => <style jsx global>{SRS_CSS}</style>;
 export function SendReportBody({ listing, rows = [], profile = null, missing = { email: false, signature: false }, busy = false, note = '', onSend, onCancel, onAddEmail, onSaveSignature, onPreview, previewHref = '#', previewBusy = false, previewNote = '' }) {
   const [sigOpen, setSigOpen] = useState(false);
   const [sigValue, setSigValue] = useState('');
@@ -108,7 +110,7 @@ export function SendReportBody({ listing, rows = [], profile = null, missing = {
         </div>
         <p className="srs-soft" data-sample-line="">{noWidow(SAMPLE_LINES.send)}</p>
         <div className="srs-actions"><button type="button" className="srs-btn srs-cancel" onClick={onCancel} data-send-cancel="">Close</button></div>
-        <style jsx global>{SRS_CSS}</style>
+        <SrsStyle />
       </div>
     );
   }
@@ -174,7 +176,7 @@ export function SendReportBody({ listing, rows = [], profile = null, missing = {
         <button type="button" className="srs-btn srs-cancel" onClick={onCancel} disabled={busy} data-send-cancel="">{SEND_COPY.cancel}</button>
       </div>
       {note ? <p className="srs-note" role="alert" data-send-note="">{note}</p> : null}
-      <style jsx global>{SRS_CSS}</style>
+      <SrsStyle />
     </div>
   );
 }
@@ -235,7 +237,8 @@ export default function SendReportSheet({ listing = null, applicants = [], profi
   const missing = listing ? sendMissing(listing, profile) : { email: true, signature: true };
   // Send to the landlord: the report goes, from here alone.
   const send = async () => {
-    if (!listing || busy || missing.email || missing.signature || isSampleListing(listing)) return; // a sample is never sent
+    if (isSampleListing(listing)) return; // a sample is never sent
+    if (!listing || busy || missing.email || missing.signature) return;
     const l = listing;
     setBusy(true); setNote('');
     try {
@@ -265,7 +268,7 @@ export default function SendReportSheet({ listing = null, applicants = [], profi
   };
   const previewHref = !listing ? '#' : adapter.kind === 'real' ? `/api/listings/report-pdf?listingId=${encodeURIComponent(listing.id)}` : `${adapter.paths.listing(listing.id)}#report`;
   return (
-    <Sheet open={!!listing} onClose={onClose} role="alertdialog" label={isSampleListing(listing) ? 'Sample report' : SEND_COPY.title} busy={busy} maxWidth={520} dialogWidth={680}>
+    <Sheet open={!!listing} onClose={onClose} role="alertdialog" label={SEND_COPY.title} busy={busy} maxWidth={520} dialogWidth={680}>
       {listing ? (
         <SendReportBody key={listing.id} listing={listing} rows={reportRows({ listing, applicants, profile })} profile={profile} missing={missing}
           busy={busy} note={note} onSend={send} onCancel={onClose} onAddEmail={onAddEmail} onSaveSignature={saveSignature}

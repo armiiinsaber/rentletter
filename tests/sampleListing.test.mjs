@@ -292,7 +292,7 @@ test('the tag: Sample on the listing, every applicant and every report, in a sty
   assert.match(view, /<div data-sample-check="">\s*<p[^>]*><SampleTag \/><\/p>\s*<CheckResult/, 'and over the sample check');
   const sheet = read('components/dashboard/SendReportSheet.js');
   assert.match(sheet, /<h3 className="srs-title">Sample report<\/h3>/); assert.match(sheet, /<p><SampleTag \/><\/p>/, 'on the report itself');
-  assert.match(sheet, /isSampleListing\(listing\)\) return; \/\/ a sample is never sent/);
+  assert.match(sheet, /if \(isSampleListing\(listing\)\) return; \/\/ a sample is never sent/);
   // Its send and share buttons say plainly that it is a sample.
   for (const k of ['send', 'share', 'check', 'fresh', 'leased', 'add']) { assert.match(D.SAMPLE_LINES[k], /^This is (the sample listing|a sample applicant), so /); assert.doesNotMatch(D.SAMPLE_LINES[k], /[—–]| - |Ontario|\bBC\b/); }
   assert.match(view, /if \(sample\) \{ setSampleNote\(SAMPLE_LINES\.send\); return; \}\n    setPdfBusy/); assert.match(view, /if \(sample\) \{ setSampleNote\(SAMPLE_LINES\.send\); return; \}\n    setTextBusy/);

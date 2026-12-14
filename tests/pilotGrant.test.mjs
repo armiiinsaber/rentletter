@@ -230,7 +230,7 @@ test('the pilot page: the company, one plain line from the link\'s own numbers, 
   assert.match(page, /href=\{`\/signup\?pilot=\$\{encodeURIComponent\(code\)\}`\}/, 'the code is carried along to sign up');
   assert.match(page, /setPilotCookie\(res, link\.code\);/);
   assert.match(page, /export const pilotLine = \(credits, days\) => `\$\{credits\} Rentletter \$\{credits === 1 \? 'check' : 'checks'\} to use over \$\{days\} \$\{days === 1 \? 'day' : 'days'\}\.`;/);
-  assert.match(read('pages/signup.js'), /\.\.\.\(pilotCode \? \{ pilot_code: pilotCode \} : \{\}\)/);
+  assert.match(read('pages/signup.js'), /pilot_code: pilotCode \} \} : \{\}\) \},/);
   const words = page.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
   assert.doesNotMatch(words, /Ontario|British Columbia|\bBC\b/, 'no province in its copy');
   assert.doesNotMatch(page, /[—–]/); assert.doesNotMatch(words, /textDecoration: 'underline'/);

@@ -108,7 +108,8 @@ export default function SignUp() {
         // askProvince), never here.
         // The first touch word, when this browser has one (lib/signupSource.js): the auth callback
         // writes it to the new profile once.
-        options: { emailRedirectTo, ...(readFirstTouch(document.cookie) || pilotCode ? { data: { ...(readFirstTouch(document.cookie) ? { signup_source: readFirstTouch(document.cookie) } : {}), ...(pilotCode ? { pilot_code: pilotCode } : {}) } } : {}) },
+        // A pilot code rides beside it, when the sign up came through a pilot link.
+        options: { emailRedirectTo, ...(readFirstTouch(document.cookie) ? { data: { signup_source: readFirstTouch(document.cookie) } } : {}), ...(pilotCode ? { data: { ...(readFirstTouch(document.cookie) ? { signup_source: readFirstTouch(document.cookie) } : {}), pilot_code: pilotCode } } : {}) },
       });
       if (signUpError) {
         setError(friendlyError(signUpError)); // pass the whole error so code/status classify it

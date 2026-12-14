@@ -767,7 +767,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
                     : !foundArchived.length ? noMatch : (
                       <>
                         <div className={`hv-cards${mode === 'compact' ? ' hv-only-phone' : ''}`} data-archived-cards="">{cardsOf(foundArchived)}</div>
-                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable samples={sampleIds} rows={foundArchived} now={now} paths={adapter.paths} label="Archived listings" select={rowSelect(foundArchived)} sort={sorts.archived} onSort={onHeading} /></div> : null}
+                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable rows={foundArchived} now={now} paths={adapter.paths} label="Archived listings" select={rowSelect(foundArchived)} sort={sorts.archived} onSort={onHeading} samples={sampleIds} /></div> : null}
                       </>
                     )
                 ) : searched && !found ? noMatch : (
@@ -775,7 +775,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
                     {shownRows.length ? (
                       <>
                         <div className={`hv-cards${mode === 'compact' ? ' hv-only-phone' : ''}`} data-listing-cards="">{cardsOf(shownRows)}</div>
-                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable samples={sampleIds} rows={shownRows} now={now} paths={adapter.paths} select={rowSelect(shownRows)} sort={sorts.active} onSort={onHeading} /></div> : null}
+                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable rows={shownRows} now={now} paths={adapter.paths} select={rowSelect(shownRows)} sort={sorts.active} onSort={onHeading} samples={sampleIds} /></div> : null}
                       </>
                     ) : searched && filter === 'all' ? null : (
                       <p className="hv-quiet" data-filter-empty="">{rows.length ? <>No listing here right now. <button type="button" className="ds-btn ds-btn-quiet" onClick={() => setFilter('all')}>Show all</button></> : 'No active listings.'}</p>
@@ -784,7 +784,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
                       <div className="hv-rented" data-rented-listings="">
                         <div className="hv-head"><span className="hv-title"><h3 className="hv-h3">Leased</h3><span className="hv-count">{foundClosed.length}</span></span></div>
                         <div className={`hv-cards${mode === 'compact' ? ' hv-only-phone' : ''}`}>{cardsOf(foundClosed)}</div>
-                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable samples={sampleIds} rows={foundClosed} now={now} paths={adapter.paths} label="Leased listings" select={rowSelect(foundClosed)} sort={sorts.active} onSort={onHeading} /></div> : null}
+                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable rows={foundClosed} now={now} paths={adapter.paths} label="Leased listings" select={rowSelect(foundClosed)} sort={sorts.active} onSort={onHeading} samples={sampleIds} /></div> : null}
                       </div>
                     )}
                   </>

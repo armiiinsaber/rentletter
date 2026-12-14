@@ -20,6 +20,7 @@ const post = async (body) => {
   try { const r = await fetch('/api/onboarding/screening', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); return r.ok ? j : null; }
   catch (e) { return null; }
 };
+const US = 'Rentletter'; // one side of the card, said as a name beside the other tool's
 const checkedOn = (day) => { try { return new Date(`${day}T12:00:00Z`).toLocaleDateString('en-CA', { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric' }); } catch (e) { return day; } };
 
 export function CompareCard({ card, onDone }) {
@@ -43,7 +44,7 @@ export function CompareCard({ card, onDone }) {
               <li key={r.topic} className="sq-row" data-compare-row="">
                 <span className="sq-topic">{r.topic}</span>
                 <div className="sq-sides">
-                  <p className="sq-side"><span className="sq-who">Rentletter</span><span className="sq-line">{noWidow(r.rentletter)}</span></p>
+                  <p className="sq-side"><span className="sq-who">{US}</span><span className="sq-line">{noWidow(r.rentletter)}</span></p>
                   <p className="sq-side"><span className="sq-who">{card.name}</span><span className="sq-line">{noWidow(r.them)} <a href={r.source} target="_blank" rel="noopener noreferrer" data-inline-link="" className="sq-source">Source</a></span></p>
                 </div>
               </li>
