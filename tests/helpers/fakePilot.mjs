@@ -89,8 +89,9 @@ export function pilotRules({ now = () => Date.now(), isOn = () => true } = {}) {
     },
     // What goes with a listing and with an application when one is deleted (ON DELETE CASCADE).
     after(q, db) {
-      if (!isOn() || q.op !== 'delete') return;
-      defaults(db);
+      if (!isOn()) return;
+      defaults(db); // a row just written reads its defaults at once, as it does in Postgres
+      if (q.op !== 'delete') return;
       const keep = (table, test) => { if (!db[table]) return; const left = db[table].filter(test); db[table].length = 0; db[table].push(...left); };
       if (q.table === 'listings' || q.table === 'applications') {
         const listings = new Set((db.listings || []).map((l) => String(l.id))); const apps = new Set((db.applications || []).map((a) => String(a.id)));
