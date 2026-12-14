@@ -17,6 +17,10 @@ import { getSupabaseAdminClient } from '../lib/supabase/admin';
 import { onboardingReady } from '../lib/onboarding/store';
 import { ensureSample } from '../lib/onboarding/sample';
 import { readPilotCookie, redeemForPage } from '../lib/pilot/redeem';
+import { useState } from 'react';
+import ScreeningScreen from '../components/onboarding/ScreeningStep';
+import { SCREENING_TOOLS, screeningDue } from '../lib/onboarding/screening';
+import { TEST_KEY, TEST_ENTRY, testEntryOn } from '../lib/onboarding/compare';
 
 // The profile read, with failure and absence kept apart. A FAILED read (RLS with an access token
 // mid refresh is the usual cause) is retried once; if it fails again the request goes back to
@@ -115,11 +119,20 @@ export async function getServerSideProps(ctx) {
       // What a pilot link did for this load, when one did anything: the pilot started, or one
       // plain line that the link is no longer active (lib/pilot/redeem.js pilotNotice).
       pilot,
+      // The one optional question a new account is asked before its dashboard, with its choices
+      // (lib/onboarding/screening.js); null once it was answered or skipped, and for every
+      // account from before db/039. The test only choice is there only where COMPARE_TEST_ENTRY=1.
+      screening: screeningDue(finalProfile) ? { choices: [...SCREENING_TOOLS.map((t) => ({ key: t.key, label: t.label })), ...(testEntryOn() ? [{ key: TEST_KEY, label: TEST_ENTRY.name }] : [])] } : null,
     },
   };
 }
 
-export default function LandlordPage(props) { return <HomeView {...props} />; }
+export default function LandlordPage(props) {
+  // The screening question comes first, once, and then the dashboard (components/onboarding/ScreeningStep.js).
+  const [asked, setAsked] = useState(false);
+  if (props.screening && !asked) return <ScreeningScreen choices={props.screening.choices} onDone={() => setAsked(true)} />;
+  return <HomeView {...props} />;
+}
 
 // A return to this screen draws this page at once, in its own place, from what it showed
 // (components/nav/routes.js): when the page lands it takes over the same screen, nothing drawn again.

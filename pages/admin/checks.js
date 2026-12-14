@@ -22,6 +22,7 @@ import AdminShell, { Sheet } from '../../components/admin/AdminShell';
 import Loader from '../../components/brand/Loader';
 import { PARTIES, PARTY_LABEL, QUESTIONS, PHONE_SOURCES, OUTCOMES, scriptFor } from '../../lib/verification/questions';
 import { PILOT } from '../../lib/verification/credits';
+import PilotLinks from '../../components/onboarding/PilotLinks';
 
 export async function getServerSideProps({ req, res }) {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -65,6 +66,7 @@ export default function Checks() {
     });
   }, []);
   useEffect(() => { load(); }, [load]);
+  const signedOut = useCallback(() => setState('signedout'), []);
   const open = (id) => router.push(id ? `/admin/checks?id=${encodeURIComponent(id)}` : '/admin/checks', undefined, { shallow: true });
 
   return (
@@ -102,6 +104,8 @@ export default function Checks() {
                   ) : <div className="ad-card ck-state"><p>No request is waiting.</p></div>}
                 </section>
                 <Grant realtors={realtors} onDone={load} onSignedOut={() => setState('signedout')} />
+                {/* Pilot links (db/039-pilot-onboarding.sql): hidden until that file has run. */}
+                <PilotLinks realtors={realtors} onChanged={load} onSignedOut={signedOut} />
                 <Pilot metrics={metrics} />
               </>
             )}
@@ -197,15 +201,15 @@ function Pilot({ metrics }) {
       {rows.length ? (
         <div className="ad-card ck-scroll">
           <table className="ck-table">
-            <thead><tr><th>Realtor</th><th>Granted</th><th>Used</th><th>Done</th><th>Could not complete</th><th>Average to done</th><th>Pilot ends</th></tr></thead>
+            <thead><tr><th>Realtor</th><th>Granted</th><th>Used</th><th>Done</th><th>Could not complete</th><th>Average to done</th><th>Pilot ends</th><th>Pilot link</th><th>Screens with today</th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} data-pilot-row="">
-                  <td>{r.name}</td><td className="ad-num">{r.granted}</td><td className="ad-num">{r.used}</td><td className="ad-num">{r.done}</td><td className="ad-num">{r.incomplete}</td><td>{r.avgWords || 'None yet'}</td><td>{day(r.pilotEndsAt)}</td>
+                  <td>{r.name}</td><td className="ad-num">{r.granted}</td><td className="ad-num">{r.used}</td><td className="ad-num">{r.done}</td><td className="ad-num">{r.incomplete}</td><td>{r.avgWords || 'None yet'}</td><td>{day(r.pilotEndsAt)}</td><td data-pilot-from="">{r.pilotLink || 'None'}</td><td data-pilot-screening="">{r.screening || 'Not answered'}</td>
                 </tr>
               ))}
             </tbody>
-            {t ? <tfoot><tr data-pilot-totals=""><td>All realtors</td><td className="ad-num">{t.granted}</td><td className="ad-num">{t.used}</td><td className="ad-num">{t.done}</td><td className="ad-num">{t.incomplete}</td><td>{t.avgWords || 'None yet'}</td><td /></tr></tfoot> : null}
+            {t ? <tfoot><tr data-pilot-totals=""><td>All realtors</td><td className="ad-num">{t.granted}</td><td className="ad-num">{t.used}</td><td className="ad-num">{t.done}</td><td className="ad-num">{t.incomplete}</td><td>{t.avgWords || 'None yet'}</td><td /><td /><td /></tr></tfoot> : null}
           </table>
         </div>
       ) : <div className="ad-card ck-state"><p>No realtor has been granted a credit yet.</p></div>}
