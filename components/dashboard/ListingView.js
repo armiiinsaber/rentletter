@@ -71,6 +71,7 @@ import RentletterCheck, { CheckResult } from '../verification/RentletterCheck';
 import EditCheck from '../documentCheck/EditCheck';
 import useCredits from '../verification/useCredits';
 import { SampleTag, SampleNote, RemoveSample } from '../onboarding/SampleTag';
+import { TOUR_OPEN_EVENT } from '../../lib/onboarding/tour';
 import { SAMPLE_LINES, SAMPLE_CHECK_NAME, isSampleListing, isSampleApplicant, sampleCheck } from '../../lib/onboarding/sampleData';
 
 // One row of the Details fold. The label holds one line on the left edge; the value holds the right
@@ -363,6 +364,14 @@ export default function ListingView({ initialProfile, initialListing, initialApp
   const sample = isSampleListing(listing);
   const [sampleNote, setSampleNote] = useState('');
   const sampleRentletter = useMemo(() => ({ ready: true, consent: true, check: sampleCheck() }), []);
+  // The tour asks for the strongest sample applicant's card to be open (components/onboarding/Tour.js).
+  // Only on the sample listing, and only that sample applicant: a real one is never opened by it.
+  useEffect(() => {
+    if (!sample) return undefined;
+    const open = () => { const a = applicants.find((x) => isSampleApplicant(x) && x.application.full_name === SAMPLE_CHECK_NAME); if (a) setOpenId((cur) => (cur === a.linkId ? cur : a.linkId)); };
+    window.addEventListener(TOUR_OPEN_EVENT, open);
+    return () => window.removeEventListener(TOUR_OPEN_EVENT, open);
+  }, [sample, applicants]);
   const [departToken, setDepartToken] = useState(0); // the report leaving the screen after a successful send
   const rankedRef = useRef(null); const asideRef = useRef(null);
   // ── Direct manipulation (components/motion/swipe.js). A card pushed past the threshold commits

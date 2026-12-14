@@ -81,7 +81,7 @@ export function ListingsTable({ rows, now, paths, label = 'Your listings', selec
       </div>
       <div role="rowgroup" className="lt-group">
         {rows.map((r) => (
-          <div role="row" key={r.id} className={`lt-row lt-body${r.open ? '' : ' lt-closed'}`} data-listing-row={r.id}
+          <div role="row" key={r.id} className={`lt-row lt-body${r.open ? '' : ' lt-closed'}`} data-listing-row={r.id} data-sample={samples && samples.has(r.id) ? '' : undefined}
             // Anywhere on the row opens the listing, except its own controls; the address link is the
             // same place for the keyboard and for a new tab.
             onClick={(e) => { if (e.defaultPrevented || e.target.closest('a, button, input, label, [data-own-action]')) return; go(paths.listing(r.id)); }}

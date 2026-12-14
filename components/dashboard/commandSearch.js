@@ -17,15 +17,17 @@ export const COMMAND_ACTIONS = Object.freeze([
   { action: 'shared', label: 'Shared with you', words: 'shared with you profiles' },
   { action: 'profile', label: 'Profile', words: 'profile brand logo account sign out' },
   { action: 'archived', label: 'Archived listings', words: 'archived archive listings' },
+  // The first run tour again (components/onboarding/Tour.js), once there is a tour at all.
+  { action: 'tour', label: 'Replay tour', words: 'replay tour guide show me around' },
 ].map((a) => Object.freeze(a)));
 export const LIMIT = 6;
 const fold = (v) => String(v == null ? '' : v).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 export const wordsOf = (q) => fold(q).split(/[\s,]+/).filter(Boolean);
 const holds = (text, words) => { const t = fold(text); return words.every((w) => t.includes(w)); };
 
-export function commandResults({ query = '', listings = [], applicantsByListing = {}, canArchive = false } = {}) {
+export function commandResults({ query = '', listings = [], applicantsByListing = {}, canArchive = false, canTour = false } = {}) {
   const words = wordsOf(query);
-  const actions = COMMAND_ACTIONS.filter((a) => a.action !== 'archived' || canArchive).map((a) => ({ id: `action:${a.action}`, kind: 'action', label: a.label, detail: '', action: a.action, words: `${a.label} ${a.words}` }));
+  const actions = COMMAND_ACTIONS.filter((a) => (a.action !== 'archived' || canArchive) && (a.action !== 'tour' || canTour)).map((a) => ({ id: `action:${a.action}`, kind: 'action', label: a.label, detail: '', action: a.action, words: `${a.label} ${a.words}` }));
   const all = (listings || []).filter((l) => l && l.id != null);
   const byId = new Map(all.map((l) => [l.id, l]));
   const listing = (l) => ({ id: `listing:${l.id}`, kind: 'listing', label: displayLabel(l, 'Untitled listing'), detail: l.archived_at ? 'Archived' : '', listingId: l.id, words: [displayLabel(l, ''), l.address, l.unit ? `unit ${l.unit}` : ''].join(' ') });

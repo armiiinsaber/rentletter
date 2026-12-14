@@ -46,7 +46,9 @@ function HeldDocuments({ docs, realtorName, onView, onDeleteAll }) {
   const live = docs.filter((d) => !d.deletedAt);
   const gone = docs.filter((d) => d.deletedAt).sort((a, b) => String(b.deletedAt).localeCompare(String(a.deletedAt)));
   const byLabel = (by) => (by === 'expired' ? 'expired' : by === 'reanalyze' ? 'replaced by a new analysis' : !by || by === 'You' || by === realtorName ? 'by you' : `by ${by}`);
-  const goes = (d) => { const n = daysUntil(d.expiresAt); return n === 0 ? 'Deleted today' : n === 1 ? 'Deleted tomorrow' : `Deleted in ${n} days`; };
+  // A file kept far past the retention days is a sample listing's (lib/onboarding/sample.js): it
+  // stays as long as the sample does, so it carries no day.
+  const goes = (d) => { const n = daysUntil(d.expiresAt); if (n > 366) return 'Sample file'; return n === 0 ? 'Deleted today' : n === 1 ? 'Deleted tomorrow' : `Deleted in ${n} days`; };
   const view = async (d) => { if (busy) return; setBusy(d.id); setErr(''); const e = await onView?.(d); if (e) setErr(e); setBusy(''); };
   const del = async () => { if (busy) return; setBusy('delete'); setErr(''); const e = await onDeleteAll?.(); if (e) setErr(e); else setConfirm(false); setBusy(''); };
   const heading = <div style={{ fontSize: 'var(--t-eyebrow)', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.inkMute, marginBottom: 'var(--s-1)' }}>Documents held</div>;

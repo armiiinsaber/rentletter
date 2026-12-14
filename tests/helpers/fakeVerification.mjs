@@ -36,6 +36,8 @@ export function verificationRules({ now = () => Date.now() } = {}) {
         const link = (db.listing_applicants || []).find((j) => String(j.id) === String(p_link_id));
         const listing = link && (db.listings || []).find((l) => String(l.id) === String(link.listing_id));
         if (!link || !listing || String(listing.profile_id) !== String(p_profile_id)) return { data: { status: 'not_found' }, error: null };
+        // db/039-pilot-onboarding.sql verification_checks_sample_never_checked: the insert raises.
+        if ((db.applications || []).some((a) => String(a.id) === String(link.application_id) && a.is_sample === true)) return { data: null, error: { code: 'P0001', message: 'verification_checks: a sample application is never checked.' } };
         const open = db.verification_checks.find((c) => String(c.application_id) === String(link.application_id) && String(c.profile_id) === String(p_profile_id) && OPEN.includes(c.status));
         if (open) return { data: { status: 'already', check_id: open.id }, error: null };
         const consent = db.verification_consents.find((c) => String(c.application_id) === String(link.application_id) && !c.withdrawn_at);

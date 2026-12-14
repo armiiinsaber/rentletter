@@ -45,6 +45,8 @@ import { go, goView, linkProps, routeOf, isHere, placeOf, useHeading, seenSignal
 import NewListingPanel from '../listings/NewListingPanel';
 import Trent from '../trent/Trent';
 import { RealtorClock } from './RealtorClock';
+import Tour from '../onboarding/Tour';
+import { TOUR_EVENT } from '../../lib/onboarding/tour';
 
 export const HOME_VIEWS = ['listings', 'pipeline', 'shared'];
 export const viewHref = (home, view) => (view === 'listings' ? home : `${home}${home.includes('?') ? '&' : '?'}view=${view}`);
@@ -57,7 +59,7 @@ export const SHELF_EVENT = 'rl:shelf';
 // The sidebar's Listings count as last counted on the dashboard, for the other screens.
 let countHeld = null;
 
-export default function DashShell({ profile, signals = null, onAssistantAction, nav = null, current: onView = null, locked = false, onNewListing = null, newPrimary = true, newRef = null, listingsCount = null, lead = null, children }) {
+export default function DashShell({ profile, signals = null, onAssistantAction, nav = null, current: onView = null, locked = false, onNewListing = null, newPrimary = true, newRef = null, listingsCount = null, lead = null, tourOffer = false, children }) {
   const adapter = useAdapter();
   const home = adapter.paths.home;
   const pending = useCirclePending();
@@ -115,11 +117,15 @@ export default function DashShell({ profile, signals = null, onAssistantAction, 
     return { listings, applicantsByListing: s.applicantsByListing || {} };
   }, [menuOpen, signals]);
   const canArchive = found.listings.some((l) => l && 'archived_at' in l);
+  // There is a tour once the account's row carries its mark (db/039-pilot-onboarding.sql), on the realtor's own screens.
+  const canTour = adapter.kind === 'real' && !!profile && Object.prototype.hasOwnProperty.call(profile, 'tour_seen_at');
   const runCommand = (r) => {
     if (r.kind === 'listing') { go(adapter.paths.listing(r.listingId)); return; }
     if (r.kind === 'applicant') { go(actionHref({ listingId: r.listingId, linkId: r.linkId, panel: 'checklist' }, adapter.paths)); return; }
     const a = r.action;
     if (a === 'new') { newListing(null); return; }
+    // Replay tour: the tour hears it and starts at its first step (components/onboarding/Tour.js).
+    if (a === 'tour') { window.dispatchEvent(new CustomEvent(TOUR_EVENT)); return; }
     if (a === 'archived') {
       if (onDashboard()) { if (!isHere(home)) goView(home); window.dispatchEvent(new CustomEvent(SHELF_EVENT, { detail: { to: 'archived' } })); return; }
       go(`${home}${home.includes('?') ? '&' : '?'}shelf=archived`, { back: true }); return;
@@ -178,7 +184,9 @@ export default function DashShell({ profile, signals = null, onAssistantAction, 
       {nav && !locked ? <MainNav current={current} onNew={newListing} /> : null}
       {/* Trent, the voice helper (components/trent/Trent.js): drawn only where it is on, on the body. */}
       {!locked ? <Trent profile={profile} tabbed={!!nav} /> : null}
-      {!locked ? <CommandMenu open={menuOpen} onClose={() => setMenuOpen(false)} onRun={runCommand} listings={found.listings} applicantsByListing={found.applicantsByListing} canArchive={canArchive} /> : null}
+      {!locked ? <CommandMenu open={menuOpen} onClose={() => setMenuOpen(false)} onRun={runCommand} listings={found.listings} applicantsByListing={found.applicantsByListing} canArchive={canArchive} canTour={canTour} /> : null}
+      {/* The first run tour: offered once on the dashboard, replayed from the menu. Never in the sandbox. */}
+      {!locked ? <Tour profile={profile} offer={tourOffer} /> : null}
       {!onNewListing && !locked ? (
         <NewListingPanel open={newOpen} profile={profile} userId={profile && profile.id} onError={setNewError}
           onClose={() => { setNewOpen(false); const b = [...document.querySelectorAll('[data-shell-new], [data-tab-new]')].find((x) => x.getClientRects().length); if (b) setTimeout(() => b.focus({ preventScroll: true }), 0); }} />

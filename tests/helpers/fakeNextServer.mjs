@@ -201,6 +201,12 @@ stack.db.failWhen = (q) => {
   }
   return null;
 };
+// TEST ONLY. db/039-pilot-onboarding.sql (pilot links, the sample listing, the tour and the
+// screening answer): until a walk says it has run (GET /__fake/pilot?on=1, below) its two tables
+// and its columns are not there, so the application's own paths for a file that has not run are
+// the ones walked. What the file holds in the database is tests/helpers/fakePilot.mjs.
+const { installPilot } = await import('./fakePilot.mjs');
+const pilot = installPilot(stack);
 // A picture for a seeded photo: a PNG of one colour with a lighter band, w by h (a browser draws a
 // PNG whatever the path says). Seeded photos skip the upload route; a walk that proves the upload
 // sends its own file through the page.
@@ -676,6 +682,15 @@ http.createServer(async (req, res) => {
   // Until a walk says the file has run its table is not there, so nothing is checked and nothing
   // of the feature shows. GET /__fake/checks?on=1 puts the table there (empty), on=0 takes it
   // away; either way it answers { on, rows } as the database holds them.
+  // TEST ONLY. GET /__fake/pilot?on=1 is db/039-pilot-onboarding.sql having run (the accounts
+  // already there are marked as the file marks them); on=0 is a database from before it. Either
+  // way it answers { on, links, signups } as the database holds them.
+  if (req.url.startsWith('/__fake/pilot')) {
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    if (q.get('on') === '1') pilot.on();
+    if (q.get('on') === '0') pilot.off();
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ on: pilot.isOn, links: t.pilot_links || [], signups: t.pilot_signups || [] })); return;
+  }
   if (req.url.startsWith('/__fake/checks')) {
     const q = new URL(req.url, 'http://localhost').searchParams;
     if (q.get('on') === '1' && !t.document_checks) t.document_checks = [];
@@ -693,7 +708,7 @@ http.createServer(async (req, res) => {
   // answers that table's rows as the database holds them, for a walk to read what a page saved.
   if (req.url.startsWith('/__fake/rows')) {
     const table = new URL(req.url, 'http://localhost').searchParams.get('table');
-    const rows = ['listings', 'applications', 'listing_applicants', 'tenant_profiles', 'profiles', 'profile_shares'].includes(table) ? (t[table] || []) : [];
+    const rows = ['listings', 'applications', 'listing_applicants', 'tenant_profiles', 'profiles', 'profile_shares', 'credit_ledger', 'applicant_documents', 'document_checks', 'pilot_links', 'pilot_signups'].includes(table) ? (t[table] || []) : [];
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ rows })); return;
   }
   if (req.url.startsWith('/__fake/state')) {

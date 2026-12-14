@@ -18,12 +18,12 @@ import { commandResults } from './commandSearch';
 
 const GROUPS = [['listing', 'Listings'], ['applicant', 'Applicants'], ['action', 'Actions']];
 const ICON = { listing: 'home', applicant: 'user', action: 'arrow' };
-const ACTION_ICON = { new: 'plus', pipeline: 'list', circle: 'users', shared: 'user', profile: 'user', archived: 'grid' };
+const ACTION_ICON = { new: 'plus', pipeline: 'list', circle: 'users', shared: 'user', profile: 'user', archived: 'grid', tour: 'arrow' };
 
-export default function CommandMenu({ open, onClose, onRun, listings = [], applicantsByListing = {}, canArchive = false }) {
+export default function CommandMenu({ open, onClose, onRun, listings = [], applicantsByListing = {}, canArchive = false, canTour = false }) {
   const [query, setQuery] = useState('');
   const [at, setAt] = useState(0);
-  const results = useMemo(() => (open ? commandResults({ query, listings, applicantsByListing, canArchive }) : []), [open, query, listings, applicantsByListing, canArchive]);
+  const results = useMemo(() => (open ? commandResults({ query, listings, applicantsByListing, canArchive, canTour }) : []), [open, query, listings, applicantsByListing, canArchive, canTour]);
   // Each opening starts empty, on the first result, and the field takes the focus a frame after the
   // sheet has noted what had it, so Escape gives the focus back to what opened the menu.
   useEffect(() => {
