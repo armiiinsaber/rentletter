@@ -2,7 +2,7 @@
 // ONE listing: extracted verbatim from pages/listing/[id].js so the real page (Supabase SSR)
 // and /demo/dashboard (in-memory fixture) render the SAME component. All I/O goes through
 // useAdapter() (lib/dashboardAdapter).
-import React, { startTransition, useState, useEffect, useRef } from 'react';
+import React, { startTransition, useState, useEffect, useMemo, useRef } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { GlobalStyle, Icon, TickMeter, ConfirmSheet, StatusPills, StackedLines } from '../../components/ui';
@@ -67,9 +67,11 @@ import { creditLines } from '../../lib/creditShared';
 import { CREDIT_ONLY_LINE } from '../../lib/stateLabels';
 import { partyFacts, INVITE_CARD } from '../../lib/parties';
 import { Pending } from '../brand/Loader';
-import RentletterCheck from '../verification/RentletterCheck';
+import RentletterCheck, { CheckResult } from '../verification/RentletterCheck';
 import EditCheck from '../documentCheck/EditCheck';
 import useCredits from '../verification/useCredits';
+import { SampleTag, SampleNote, RemoveSample } from '../onboarding/SampleTag';
+import { SAMPLE_LINES, SAMPLE_CHECK_NAME, isSampleListing, isSampleApplicant, sampleCheck } from '../../lib/onboarding/sampleData';
 
 // One row of the Details fold. The label holds one line on the left edge; the value holds the right
 // edge. A value that fits beside its label whole sits there; one that does not wraps (flex wrap) to
@@ -355,6 +357,12 @@ export default function ListingView({ initialProfile, initialListing, initialApp
   const [textBusy, setTextBusy] = useState(false);
   const [textCopied, setTextCopied] = useState(false);
   const [sendMsg, setSendMsg] = useState('');
+  // The sample listing (lib/onboarding): tagged on the listing, on every applicant and on its
+  // report; what would send, share or spend says in a sheet that it is a sample; and the finished
+  // Rentletter check its strongest applicant shows is made here, never read from the database.
+  const sample = isSampleListing(listing);
+  const [sampleNote, setSampleNote] = useState('');
+  const sampleRentletter = useMemo(() => ({ ready: true, consent: true, check: sampleCheck() }), []);
   const [departToken, setDepartToken] = useState(0); // the report leaving the screen after a successful send
   const rankedRef = useRef(null); const asideRef = useRef(null);
   // ── Direct manipulation (components/motion/swipe.js). A card pushed past the threshold commits
@@ -600,6 +608,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
 
   // ── Landlord comms (Group 2-4) ──
   const downloadPdf = async () => {
+    if (sample) { setSampleNote(SAMPLE_LINES.send); return; }
     setPdfBusy(true); setSendMsg('');
     try {
       // After a send: the frozen PDF the landlord got, by the page token. Before: the live preview.
@@ -626,6 +635,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
   };
 
   const copyText = async () => {
+    if (sample) { setSampleNote(SAMPLE_LINES.send); return; }
     setTextBusy(true); setSendMsg('');
     try {
       const r = await adapter.fetch('/api/listings/report-text', {
@@ -1030,6 +1040,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
           <div className="lv-name-row" style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)', minHeight: 26 }}>
             {tracking && <span className="lv-dot" aria-label={fresh ? 'Not yet reviewed' : undefined} title={fresh ? 'Not yet reviewed' : ''} style={{ width: 8, height: 8, borderRadius: '50%', background: fresh ? C.red : 'transparent', flexShrink: 0 }} />}
             <span className={adapter.kind === 'demo' ? 'lv-name-demo' : undefined} title={app.full_name || 'Applicant'} style={{ flex: 1, minWidth: 0, fontSize: 'var(--t-body)', fontWeight: 500, color: C.ink, letterSpacing: '-0.01em', lineHeight: 1.3 }}>{app.full_name || 'Applicant'}</span>
+            {isSampleApplicant(a) ? <SampleTag /> : null}
           </div>
           {/* Row two: the meter, the Fit number and the label as one group at the right, the chevron at the far right. */}
           <div className="lv-fit-row" style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--s-2)', minHeight: 26, marginTop: 'var(--s-1)', paddingLeft: tracking ? 'var(--lv-indent)' : 0 }}>
@@ -1184,7 +1195,18 @@ export default function ListingView({ initialProfile, initialListing, initialApp
 
           {/* The Rentletter check: the request (1 credit, behind its own confirm sheet), its state,
               and what Rentletter confirmed, apart from the realtor's own confirmations above. */}
-          <RentletterCheck applicant={a} credits={credits} onChanged={async () => { await refreshApplicant(a.linkId); await reloadCredits(); }} />
+          {isSampleApplicant(a) ? (
+            // A sample applicant is never asked about and never checked: the strongest shows a finished
+            // sample check, tagged, and the others show no check at all.
+            app.full_name === SAMPLE_CHECK_NAME ? (
+              <div data-sample-check="">
+                <p style={{ margin: 'var(--s-4) 0 0' }}><SampleTag /></p>
+                <CheckResult check={sampleRentletter.check} province={listingProvince(listing, profile)} />
+              </div>
+            ) : null
+          ) : (
+            <RentletterCheck applicant={a} credits={credits} onChanged={async () => { await refreshApplicant(a.linkId); await reloadCredits(); }} />
+          )}
 
           {/* Checked for edits: what the edit check found in the credit report the tenant uploaded,
               in its own block, apart from every verified label. For the realtor only. */}
@@ -1331,9 +1353,19 @@ export default function ListingView({ initialProfile, initialListing, initialApp
             ) : (
               <div style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, marginTop: 'var(--s-3)' }}>No criteria set</div>
             )}
+            {/* The sample listing says what it is, with its own way out, and has no link to share. */}
+            {sample ? (
+              <div data-sample-banner="" style={{ display: 'grid', gap: 'var(--s-3)', justifyItems: 'start', marginTop: 'var(--gap-card)', padding: 'var(--s-4)', border: `1px dashed ${C.ruleDark}`, borderRadius: R.ctrl }}>
+                <SampleTag />
+                <p style={{ margin: 0, fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)', textWrap: 'balance' }}>{noWidow('This listing, its applicants and their documents are a sample. Nothing in it is real, and nothing in it is sent.')}</p>
+                <RemoveSample onRemoved={() => go(adapter.paths.home)} />
+              </div>
+            ) : null}
             {/* The invite link, one tap away: the URL in the field, Copy inside the row at the right. */}
             <div className="rl-ctrl-row" style={{ marginTop: 'var(--gap-card)' }}>
-              {!listingOpen(l) ? (
+              {sample ? (
+                <button type="button" onClick={() => setSampleNote(SAMPLE_LINES.share)} data-sample-share="" style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Get invite link</button>
+              ) : !listingOpen(l) ? (
                 <div style={{ display: 'flex', alignItems: 'center', minHeight: 44, padding: '0 var(--s-3)', flex: 1, borderRadius: R.ctrl, border: `1px solid ${C.rule}`, background: C.paperDeep, color: C.inkSoft, fontSize: 'var(--t-body-2)', fontWeight: 600 }}>Invite link closed</div>
               ) : inviteShareUrl ? (
                 <>
@@ -1463,7 +1495,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                 {hintText && (
                   <p style={{ fontSize: 'var(--t-body-2)', color: C.inkMute, lineHeight: 1.5, marginBottom: 'var(--s-3)', textWrap: 'balance' }}>Tip: push a card left to set it aside. Push a set aside card right to restore it.</p>
                 )}
-                <div ref={rankedRef} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--s-2)' }}>
+                <div ref={rankedRef} data-ranked-list="" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--s-2)' }}>
                   {active.map((a, idx) => (
                     <React.Fragment key={a.linkId}>
                       {renderApplicantCard(a, { rank: idx + 1, isSetAside: false })}
@@ -1496,7 +1528,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
               red when no card owns the red on this page, ink otherwise. */}
           {totalApplicants > 0 && (
             <section id="report" className="rl-card" style={{ padding: 'var(--card-pad)', scrollMarginTop: 'calc(var(--ds-bar-h, 0px) + 16px)' }}>
-              <h2 className="t-d2" style={{ color: C.ink, margin: '0 0 var(--gap-line)' }}>Landlord</h2>
+              <h2 className="t-d2" style={{ color: C.ink, margin: '0 0 var(--gap-line)', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--s-2)' }}>Landlord{sample ? <SampleTag /> : null}</h2>
               <div className="rl-ctrl-row">
                 <button type="button" onClick={openSend} aria-haspopup="dialog" className="rl-btn" data-send-open=""
                   style={{ flex: '1 1 100%', minHeight: 44, background: primaryLinkId ? C.inkFill : 'var(--action)', color: primaryLinkId ? C.onInk : C.onRed, border: 'none', borderRadius: 'var(--btn-radius)', padding: '0 var(--gap-card)', fontSize: 'var(--t-body)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
@@ -1686,7 +1718,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                   {/* Mark as leased (or Reopen): ink outlined, 44px, above Delete. */}
                   <div style={{ marginTop: 'var(--s-4)', paddingTop: 'var(--s-3)', borderTop: `1px solid ${C.rule}` }}>
                     {listingOpen(l) ? (
-                      <button data-destructive="" type="button" onClick={() => { setRentedPick(active.length ? active[0].linkId : 'outside'); setRentedNotify(true); setRentedOpen(true); }} disabled={statusBusy}
+                      <button data-destructive="" type="button" onClick={() => { if (sample) { setSampleNote(SAMPLE_LINES.leased); return; } setRentedPick(active.length ? active[0].linkId : 'outside'); setRentedNotify(true); setRentedOpen(true); }} disabled={statusBusy}
                         style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>Mark as leased</button>
                     ) : (
                       <button type="button" onClick={() => setStatus(LEGACY_LISTING_STATUS.ACTIVE)} disabled={statusBusy}
@@ -1700,7 +1732,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
                       <button type="button" onClick={() => setArchived(!archived)} disabled={archiveBusy} data-listing-archive=""
                         style={{ minHeight: 44, padding: '0 var(--gap-card)', background: 'transparent', color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 'var(--btn-radius)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}><Pending busy={archiveBusy} label={archived ? 'Restoring the listing' : 'Archiving the listing'}>{archived ? 'Restore listing' : 'Archive listing'}</Pending></button>
                     ) : null}
-                    <button data-destructive="" onClick={() => setDeleteOpen(true)} className="ds-btn ds-btn-line" style={{ color: C.danger, borderColor: C.danger }}>Delete listing</button>
+                    {sample ? <RemoveSample onRemoved={() => go(adapter.paths.home)} /> : <button data-destructive="" onClick={() => setDeleteOpen(true)} className="ds-btn ds-btn-line" style={{ color: C.danger, borderColor: C.danger }}>Delete listing</button>}
                   </div>
                 </div>
               </div>
@@ -1714,6 +1746,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
         <ListingSetupModal open={editOpen} mode="edit" initial={listing} activeApplicants={active.length} realtorProvince={profile?.province || null} prefill={{ listing_brokerage_name: profile?.brokerage || null, listing_brokerage_address: profile?.brokerage_address || null, listing_brokerage_phone: profile?.phone || null }} onCancel={() => { setEditOpen(false); backFromEdit(); }} onSave={saveEdit} saving={saving} />
         <FormDataSheet open={formDataOpen} listingId={listing.id} onClose={() => setFormDataOpen(false)} />
         {/* Send: nothing goes to the landlord until Send to the landlord is pressed in this sheet. */}
+        <SampleNote line={sampleNote} onClose={() => setSampleNote('')} />
         <SendReportSheet listing={sendOpen ? listing : null} applicants={applicants} profile={profile} onClose={() => setSendOpen(false)} onSent={onSent} onAddEmail={addEmailFromSend} onProfile={setProfile} />
 
         {referralsEnabled() && (

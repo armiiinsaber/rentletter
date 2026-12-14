@@ -32,6 +32,7 @@ import { STAGES } from './board';
 import { Pending } from '../brand/Loader';
 import { unitLine } from '../../lib/unitType';
 import { availabilityLabel } from '../../lib/unitRules';
+import { SampleTag } from '../onboarding/SampleTag';
 
 const money = (n) => (n ? `$${Number(n).toLocaleString('en-CA')}` : 'No rent set');
 
@@ -77,10 +78,20 @@ function Faces({ people }) {
 }
 
 // The apply link, copied: "Copied" over the button for a second.
-function CopyLink({ link, label }) {
+// The sample listing has no apply link: its button says so (onSample) and copies nothing.
+function CopyLink({ link, label, onSample = null }) {
   const [done, setDone] = useState(false);
   const t = useRef(0);
   useEffect(() => () => clearTimeout(t.current), []);
+  if (onSample) {
+    return (
+      <span className="lc-copy-slot">
+        <button type="button" className="lc-copy" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSample('share'); }} aria-label={`Copy the apply link for ${label}`} data-copy-apply="" data-sample-share="">
+          <Icon name="link" size={18} strokeWidth={1.7} />
+        </button>
+      </span>
+    );
+  }
   if (!link) return <span className="lc-copy-slot" />;
   const url = /^https?:/.test(link) ? link : (typeof window !== 'undefined' ? `${window.location.origin}${link}` : link);
   const copy = async (e) => {
@@ -107,7 +118,9 @@ function CopyLink({ link, label }) {
 // trent: the card's place on the page, from 1, where Trent knows the page (components/trent,
 // lib/trent/registry.js): the card, and the address block that opens the listing, carry
 // data-trent, by place and never by the listing's id.
-export default function ListingCard({ listing, row, card, paths, selecting = false, picked = false, onPick = null, onSend = null, send = null, cover = null, trent = null }) {
+// onSample: what a sample listing's share button calls in place of copying (the page says why).
+export default function ListingCard({ listing, row, card, paths, selecting = false, picked = false, onPick = null, onSend = null, send = null, cover = null, trent = null, onSample = null }) {
+  const sample = listing.is_sample === true;
   const href = paths.listing(listing.id);
   const open = () => go(href);
   const next = card.next;
@@ -133,7 +146,7 @@ export default function ListingCard({ listing, row, card, paths, selecting = fal
     </a>
   );
   return (
-    <article className={`lc${row.open ? '' : ' lc-closed'}${selecting ? ' lc-selecting' : ''}${picked ? ' lc-picked' : ''}${cover ? ' lc-has-cover' : ''}`} data-listing-card={listing.id} data-trent={trent ? `dash.listing.${trent}` : undefined} data-tap-card="" data-press="card"
+    <article className={`lc${row.open ? '' : ' lc-closed'}${selecting ? ' lc-selecting' : ''}${picked ? ' lc-picked' : ''}${cover ? ' lc-has-cover' : ''}`} data-listing-card={listing.id} data-sample={sample ? '' : undefined} data-trent={trent ? `dash.listing.${trent}` : undefined} data-tap-card="" data-press="card"
       onClick={cardTap(open)} onPointerDown={() => prefetch(href)}>
       {/* The cover: decoration beside the address, which names the listing, so it has no words of its own. */}
       {cover ? <span className="lc-cover" data-card-cover="" aria-hidden="true"><img src={cover} alt="" loading="lazy" decoding="async" draggable={false} /></span> : null}
@@ -143,13 +156,16 @@ export default function ListingCard({ listing, row, card, paths, selecting = fal
         </label>
       ) : null}
       <div className="lc-id" data-trent={trent ? `dash.open.${trent}` : undefined}>
+        {/* The sample listing says so above its address, in its own spot: never in the address,
+            the facts or the status (components/onboarding/SampleTag.js). */}
+        {sample ? <p className="lc-sample"><SampleTag /></p> : null}
         {/* The address stays selectable on the tappable card (components/ui.js .rl-copy). */}
         <h3 className="lc-addr rl-copy"><a {...linkProps(href)} className="lc-link">{label}</a></h3>
         <p className="lc-facts lc-wide">{facts}</p>
         <p className="lc-facts lc-narrow">{phoneFacts}</p>
       </div>
       <div className="lc-people lc-wide"><Faces people={card.people} /></div>
-      <div className="lc-copyc"><CopyLink link={card.link} label={label} /></div>
+      <div className="lc-copyc"><CopyLink link={card.link} label={label} onSample={sample && onSample ? onSample : null} /></div>
       <div className="lc-stripc"><Strip stage={card.stage} /></div>
       {/* The status and the main action: the action in the top row at 1024 and wider (this box is
           then no box at all), beside the status under it. */}
@@ -185,6 +201,7 @@ export function ListingCardStyles() {
       .lc-picked { box-shadow: 0 0 0 2px ${C.ink}, 0 10px 30px rgba(var(--c-shadow-rgb), 0.06); }
       .lc-pick { position: absolute; left: 10px; top: 14px; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; cursor: pointer; }
       .lc-id { grid-area: id; min-width: 0; align-self: start; }
+      .lc-sample { margin: 0 0 var(--s-2); line-height: 1; }
       .lc-addr { margin: 0; font-family: var(--f-display); font-size: 22px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; overflow-wrap: anywhere; text-wrap: balance; }
       .lc-link { color: inherit; text-decoration: none; }
       .lc-link:focus-visible { outline: none; }

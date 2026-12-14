@@ -16,6 +16,7 @@ import { linkProps, go, prefetch } from '../nav/routes';
 import { relTime, shortDay } from './homeData';
 import { useProvince } from './RealtorClock';
 import { formatListingDate } from '../../lib/dates';
+import { SampleTag } from '../onboarding/SampleTag';
 
 // The tiles' filters (components/dashboard/StatusBoard.js), on the rows' next step and counts from
 // the board (components/dashboard/board.js), the same the tiles count.
@@ -27,7 +28,7 @@ const REPORT = { sent: (r, x) => `Sent ${formatListingDate(r.sentAt, x.province)
 
 // The columns, in order. n: a number, right aligned under its header. wide: shown at 1920 and wider.
 const COLUMNS = [
-  { key: 'address', head: 'Address', cls: 'lt-addr', cell: (r, x) => <a {...linkProps(x.paths.listing(r.id))} className="lt-link">{r.label}</a> },
+  { key: 'address', head: 'Address', cls: 'lt-addr', cell: (r, x) => <><a {...linkProps(x.paths.listing(r.id))} className="lt-link">{r.label}</a>{x.samples && x.samples.has(r.id) ? <SampleTag style={{ marginLeft: 8, verticalAlign: 'middle' }} /> : null}</> },
   { key: 'rent', head: 'Rent', n: true, cell: (r) => (r.rent ? `$${r.rent.toLocaleString('en-CA')}` : 'Not set') },
   { key: 'beds', head: 'Beds', cell: (r) => r.beds || 'Not set' },
   { key: 'move', head: 'Move in', wide: true, cell: (r) => shortDay(r.moveIn) || 'Not set' },
@@ -50,12 +51,13 @@ const Arrow = ({ dir, side }) => (
 
 // sort: the order on view ({ key, dir }, components/dashboard/listingSort.js); onSort(key): a
 // heading was clicked. Without onSort the headings are plain words.
-export function ListingsTable({ rows, now, paths, label = 'Your listings', select = null, sort = null, onSort = null }) {
+// samples: the ids of the rows that are the sample listing (a Set), tagged beside their address.
+export function ListingsTable({ rows, now, paths, label = 'Your listings', select = null, sort = null, onSort = null, samples = null }) {
   // Each column has a grid track of its own with a spacer track before it (the styles below); a
   // cell names its track, so the spacers stay empty in every row.
   const at = (i) => ({ gridColumn: (select ? 2 : 1) + 2 * i });
   const province = useProvince();
-  const x = { now, paths, province };
+  const x = { now, paths, province, samples };
   // A heading that holds the order says so (aria-sort) and shows its arrow; a click on any heading
   // sorts by its column, a second click the other way. Numbers keep their arrow on the left, so the
   // heading stays right aligned over them.

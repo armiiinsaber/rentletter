@@ -53,6 +53,8 @@ import { listingOpen } from '../../lib/listingState';
 import { referralsEnabled } from '../../lib/features';
 import { displayLabel } from '../../lib/listingAddress';
 import { isWithdrawn, isSetAside } from '../../lib/listingApplicantsVocabulary';
+import { SampleNote, RemoveSample } from '../onboarding/SampleTag';
+import { SAMPLE_LINES, isSampleListing } from '../../lib/onboarding/sampleData';
 
 // ── Presentation-only helpers (no data logic) ─────────────────
 
@@ -143,7 +145,7 @@ const START = {
 // The covers read on this visit: { listingId: url }. One realtor a browser tab, so one map.
 let coversSeen = {};
 
-export default function HomeView({ userId, userEmail, initialProfile, initialListings, listingsError: initialListingsError = null, entitlement: initialEntitlement = null, initialSignals = null }) {
+export default function HomeView({ userId, userEmail, initialProfile, initialListings, listingsError: initialListingsError = null, entitlement: initialEntitlement = null, initialSignals = null, pilot = null }) {
   const adapter = useAdapter();
   // The realtor's credits for Rentletter checks: a line under the board once any were granted.
   const { credits } = useCredits();
@@ -463,6 +465,11 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
   const found = shelf === 'archived' ? foundArchived.length : foundOpen.length + foundClosed.length;
   const shownRows = FILTERS[filter] ? foundOpen.filter(FILTERS[filter]) : foundOpen;
   const listingById = useMemo(() => new Map((listings || []).map((l) => [l.id, l])), [listings]);
+  // The sample listing a new account starts with (lib/onboarding): tagged wherever it shows, its
+  // share button says it is a sample, and Remove sample listing takes it away for good.
+  const sampleIds = useMemo(() => new Set((listings || []).filter(isSampleListing).map((l) => l.id)), [listings]);
+  const [sampleNote, setSampleNote] = useState('');
+  const sampleRemoved = () => startTransition(() => setListings((cur) => (cur || []).filter((l) => !isSampleListing(l))));
   // The cards Trent knows, by their place on the page (registered further down).
   const trentRows = shelf === 'active' ? shownRows.slice(0, TRENT_CARDS) : [];
   // The menu closes on a click outside it, on Escape (the focus back on its button) and on Tab; it
@@ -607,7 +614,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
     const l = listingById.get(r.id); if (!l) return null;
     // The place Trent knows this card by, among the active cards shown (0: not one of them).
     const place = list === shownRows ? trentRows.indexOf(r) + 1 : 0;
-    return <ListingCard key={r.id} trent={place || null} listing={l} row={r} card={cardFor(l)} paths={adapter.paths} selecting={selecting} picked={picked.has(r.id)} onPick={togglePick} onSend={askSend} send={sends[r.id] || null} cover={covers[r.id] || null} />;
+    return <ListingCard key={r.id} trent={place || null} listing={l} row={r} card={cardFor(l)} paths={adapter.paths} selecting={selecting} picked={picked.has(r.id)} onPick={togglePick} onSend={askSend} send={sends[r.id] || null} cover={covers[r.id] || null} onSample={(kind) => setSampleNote(SAMPLE_LINES[kind] || '')} />;
   });
   const onNeed = (it) => {
     if (it.go.kind === 'action' && it.go.item && it.go.item.kind === 'ready' && askSend(listingById.get(it.go.item.listingId))) return;
@@ -705,6 +712,9 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
             {/* Rentletter checks: the balance and the day the pilot ends, in plain words. Nothing
                 before db/036 has run, and nothing for a realtor who was never granted a credit. */}
             {credits && credits.ready && creditLine(credits, province) ? <p className="hv-note" data-credit-line="">{noWidow(creditLine(credits, province))}</p> : null}
+            {/* A pilot link (pages/pilot/[code].js): the pilot started, or one plain line that the link is no longer active. */}
+            {pilot && pilot.status === 'granted' ? <p className="hv-note" data-pilot-note="granted">{noWidow(`Your pilot has started${pilot.company ? ` with ${pilot.company}` : ''}.`)}</p> : null}
+            {pilot && pilot.status === 'inactive' ? <p className="hv-note" data-pilot-note="inactive">{noWidow(pilot.line)}</p> : null}
             {error && <div className="hv-error" role="alert">{error}</div>}
 
             <div className="hv-cols">
@@ -756,7 +766,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
                     : !foundArchived.length ? noMatch : (
                       <>
                         <div className={`hv-cards${mode === 'compact' ? ' hv-only-phone' : ''}`} data-archived-cards="">{cardsOf(foundArchived)}</div>
-                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable rows={foundArchived} now={now} paths={adapter.paths} label="Archived listings" select={rowSelect(foundArchived)} sort={sorts.archived} onSort={onHeading} /></div> : null}
+                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable samples={sampleIds} rows={foundArchived} now={now} paths={adapter.paths} label="Archived listings" select={rowSelect(foundArchived)} sort={sorts.archived} onSort={onHeading} /></div> : null}
                       </>
                     )
                 ) : searched && !found ? noMatch : (
@@ -764,7 +774,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
                     {shownRows.length ? (
                       <>
                         <div className={`hv-cards${mode === 'compact' ? ' hv-only-phone' : ''}`} data-listing-cards="">{cardsOf(shownRows)}</div>
-                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable rows={shownRows} now={now} paths={adapter.paths} select={rowSelect(shownRows)} sort={sorts.active} onSort={onHeading} /></div> : null}
+                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable samples={sampleIds} rows={shownRows} now={now} paths={adapter.paths} select={rowSelect(shownRows)} sort={sorts.active} onSort={onHeading} /></div> : null}
                       </>
                     ) : searched && filter === 'all' ? null : (
                       <p className="hv-quiet" data-filter-empty="">{rows.length ? <>No listing here right now. <button type="button" className="ds-btn ds-btn-quiet" onClick={() => setFilter('all')}>Show all</button></> : 'No active listings.'}</p>
@@ -773,13 +783,21 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
                       <div className="hv-rented" data-rented-listings="">
                         <div className="hv-head"><span className="hv-title"><h3 className="hv-h3">Leased</h3><span className="hv-count">{foundClosed.length}</span></span></div>
                         <div className={`hv-cards${mode === 'compact' ? ' hv-only-phone' : ''}`}>{cardsOf(foundClosed)}</div>
-                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable rows={foundClosed} now={now} paths={adapter.paths} label="Leased listings" select={rowSelect(foundClosed)} sort={sorts.active} onSort={onHeading} /></div> : null}
+                        {mode === 'compact' ? <div className="hv-only-desk"><ListingsTable samples={sampleIds} rows={foundClosed} now={now} paths={adapter.paths} label="Leased listings" select={rowSelect(foundClosed)} sort={sorts.active} onSort={onHeading} /></div> : null}
                       </div>
                     )}
                   </>
                 )}
               </section>
             )}
+
+            {/* THE SAMPLE: one plain line and its own way out, while the sample listing is there. */}
+            {sampleIds.size ? (
+              <div className="hv-section hv-sample" data-sample-row="">
+                <p className="hv-quiet">{noWidow('The sample listing is yours to try things on. Nothing in it is real, and nothing in it is sent.')}</p>
+                <RemoveSample onRemoved={sampleRemoved} />
+              </div>
+            ) : null}
 
             {/* THE PIPELINE under the cards (components/dashboard/PipelineSoon.js), at every width, only
                 while someone is in it: a card with its title, the count and Open, then the people
@@ -855,6 +873,7 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
           ) : null}
         </Sheet>
         <ConfirmSheet open={!!askInfo} danger={askInfo ? askInfo.danger : false} title={askInfo ? askInfo.title : ''} body={askInfo ? askInfo.body : ''} confirmLabel={askInfo ? askInfo.confirm : 'Delete'} cancelLabel="Keep it" busy={acting} busyLabel="Working" onConfirm={() => askInfo && askInfo.run()} onCancel={() => setAsk(null)} />
+        <SampleNote line={sampleNote} onClose={() => setSampleNote('')} />
         {/* Send report's sheet: nothing goes to the landlord until Send to the landlord is pressed. */}
         <SendReportSheet listing={sendListing} applicants={sendListing ? byListing[sendListing.id] || [] : []} profile={profile}
           onClose={closeSend} onSent={onSent} onAddEmail={addEmail} onProfile={setProfile} />
@@ -895,6 +914,8 @@ export default function HomeView({ userId, userEmail, initialProfile, initialLis
         .hv-h3 { font-size: var(--t-eyebrow); font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: ${C.inkSoft}; margin: 0; }
         .hv-quiet { font-size: var(--t-body-2); color: ${C.inkSoft}; line-height: var(--lh-body); margin: 0; }
         .hv-note { font-size: var(--t-body-2); color: ${C.inkSoft}; margin: 0 0 var(--s-4); }
+        .hv-sample { display: grid; gap: var(--s-3); justify-items: start; }
+        .hv-sample .hv-quiet { margin: 0; }
         .hv-error { margin: 0 0 var(--s-4); padding: var(--s-3) var(--s-4); background: ${C.dangerTint}; border-radius: 16px; border-left: 3px solid ${C.danger}; font-size: var(--t-body-2); color: ${C.ink}; }
         .hv-failed { display: grid; gap: var(--s-2); justify-items: start; padding: var(--s-5); border-radius: 24px; background: ${C.card}; }
         .hv-shared-empty { display: grid; gap: var(--s-3); }

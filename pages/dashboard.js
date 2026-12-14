@@ -13,6 +13,10 @@ import { loadSignals } from '../lib/dashboardSignals';
 import { logServerError } from '../lib/serverLog';
 import { backfillProvince } from '../lib/profileBackfill';
 import { realtorUser } from '../lib/realtorSession';
+import { getSupabaseAdminClient } from '../lib/supabase/admin';
+import { onboardingReady } from '../lib/onboarding/store';
+import { ensureSample } from '../lib/onboarding/sample';
+import { readPilotCookie, redeemForPage } from '../lib/pilot/redeem';
 
 // The profile read, with failure and absence kept apart. A FAILED read (RLS with an access token
 // mid refresh is the usual cause) is retried once; if it fails again the request goes back to
@@ -40,11 +44,13 @@ export async function getServerSideProps(ctx) {
   if (!user) {
     return { redirect: { destination: '/signin?next=/dashboard', permanent: false } };
   }
-  const [profileRead, { data: listings, error: listingsError }] = await Promise.all([
+  const [profileRead, { data: listingsRead, error: listingsError }] = await Promise.all([
+
     readProfile(supabase, user, '[landlord] profile read'),
     supabase.from('listings').select('*').eq('profile_id', user.id).order('created_at', { ascending: false }),
   ]);
   if (profileRead.failed) return sessionRedirect('/dashboard');
+  let listings = listingsRead;
   let profile = profileRead.profile; // null only when the read succeeded and found no row
   // Founder admin suspension (db/admin-suspend.sql): blocks the dashboard immediately; the
   // auth-layer ban the admin action also applies stops new sign-ins. Nothing is deleted.
@@ -67,6 +73,23 @@ export async function getServerSideProps(ctx) {
   // First run: identity and province are required before the dashboard means anything. Skipped
   // branding or a skipped first listing never redirect (lib/onboarding.js).
   if (needsOnboarding(finalProfile)) return { redirect: { destination: '/onboarding', permanent: false } };
+  // The first load of a new account (db/039-pilot-onboarding.sql; sample_state is null until it
+  // has happened once): a pilot code the account carried through sign up is redeemed, and the
+  // sample listing is made. Afterwards only a pilot cookie from /pilot/<code> does anything
+  // here, so an ordinary load reads nothing more. Where the file has not run, none of this is.
+  let pilot = null;
+  if (profile && onboardingReady(finalProfile) && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const firstLoad = finalProfile.sample_state === null;
+    if (firstLoad || readPilotCookie(ctx.req)) {
+      const admin = getSupabaseAdminClient();
+      pilot = await redeemForPage(admin, ctx.req, ctx.res, user, { carried: firstLoad });
+      if (firstLoad && (await ensureSample(admin, finalProfile))) {
+        finalProfile.sample_state = 'seeded';
+        const again = await supabase.from('listings').select('*').eq('profile_id', user.id).order('created_at', { ascending: false });
+        if (!again.error) listings = again.data;
+      }
+    }
+  }
   // A tap inside the app is Next's own data request (/_next/data/...): the dashboard then draws the
   // signals it already has and refreshes them through their own routes (components/dashboard/
   // HomeView.js), so the page is sent from the checks above alone. A full load brings them here.
@@ -89,6 +112,9 @@ export async function getServerSideProps(ctx) {
       // The assistant block's inputs, loaded with the page (see loadSignals). null = fall back to
       // the client fetch, during which the page holds its skeleton.
       initialSignals,
+      // What a pilot link did for this load, when one did anything: the pilot started, or one
+      // plain line that the link is no longer active (lib/pilot/redeem.js pilotNotice).
+      pilot,
     },
   };
 }

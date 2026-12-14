@@ -28,6 +28,8 @@ import { C, R } from '../theme';
 import { Pending } from '../brand/Loader';
 import { noWidow } from '../../lib/typeset.js';
 import { SIGNATURE_MAX, signingName, cleanSignature } from '../../lib/reportSignature';
+import { SampleTag } from '../onboarding/SampleTag';
+import { SAMPLE_LINES, isSampleListing } from '../../lib/onboarding/sampleData';
 import { defaultSignature } from '../../lib/justInTime';
 import { displayLabel } from '../../lib/listingAddress';
 import { isStandalone } from '../../lib/standalone';
@@ -83,6 +85,33 @@ export function SendReportBody({ listing, rows = [], profile = null, missing = {
   const name = String((listing && listing.landlord_name) || '').trim();
   const email = String((listing && listing.landlord_email) || '').trim();
   const why = [missing.email ? 'srs-miss-email' : null, missing.signature ? 'srs-miss-signature' : null].filter(Boolean).join(' ');
+  // The sample listing (lib/onboarding): the sheet shows what its report holds, tagged Sample, and
+  // in place of the landlord, the preview and Send it says plainly that nothing is sent.
+  if (isSampleListing(listing)) {
+    return (
+      <div className="srs" data-send-sheet={listing.id} data-send-sample="">
+        <div className="srs-head" data-sheet-drag="">
+          <h3 className="srs-title">Sample report</h3>
+          <p className="srs-addr" data-send-address="">{noWidow(displayLabel(listing))}</p>
+          <p><SampleTag /></p>
+        </div>
+        <div className="srs-report">
+          <div className="srs-list-head"><h4 className="srs-list-t">{SEND_COPY.inReport}<span className="srs-count" data-send-count="">{rows.length}</span></h4></div>
+          <ol className="srs-list" data-send-applicants="">
+            {rows.map((r) => (
+              <li key={r.linkId || r.rank} className="srs-app" data-send-applicant={r.linkId || ''} data-send-rank={r.rank}>
+                <span className="srs-rank" aria-hidden="true">{r.rank}</span>
+                <span className="srs-who"><span className="srs-name" data-send-name="">{noWidow(r.name)}</span><span className="srs-fit" data-send-fit="">{fitWord(r.fit)}</span></span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <p className="srs-soft" data-sample-line="">{noWidow(SAMPLE_LINES.send)}</p>
+        <div className="srs-actions"><button type="button" className="srs-btn srs-cancel" onClick={onCancel} data-send-cancel="">Close</button></div>
+        <style jsx global>{SRS_CSS}</style>
+      </div>
+    );
+  }
   return (
     <div className="srs" data-send-sheet={listing ? listing.id : ''}>
       <div className="srs-head" data-sheet-drag="">
@@ -206,7 +235,7 @@ export default function SendReportSheet({ listing = null, applicants = [], profi
   const missing = listing ? sendMissing(listing, profile) : { email: true, signature: true };
   // Send to the landlord: the report goes, from here alone.
   const send = async () => {
-    if (!listing || busy || missing.email || missing.signature) return;
+    if (!listing || busy || missing.email || missing.signature || isSampleListing(listing)) return; // a sample is never sent
     const l = listing;
     setBusy(true); setNote('');
     try {
@@ -236,7 +265,7 @@ export default function SendReportSheet({ listing = null, applicants = [], profi
   };
   const previewHref = !listing ? '#' : adapter.kind === 'real' ? `/api/listings/report-pdf?listingId=${encodeURIComponent(listing.id)}` : `${adapter.paths.listing(listing.id)}#report`;
   return (
-    <Sheet open={!!listing} onClose={onClose} role="alertdialog" label={SEND_COPY.title} busy={busy} maxWidth={520} dialogWidth={680}>
+    <Sheet open={!!listing} onClose={onClose} role="alertdialog" label={isSampleListing(listing) ? 'Sample report' : SEND_COPY.title} busy={busy} maxWidth={520} dialogWidth={680}>
       {listing ? (
         <SendReportBody key={listing.id} listing={listing} rows={reportRows({ listing, applicants, profile })} profile={profile} missing={missing}
           busy={busy} note={note} onSend={send} onCancel={onClose} onAddEmail={onAddEmail} onSaveSignature={saveSignature}

@@ -13,6 +13,7 @@ import { C } from '../components/theme';
 import { referralsEnabled } from '../lib/features';
 import { readFirstTouch } from '../lib/signupSource';
 import { Pending } from '../components/brand/Loader';
+import { isPilotCode, normalizePilotCode } from '../lib/pilot/shape';
 
 export default function SignUp() {
   const [email, setEmail] = useState('');
@@ -36,6 +37,10 @@ export default function SignUp() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router.isReady]);
+  // A pilot link's code, carried along from /pilot/<code> (pages/pilot/[code].js). It rides in the
+  // new account's own details, so a sign up confirmed on another device still finds its pilot;
+  // the database decides what the code is worth (lib/pilot/redeem.js).
+  const pilotCode = router.isReady && isPilotCode(normalizePilotCode(router.query.pilot)) ? normalizePilotCode(router.query.pilot) : null;
 
   const emailValid = isValidEmail(email);
   const passwordValid = password.length >= 8;
@@ -103,7 +108,7 @@ export default function SignUp() {
         // askProvince), never here.
         // The first touch word, when this browser has one (lib/signupSource.js): the auth callback
         // writes it to the new profile once.
-        options: { emailRedirectTo, ...(readFirstTouch(document.cookie) ? { data: { signup_source: readFirstTouch(document.cookie) } } : {}) },
+        options: { emailRedirectTo, ...(readFirstTouch(document.cookie) || pilotCode ? { data: { ...(readFirstTouch(document.cookie) ? { signup_source: readFirstTouch(document.cookie) } : {}), ...(pilotCode ? { pilot_code: pilotCode } : {}) } } : {}) },
       });
       if (signUpError) {
         setError(friendlyError(signUpError)); // pass the whole error so code/status classify it
