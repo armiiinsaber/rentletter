@@ -10,7 +10,7 @@ import { loadInviteListing } from '../../lib/inviteResolve';
 import { isSandboxToken } from '../../lib/features';
 import { ageRuleFor, AGE_ROLE, submittedAge } from '../../lib/applyAge';
 import { inviteArchived, ARCHIVED_REFUSAL } from '../../lib/listingArchive';
-import { applicationPrepay } from '../../lib/tenantProfile';
+import { applicationPrepay, nameFromForm } from '../../lib/tenantProfile';
 import { consentStamp } from '../../lib/verification/consent';
 
 // The listing's province, for the age rule (lib/applyAge.js): the owning realtor's, from the
@@ -173,7 +173,7 @@ export default async function handler(req, res) {
   const {
     email,
     apartmentAddress, apartmentDescription,
-    fullName, phone, ageConfirmed,
+    phone, ageConfirmed,
     jobTitle, employer, yearsAtJob, annualIncome,
     // Employment type + registered business name (self-employed), and the tenant's after-tax
     // figure (estimated by lib/taxEstimate or stated by the tenant). annualIncome stays GROSS —
@@ -186,7 +186,7 @@ export default async function handler(req, res) {
     // 12 months, 0 for None, anything else is no answer. Never required, never read by Fit.
     prepayMonths,
     numberOfOccupants, smoker,
-    hasCoApplicant, coApplicantName, coApplicantEmployer,
+    hasCoApplicant, coApplicantEmployer,
     coApplicantJobTitle, coApplicantIncome,
     pets,
     reference1Name, reference1Relationship, reference1Contact,
@@ -197,6 +197,16 @@ export default async function handler(req, res) {
   // The free text "about yourself" field was removed from every form; the stored shape keeps the
   // key and writes null.
   const personality = null;
+
+  // The name (lib/tenantProfile.js nameFromForm): the apply form sends the first and the last name
+  // and both are required; the full name every reader keeps reading is built here as first name,
+  // one space, last name, and the two parts are stored beside it. A request that carries only the
+  // one full name (a page opened before the two fields) is taken as it always was.
+  const applicantName = nameFromForm(formData);
+  if (applicantName.parts && (!applicantName.firstName || !applicantName.lastName)) return res.status(400).json({ error: 'First name and last name are required.' });
+  const fullName = applicantName.fullName;
+  const coName = nameFromForm(formData, { first: 'coApplicantFirstName', last: 'coApplicantLastName', full: 'coApplicantName' });
+  const coApplicantName = coName.fullName;
 
   if (!fullName || !jobTitle || !annualIncome) {
     return res.status(400).json({ error: 'Missing required fields' });
@@ -277,6 +287,7 @@ export default async function handler(req, res) {
       // to the applications table (lib/applicationMap.js) and no realtor read sees it.
       tenant: {
         fullName,
+        ...(applicantName.parts ? { firstName: applicantName.firstName, lastName: applicantName.lastName } : {}),
         ageConfirmed: ageConfirmed === true,
         phone: phone || null,
         ...(age.withdrawnFromParentalControl ? { withdrawnFromParentalControl: true } : {}),
@@ -317,6 +328,7 @@ export default async function handler(req, res) {
       },
       coApplicant: hasCoApplicant ? {
         name: coApplicantName || null,
+        ...(coName.parts ? { firstName: coName.firstName, lastName: coName.lastName } : {}),
         age: null, // never written: a protected ground; the key stays for older records
         relationship: null, // never written: a family status proxy; the key stays
         jobTitle: coApplicantJobTitle || null,

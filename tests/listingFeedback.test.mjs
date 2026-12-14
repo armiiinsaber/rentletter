@@ -320,10 +320,17 @@ test('the name in two parts: split at the last space, and the three kept in step
   assert.match(store, /facts: p\.facts \? \{ \.\.\.withName\(p\.facts\), email: p\.email \} : null/, 'and on what the profile page reads');
   assert.deepEqual(S.cleanFacts({ fullName: 'Maya Lee Okafor' }).firstName, 'Maya Lee');
   assert.deepEqual([S.cleanFacts({ firstName: 'Maya', lastName: 'Okafor', fullName: 'stale' }).fullName, S.cleanFacts({ ...held, fullName: 'New Name Here' }, held).lastName], ['Maya Okafor', 'Here']);
-  // An application keeps the one full name: the two parts are the profile's.
+  // An application keeps the two parts beside its full name (name-and-birthdate): the full name is
+  // still first name, one space, last name, and it is the one the applications row reads.
   const app = T.buildApplicationFromForm({}, { ...T.EMPTY_FORM, email: 'a@example.com', fullName: 'Maya Okafor Lee', firstName: 'Maya', lastName: 'Okafor Lee', jobTitle: 'Nurse', employer: 'Sunnybrook', annualIncome: '85000' });
-  assert.deepEqual(Object.keys(app.tenant).sort(), ['fullName', 'phone']); assert.equal(app.tenant.fullName, 'Maya Okafor Lee'); assert.equal(kvAppToRow(app).full_name, 'Maya Okafor Lee');
-  assert.match(src('pages/apply/[token].js'), /firstName: undefined, lastName: undefined/, 'the apply page never sends the parts with an application');
+  assert.deepEqual(Object.keys(app.tenant).sort(), ['firstName', 'fullName', 'lastName', 'phone']); assert.equal(app.tenant.fullName, 'Maya Okafor Lee'); assert.equal(kvAppToRow(app).full_name, 'Maya Okafor Lee');
+  assert.deepEqual([app.tenant.firstName, app.tenant.lastName], ['Maya', 'Okafor Lee'], 'the two parts as typed, a last name of two words whole');
+  assert.equal(`${app.tenant.firstName} ${app.tenant.lastName}`, app.tenant.fullName, 'the full name is the first name, one space, the last name');
+  assert.equal('firstName' in kvAppToRow(app) || 'first_name' in kvAppToRow(app) || 'last_name' in kvAppToRow(app), false, 'the applications row keeps the one full name');
+  // A form that sends only the one name (a page from before the two fields) stores that name alone.
+  const whole = T.buildApplicationFromForm({}, { ...T.EMPTY_FORM, email: 'a@example.com', fullName: 'Maya Okafor Lee', jobTitle: 'Nurse', employer: 'Sunnybrook', annualIncome: '85000' });
+  assert.deepEqual(Object.keys(whole.tenant).sort(), ['fullName', 'phone']); assert.equal(whole.tenant.fullName, 'Maya Okafor Lee');
+  assert.match(src('pages/apply/[token].js'), /firstName: String\(form\.firstName \|\| ''\)\.trim\(\), lastName: String\(form\.lastName \|\| ''\)\.trim\(\), fullName: joinName\(form\.firstName, form\.lastName\)/, 'the apply page sends the two parts and the full name they make');
   // The share's facts and the landlord report still read fullName: no whitelist changed.
   assert.doesNotMatch(src('lib/profileFacts.js'), /firstName|lastName/);
 });

@@ -769,10 +769,46 @@ test('after db/031 the profile route says accounts are there, and an owner token
   try {
     assert.equal(await S.accountsReady(), true);
     assert.equal((await me({})).body.accounts, true);
-    for (const p of ['pages/api/application/manage.js', 'pages/api/tenant/sync-application.js', 'pages/api/party/manage.js', 'pages/api/upload/resolve.js', 'pages/my-application/[rl].js']) {
+    for (const p of ['pages/api/application/manage.js', 'pages/api/tenant/sync-application.js', 'pages/api/upload/resolve.js', 'pages/my-application/[rl].js']) {
       const { execFileSync } = await import('node:child_process');
       assert.equal(execFileSync('git', ['diff', 'main', '--stat', '--', p], { cwd: ROOT }).toString(), '', `${p} is as it is on main`);
     }
+    // pages/api/party/manage.js now takes a first and a last name with an invite
+    // (name-and-birthdate), so it is no longer the file main had. What the line above held for it
+    // is held here by name: the owner token link is line for line what it was, it is the first
+    // thing the route decides, and no token is in anything the route answers or a realtor reads.
+    const partyManage = src('pages/api/party/manage.js');
+    for (const line of [
+      "const safeEqual = (a, b) => { const x = Buffer.from(String(a || ''), 'utf8'); const y = Buffer.from(String(b || ''), 'utf8'); return x.length > 0 && x.length === y.length && timingSafeEqual(x, y); };",
+      "  if (!applicationNumber || !ownerToken) return res.status(400).json({ error: 'Application number and owner token required.' });",
+      "  const appNum = String(applicationNumber).trim().toUpperCase();",
+      "  if (!isApplicationNumber(appNum)) return res.status(400).json({ error: 'Invalid application number format.' });",
+      '    const record = await kvGet(`app:${appNum}`);',
+      "    if (!record) return res.status(404).json({ error: 'Application not found.' });",
+      "    if (!safeEqual(record.ownerToken, String(ownerToken).trim())) return res.status(401).json({ error: 'Invalid owner token.' });",
+      "const forPrimary = ({ id, role, full_name, email, status, invited_at: invitedAt = null, submitted_at: submittedAt = null, declined_at: declinedAt = null, withdrawn_at: withdrawnAt = null }) => ({ id, role, roleLabel: ROLE_LABEL[role] || role, name: full_name, email: email || null, status: status || 'invited', statusLabel: STATUS_LABEL[status] || STATUS_LABEL.invited, invitedAt, submittedAt, declinedAt, withdrawnAt });",
+      "    const answer = () => ({ parties: parties.map(forPrimary), acceptsGuarantor: listingAcceptsGuarantor(listing), canInvite: Object.fromEntries(INVITABLE_ROLES.map((r) => [r, canInviteRole(r, listing, parties).ok])) });",
+    ]) assert.ok(partyManage.includes(line), `pages/api/party/manage.js keeps: ${line}`);
+    assert.match(partyManage, /const \{ applicationNumber, ownerToken, action = 'list', [^}]*\} = req\.body \|\| \{\};/, 'the owner token is read from the body, never from a URL');
+    assert.doesNotMatch(partyManage, /req\.query|req\.url|req\.headers\.(?!\['x-forwarded-for'\])/, 'and from nowhere else in the request');
+    // The token is used in three places, all of them the check above, and never put in an answer.
+    const partyManageCode = partyManage.split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    assert.equal((partyManageCode.match(/ownerToken/g) || []).length, 4, 'the owner token is named by the body read, the required check and the comparison, and nowhere else');
+    assert.equal((partyManageCode.match(/owner_token/g) || []).length, 0, 'the applications row is read without its owner_token');
+    assert.equal((partyManageCode.match(/party_token/g) || []).length, 1, "a party's own token goes to their own email's link alone");
+    assert.match(partyManageCode, /url: partyUrl\(party\.party_token\)/);
+    assert.match(partyManageCode, /\.from\('applications'\)\.select\('id, application_number, full_name, email'\)/, 'the columns it reads of the application are the four it always read');
+    const tokenCheck = partyManageCode.indexOf("if (!safeEqual(record.ownerToken, String(ownerToken).trim()))");
+    assert.ok(tokenCheck > 0 && tokenCheck < partyManageCode.indexOf('getSupabaseAdminClient()') && tokenCheck < partyManageCode.indexOf('nameFromForm('), 'the token is checked before the database is opened and before any name is read');
+    // Every answer the route gives, with the words of its messages set aside: none names a token.
+    const answers = partyManageCode.match(/res\.status\(\d+\)\.json\(([^;]*)\);/g) || [];
+    assert.ok(answers.length >= 10, 'every answer of the route is read');
+    for (const answered of answers) assert.doesNotMatch(answered.replace(/'[^']*'/g, "''"), /token/i, `no answer carries a token: ${answered.slice(0, 80)}`);
+    // The realtor's side: what the browser receives of a party never holds a token, the party's or the owner's.
+    const { clientParty } = await import('../../lib/parties.js');
+    const shown = JSON.stringify(clientParty({ id: 'p1', role: 'co_applicant', full_name: 'Anne Smith Jones', first_name: 'Anne', last_name: 'Smith Jones', status: 'invited', party_token: 'PARTYTOKENPARTYTOKENPARTYTOKEN22', owner_token: 'OWNERTOKENOWNERTOKENOWNERTOKEN22', ownerToken: 'OWNERTOKENOWNERTOKENOWNERTOKEN22' }));
+    assert.doesNotMatch(shown, /PARTYTOKEN|OWNERTOKEN|token/i, 'a realtor is sent no token of any kind with a party');
+    assert.match(shown, /"name":"Anne Smith Jones"/, 'and reads the full name as before');
     // lib/applicationIds.js: the year of a new number now reads Toronto's clock (polish-signin-buttons);
     // the owner token, its alphabet, its length and both validators are line for line what they were.
     const ids = src('lib/applicationIds.js');

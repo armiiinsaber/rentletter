@@ -9,7 +9,7 @@ import { createContext, useContext, useState } from 'react';
 import { C, R } from '../theme';
 import { Icon, StackedLines } from '../ui';
 import { Field, SelectField, ToggleField } from '../apply/fields';
-import { joinName, serializePets } from '../../lib/tenantProfile';
+import { joinName, namePartsOf, NAME_MAX, serializePets } from '../../lib/tenantProfile';
 import { monthlyLine } from '../../lib/numberFormat';
 import { estimateNetIncome, TAX_YEAR } from '../../lib/taxEstimate';
 import { NBSP, noWidow, dateLong, money, moneyYr, moneyMo, count } from '../../lib/typeset';
@@ -229,8 +229,30 @@ export const ProfileStyles = () => (
     .mp-btn-auto { width: auto; }
     .mp-input { display: block; width: 100%; min-height: 44px; padding: 0 var(--s-3); font-size: var(--t-body); border: 1px solid ${C.ruleDark}; border-radius: var(--card-radius); background: ${C.paper}; color: ${C.ink}; font-family: inherit; }
     .mp-input:focus { border-color: ${C.ink}; }
+    /* A date field reads on the field's own middle line, like the text beside it. Safari's engine
+       set the date high in a field 44px tall, so there (the one engine that knows Apple's system
+       font by this name) the field centres its own inner box; Chrome centres it already and keeps
+       its calendar at the field's end only as a block. */
+    input.mp-input[type="date"] { line-height: 1.25; text-align: left; }
+    input.mp-input[type="date"]::-webkit-date-and-time-value { text-align: left; margin: 0; }
+    @supports (font: -apple-system-body) {
+      input.mp-input[type="date"] { display: flex; align-items: center; }
+      input.mp-input[type="date"]::-webkit-datetime-edit { flex: 1 1 auto; padding: 0; line-height: 1.25; }
+    }
+    /* A select drawn as a field: no engine arrow or bevel, the words on the field's middle line.
+       Nothing chosen reads in the placeholder's grey. */
+    .mp-select { -webkit-appearance: none; appearance: none; margin: 0; line-height: 1.25; cursor: pointer; text-overflow: ellipsis; }
+    .mp-select[data-empty] { color: ${C.inkMute}; }
+    .mp-select option { color: ${C.ink}; }
+    /* The date of birth: Month, Day and Year in one row at every width, the month's name given the most room. */
+    .mp-dob { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr) minmax(0, 1.2fr); gap: var(--s-2); }
+    /* A 320 screen: the three keep one row, so each gives up a little of its inset for September. */
+    @media (max-width: 344.98px) { .mp-dob > .mp-select { padding: 0 var(--s-2); } }
     .mp-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-card); margin-top: var(--gap-card); }
     .mp-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--gap-card); }
+    /* First name and Last name: one under the other on a phone, side by side from 480px. */
+    .mp-names { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-card); align-items: start; }
+    @media (min-width: 480px) { .mp-names { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
     .mp-actions { display: flex; align-items: center; gap: var(--s-4); flex-wrap: wrap; margin-top: var(--gap-card); }
     .mp-actions .mp-btn { width: auto; flex: 1 1 200px; }
     .mp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); margin-top: var(--gap-card); align-items: start; }
@@ -346,6 +368,9 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
   // The name's two parts (the tenant's profile): the full name follows them as they are typed, the
   // way the save rebuilds it (lib/tenantProfile.js withName), so what shows is what is stored.
   const setName = (k, v) => setDraft((d) => { const n = { ...d, [k]: v }; n.fullName = joinName(n.firstName, n.lastName); return n; });
+  // The co tenant's name, the same way: the two fields open on the parts as stored, or on a name
+  // stored whole split at its last space, and the full name follows them once either is typed.
+  const setCoName = (k, v) => setDraft((prev) => { const was = namePartsOf({ fullName: prev.coApplicantName, firstName: prev.coApplicantFirstName, lastName: prev.coApplicantLastName }); const n = { ...prev, coApplicantFirstName: was.firstName, coApplicantLastName: was.lastName, [k]: v }; n.coApplicantName = joinName(n.coApplicantFirstName, n.coApplicantLastName); return n; });
   const updateEmployment = (patch) => setDraft((d) => { const n = { ...d, ...patch }; n.businessName = n.employmentType === 'self-employed' ? n.employer : ''; return n; });
   const updateGross = (v) => setDraft((d) => { const n = { ...d, annualIncome: v }; if (n.netIncomeSource !== 'stated') n.netIncome = v ? String(estimateNetIncome(v, province).net || '') : ''; return n; });
   const updateNet = (v) => setDraft((d) => ({ ...d, netIncome: v, netIncomeSource: 'stated' }));
@@ -384,6 +409,7 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
     };
   };
   const d = draft || {};
+  const coName = namePartsOf({ fullName: d.coApplicantName, firstName: d.coApplicantFirstName, lastName: d.coApplicantLastName });
   const contactParts = String(f.previousLandlordContact || '').split(' · ').filter(Boolean);
   const occupants = Number(f.numberOfOccupants) || 0;
   const yrs = f.yearsAtJob ? `${f.yearsAtJob}${NBSP}yr${String(f.yearsAtJob) === '1' ? '' : 's'}` : null;
@@ -432,9 +458,9 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
         lead={profile ? <Row label="Phone" field="phone" lead value={f.phone ? phoneShown(f.phone) : null} /> : null}
         rows={profile ? <><Row label="Full name" field="fullName" value={f.fullName} /><Row label="Email" value={f.email} /></> : <><Row label="Full name" field="fullName" value={f.fullName} /><Row label="Phone" field="phone" value={f.phone} /><Row label="Email" value={f.email} /></>}>
         {draft && <>
-          <div className="mp-grid2">
-            <Field label="First name" field="firstName" required value={d.firstName || ''} onChange={(v) => setName('firstName', v)} type="text" autoComplete="given-name" enterKeyHint="next" />
-            <Field label="Last name" field="lastName" value={d.lastName || ''} onChange={(v) => setName('lastName', v)} type="text" autoComplete="family-name" enterKeyHint="next" />
+          <div className="mp-names">
+            <Field label="First name" field="firstName" required value={d.firstName || ''} onChange={(v) => setName('firstName', v)} type="text" autoComplete="given-name" enterKeyHint="next" maxLength={NAME_MAX.first} />
+            <Field label="Last name" field="lastName" required={!!profile} value={d.lastName || ''} onChange={(v) => setName('lastName', v)} type="text" autoComplete="family-name" enterKeyHint="next" maxLength={NAME_MAX.last} />
           </div>
           <Field label="Phone" field="phone" required value={d.phone} onChange={(v) => set('phone', formatPhone(v))} type="tel" inputMode="tel" autoComplete="tel" enterKeyHint="done" />
         </>}
@@ -502,7 +528,10 @@ export function FactSections({ facts: f0, draft, editing, setDraft, canEdit, sav
           <ToggleField label="Applying with a co tenant, another adult on the lease?" value={d.hasCoApplicant} onChange={(v) => set('hasCoApplicant', v)} />
           {d.hasCoApplicant && (
             <div className="mp-sub">
-              <Field label="Full name" field="coApplicantName" value={d.coApplicantName} onChange={(v) => set('coApplicantName', v)} autoComplete="off" />
+              <div className="mp-names">
+                <Field label="First name" field="coApplicantFirstName" value={coName.firstName} onChange={(v) => setCoName('coApplicantFirstName', v)} autoComplete="off" maxLength={NAME_MAX.first} />
+                <Field label="Last name" field="coApplicantLastName" value={coName.lastName} onChange={(v) => setCoName('coApplicantLastName', v)} autoComplete="off" maxLength={NAME_MAX.last} />
+              </div>
               <Field label="Job title" field="coApplicantJobTitle" value={d.coApplicantJobTitle} onChange={(v) => set('coApplicantJobTitle', v)} autoComplete="off" />
               <Field label="Employer" field="coApplicantEmployer" value={d.coApplicantEmployer} onChange={(v) => set('coApplicantEmployer', v)} autoComplete="off" />
               <Field label="Annual income before tax (CAD)" field="coApplicantIncome" value={d.coApplicantIncome} onChange={(v) => set('coApplicantIncome', v)} format="money" autoComplete="off" />

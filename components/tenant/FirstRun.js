@@ -86,6 +86,8 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
   const go = async (to) => {
     if (busy) return;
     if (step.need && !has(draft.firstName)) { setError('Add your first name to continue.'); return; }
+    // Both parts, as the apply form asks.
+    if (step.need && !has(draft.lastName)) { setError('Add your last name to continue.'); return; }
     if (to > at && dirty) {
       setBusy('save'); setError('');
       try { await keep(); } catch (e) { startTransition(() => { setError(e.message); setBusy(''); }); return; }
@@ -113,10 +115,10 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
   };
 
   const inputs = {
-    name: <>
-      <Field label="First name" field="firstName" value={draft.firstName || ''} onChange={(v) => name({ firstName: v })} type="text" autoComplete="given-name" enterKeyHint="next" />
-      <Field label="Last name" field="lastName" value={draft.lastName || ''} onChange={(v) => name({ lastName: v })} type="text" autoComplete="family-name" enterKeyHint="next" />
-    </>,
+    name: <div className="fr-names">
+      <Field label="First name" field="firstName" value={draft.firstName || ''} onChange={(v) => name({ firstName: v })} type="text" autoComplete="given-name" enterKeyHint="next" required />
+      <Field label="Last name" field="lastName" value={draft.lastName || ''} onChange={(v) => name({ lastName: v })} type="text" autoComplete="family-name" enterKeyHint="next" required />
+    </div>,
     move: <Field label="Move in date" field="moveInDate" value={draft.moveInDate || ''} onChange={(v) => set({ moveInDate: v })} type="date" autoComplete="off" />,
     household: <Field label="People, you included" field="numberOfOccupants" value={draft.numberOfOccupants || ''} onChange={(v) => set({ numberOfOccupants: v })} format="count" autoComplete="off" />,
     work: <>
@@ -177,6 +179,9 @@ export default function FirstRun({ profile, save, onLeave, card, next, onNext })
         .fr-q { font-size: 30px; line-height: 1.12; outline: none; }
         .fr-help { margin: calc(-1 * var(--s-2)) 0 0; font-size: var(--t-body); line-height: var(--lh-body); color: ${C.inkSoft}; text-wrap: balance; max-width: 52ch; }
         .fr-fields { display: grid; gap: var(--gap-card); }
+        /* First name and Last name: one under the other on a phone, side by side from 480px. */
+        .fr-names { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-card); align-items: start; }
+        @media (min-width: 480px) { .fr-names { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
         .fr-fields .mp-input { background: ${C.card}; font-size: 18px; min-height: 52px; }
         .fr-actions { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s-5); row-gap: var(--s-2); margin-top: var(--s-2); }
         .fr-go { width: auto; min-width: 160px; min-height: 48px; padding: 0 var(--s-6); font-size: var(--t-body); }

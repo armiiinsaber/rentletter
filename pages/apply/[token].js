@@ -24,9 +24,10 @@ import { prepayLine, PREPAY_NOTE } from '../../lib/profilePersonal';
 import { formatNumber } from '../../lib/numberFormat';
 import ListingGallery from '../../components/apply/ListingGallery';
 import ListingMap from '../../components/maps/ListingMap';
-import { EMPTY_FORM, serializePets, ageFromDob, PREPAY_QUESTION, PREPAY_CHOICES } from '../../lib/tenantProfile';
+import { EMPTY_FORM, serializePets, ageFromDob, PREPAY_QUESTION, PREPAY_CHOICES, joinName, namePartsOf, NAME_MAX } from '../../lib/tenantProfile';
 import { estimateNetIncome, TAX_YEAR } from '../../lib/taxEstimate';
-import { Field, SelectField, ToggleField } from '../../components/apply/fields';
+import { Field, DobField, SelectField, ToggleField } from '../../components/apply/fields';
+import { youngestAge } from '../../components/apply/birthDate';
 import { ProfileStyles, Eyebrow, LinesText, EMP_LABEL, noWidow } from '../../components/tenant/ProfileFacts';
 import DocumentUploader from '../../components/tenant/DocumentUploader';
 import { youLine } from '../../components/tenant/ProfileVault';
@@ -37,7 +38,7 @@ import TenantAuthForm from '../../components/tenant/TenantAuthForm';
 import ConfirmBanner from '../../components/tenant/ConfirmBanner';
 import { RETENTION_DAYS } from '../../lib/documentRetention';
 import { rowToForm } from '../../lib/pipelinePrefill';
-import { ageRuleFor, AGE_ROLE, ageStepValid, ageForSubmit, withdrawnForSubmit, ageReviewLine, ageHint, ageProblem, asksWithdrawn, startStep, WITHDRAWN_QUESTION } from '../../lib/applyAge';
+import { ageRuleFor, AGE_ROLE, ageStepValid, ageForSubmit, withdrawnForSubmit, ageReviewLine, ageHint, ageProblem, asksWithdrawn, startStep, WITHDRAWN_QUESTION, S4_MIN_AGE } from '../../lib/applyAge';
 import { runSubmitChain, SAVING_COPY } from '../../lib/submitChain';
 import { ARCHIVED_LINE, ARCHIVED_CODE } from '../../lib/listingArchiveRule';
 import Loader, { Pending, ScreenLoader } from '../../components/brand/Loader';
@@ -120,7 +121,7 @@ function formatPhone(v) {
 // The steps: seven cards of fields, then the review card. Each step's vital keys gate Continue.
 const STEPS = [
   { id: 'send', title: 'Where to send it', keys: ['email'] },
-  { id: 'you', title: 'About you', keys: ['fullName', 'dateOfBirth', 'phone'] },
+  { id: 'you', title: 'About you', keys: ['firstName', 'lastName', 'dateOfBirth', 'phone'] },
   { id: 'work', title: 'Employment', keys: ['annualIncome', 'employer', 'jobTitle'] },
   { id: 'rental', title: 'Rental history', keys: [] },
   { id: 'move', title: 'Your move', keys: ['moveInDate'] },
@@ -185,6 +186,12 @@ export default function ApplyPage({ invited = null, archived = false }) {
   const [prefill, setPrefill] = useState({ state: 'idle', error: '', source: null, dismissed: false }); // state: idle|loading|applied|error
 
   const update = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  // The name's two fields. The full name every reader keeps reading follows them as they are
+  // typed: first name, one space, last name (lib/tenantProfile.js joinName).
+  const updateName = (k, v) => setForm((f) => { const n = { ...f, [k]: v }; n.fullName = joinName(n.firstName, n.lastName); return n; });
+  // A form filled from a saved profile or an earlier application: the two fields open on the parts
+  // as stored, or on a name stored whole split at its last space. Nothing is saved by this.
+  const named = (f) => ({ ...f, ...namePartsOf(f) });
 
   // Accounts (lib/tenantAccount.js). account: null while nobody is signed in; { email, confirmed }
   // for a signed in tenant whose profile belongs to a login. accountsOn: whether Sign in and
@@ -246,7 +253,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
         prefillTicket.current = tr.ok && tj && tj.ok && tj.ticket ? tj.ticket : null;
       } catch (e) { prefillTicket.current = null; }
       // Everything about the tenant comes from the profile; the UNIT facts stay from this invite.
-      setForm((f) => ({ ...EMPTY_FORM, ...j.form, apartmentAddress: f.apartmentAddress, apartmentDescription: f.apartmentDescription }));
+      setForm((f) => named({ ...EMPTY_FORM, ...j.form, apartmentAddress: f.apartmentAddress, apartmentDescription: f.apartmentDescription }));
       setTouched({}); setTriedSubmit(false); setError('');
       setPrefill({ state: 'applied', error: '', source: { app: j.sourceApplicationNumber, address: j.sourceListingAddress }, dismissed: false });
     } catch (e) {
@@ -371,7 +378,8 @@ export default function ApplyPage({ invited = null, archived = false }) {
 
   // Per-field validity for the VITAL fields the screening depends on.
   const vital = {
-    fullName: !!form.fullName.trim(),
+    firstName: !!String(form.firstName || '').trim(),
+    lastName: !!String(form.lastName || '').trim(),
     dateOfBirth: ageStepValid(form, ageRule), // an invited applicant's stored answer counts only when it is an explicit yes, and only in Ontario
     email: isValidEmail(form.email),
     phone: isValidPhone(form.phone),
@@ -426,7 +434,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
         const descBits = [];
         if (bedsLabel) descBits.push(bedsLabel);
         if (rent) descBits.push(`$${rent}/mo`);
-        setForm((f) => ({ ...(invited && invited.form ? { ...EMPTY_FORM, ...invited.form } : f), apartmentAddress: u.address || '', apartmentDescription: descBits.join(' · ') }));
+        setForm((f) => ({ ...(invited && invited.form ? named({ ...EMPTY_FORM, ...invited.form }) : f), apartmentAddress: u.address || '', apartmentDescription: descBits.join(' · ') }));
         // Now the province is known: a stored yes counts in Ontario alone, so in British Columbia an
         // invited applicant lands on the step that asks the date (lib/applyAge.js startStep).
         if (invited && invited.form) setStep(startStep(invited, STEPS, ageRuleFor(json.province, AGE_ROLE.APPLICANT)));
@@ -434,7 +442,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
         // The sandbox preview of the submitted state (?preview=done on a demo token): the confirmation
         // and the document card render from fixed values; nothing is created or sent.
         if (/^demo/.test(token) && new URLSearchParams(window.location.search).get('preview') === 'done') {
-          setForm((f) => ({ ...f, fullName: 'Priya Sharma', email: 'priya.sharma@example.com' }));
+          setForm((f) => ({ ...f, firstName: 'Priya', lastName: 'Sharma', fullName: 'Priya Sharma', email: 'priya.sharma@example.com' }));
           setResult({ applicationNumber: 'RL-2026-1A2B-3C4D', ownerToken: 'DEMO0000000000000000000000000000' });
           setStatus('done');
         }
@@ -485,8 +493,8 @@ export default function ApplyPage({ invited = null, archived = false }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // The date of birth stays on this device: only the age of majority answer travels.
-        // The offer to pay rent upfront goes only when this page asked for it. The name's two parts are the profile's and never go with an application.
-        body: JSON.stringify({ ...form, prepayMonths: invite?.asksPrepay ? form.prepayMonths : undefined, firstName: undefined, lastName: undefined, withdrawnFromParentalControl: withdrawnForSubmit(form, ageRule), dateOfBirth: undefined, age: undefined, ageConfirmed: ageForSubmit(form, ageRule), mode: 'application', inviteToken: token, verificationConsent: consentReady && !invite?.sandbox && verificationConsent === true ? true : undefined }),
+        // The offer to pay rent upfront goes only when this page asked for it. The name goes as its two parts and the full name they make.
+        body: JSON.stringify({ ...form, prepayMonths: invite?.asksPrepay ? form.prepayMonths : undefined, firstName: String(form.firstName || '').trim(), lastName: String(form.lastName || '').trim(), fullName: joinName(form.firstName, form.lastName), withdrawnFromParentalControl: withdrawnForSubmit(form, ageRule), dateOfBirth: undefined, age: undefined, ageConfirmed: ageForSubmit(form, ageRule), mode: 'application', inviteToken: token, verificationConsent: consentReady && !invite?.sandbox && verificationConsent === true ? true : undefined }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || json?.error || !json?.applicationNumber) {
@@ -622,8 +630,11 @@ export default function ApplyPage({ invited = null, archived = false }) {
       );
       case 'you': return (
         <>
-          <Field label="Full name" required value={form.fullName} onChange={(v) => update('fullName', v)} onBlur={() => markTouched('fullName')} error={showErr('fullName') && !vital.fullName ? 'Full name is required.' : ''} placeholder="Jane Doe" />
-          <Field label="Date of birth" required value={form.dateOfBirth} onChange={updateDob} onBlur={() => markTouched('dateOfBirth')} error={dobError} type="date" hint={ageHint(ageRule)} />
+          <div className="mp-names">
+            <Field label="First name" field="firstName" required value={form.firstName} onChange={(v) => updateName('firstName', v)} onBlur={() => markTouched('firstName')} error={showErr('firstName') && !vital.firstName ? 'First name is required.' : ''} placeholder="Jane" autoComplete="given-name" maxLength={NAME_MAX.first} />
+            <Field label="Last name" field="lastName" required value={form.lastName} onChange={(v) => updateName('lastName', v)} onBlur={() => markTouched('lastName')} error={showErr('lastName') && !vital.lastName ? 'Last name is required.' : ''} placeholder="Doe" autoComplete="family-name" maxLength={NAME_MAX.last} />
+          </div>
+          <DobField label="Date of birth" required value={form.dateOfBirth} onChange={updateDob} onBlur={() => markTouched('dateOfBirth')} error={dobError} hint={ageHint(ageRule)} youngestAge={youngestAge(ageRule, S4_MIN_AGE)} />
           {asksWithdrawn(form, ageRule) && (
             <SelectField label={WITHDRAWN_QUESTION} value={form.withdrawnFromParentalControl === true ? 'yes' : form.withdrawnFromParentalControl === false ? 'no' : ''} onChange={(v) => update('withdrawnFromParentalControl', v === 'yes' ? true : v === 'no' ? false : undefined)}
               options={[{ value: '', label: 'Select' }, { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />

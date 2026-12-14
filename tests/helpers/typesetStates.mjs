@@ -19,6 +19,8 @@
 //                 each, and answers the names that did not open; onContext(context, key) is called
 //                 once for each browser context it opens.
 import { blockSupabase, noSupabaseLeft } from './noSupabase.mjs';
+import { pickDob, underMajorityAt } from './dob.mjs';
+import { fillName, fillTheirName } from './names.mjs';
 
 const wait = (p, ms = 400) => p.waitForTimeout(ms);
 const settle = async (p) => { await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await wait(p, 400); };
@@ -104,7 +106,7 @@ const NEW_LISTING = /^(\+\s*)?(New listing|Add a listing|Add listing)/i;
 // The tenant's apply flow: each step filled with the long values, then Continue.
 const STEPS = [
   async (p) => { await p.getByLabel('Email').fill('maximiliano.castellanos@outlook.com'); },
-  async (p) => { await p.getByLabel('Full name').fill('Maximiliano Castellanos Ruiz'); await p.getByLabel('Date of birth').fill('1991-03-14'); await p.getByLabel('Phone').fill('4165550142'); },
+  async (p) => { await fillName(p, 'Maximiliano Castellanos Ruiz'); await pickDob(p, '1991-03-14'); await p.getByLabel('Phone').fill('4165550142'); },
   async (p) => { await p.getByLabel('Job title').fill('Senior Clinical Operations Coordinator'); await p.getByLabel('Employer').fill('Northwind Pediatric Rehabilitation Clinic Inc.'); await p.getByLabel('Annual income before tax (CAD)').fill('118000'); },
   async () => {},
   async (p) => { await p.getByLabel('Desired move in date').fill('2026-12-01'); },
@@ -119,8 +121,6 @@ const inBC = (p, path) => p.route((url) => url.pathname === path, async (route) 
   const r = await route.fetch(); const body = await r.json().catch(() => ({}));
   return route.fulfill({ response: r, json: { ...body, province: 'BC' } });
 });
-// A date of birth that makes someone `n` years old today.
-const yearsAgo = (n) => { const d = new Date(); d.setFullYear(d.getFullYear() - n); d.setDate(d.getDate() - 30); const z = (v) => String(v).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
 const BC_UNDER_AGE = 'Applications in British Columbia are open to people 19 or older.';
 async function applyTo(p, step) { await applyStart(p); for (let i = 0; i < step - 1; i++) { await STEPS[i](p); await tap(p, 'Continue'); } }
 // L1 archived or restored by its realtor (POST /api/listings/archive), from this page.
@@ -201,7 +201,7 @@ async function partyToken(p, f, role, link) {
   await open(p, `/my-application/${applicationNumber}?token=${ownerToken}`);
   const email = `${role}.${link.toLowerCase()}@outlook.com`;
   await tap(p, role === 'guarantor' ? 'Add a guarantor' : /co applicant/i);
-  await p.getByLabel('Their full name').fill(role === 'guarantor' ? 'Bartholomew Castellanos Whitfield' : 'Anastasia Konstantinopoulou');
+  await fillTheirName(p, role === 'guarantor' ? 'Bartholomew Castellanos Whitfield' : 'Anastasia Konstantinopoulou');
   await p.getByLabel('Their email').fill(email);
   await tap(p, 'Send the invite');
   const mails = await f(`/__fake/mail?to=${encodeURIComponent(email)}`);
@@ -536,7 +536,7 @@ export const STATES = [
   // ── tenant ──
   { name: 'apply, the first step', kind: 'tenant', go: applyStart, steps: async function* (p) { for (let i = 0; i < STEPS.length; i++) { await STEPS[i](p); await tap(p, 'Continue'); yield i + 2 > STEPS.length ? 'apply, review' : `apply, step ${i + 2}`; } } },
   { name: 'apply, through the short link', kind: 'tenant', go: (p) => open(p, '/a/WWWWWWW') },
-  { name: 'apply, British Columbia, under 19', kind: 'tenant', go: async (p) => { await inBC(p, '/api/invite/resolve'); await applyStart(p); await STEPS[0](p); await tap(p, 'Continue'); await p.getByLabel('Full name').fill('Maximiliano Castellanos Ruiz'); await p.getByLabel('Date of birth').fill(yearsAgo(18)); await p.getByLabel('Phone').fill('4165550142'); await tap(p, 'Continue'); await p.getByText(BC_UNDER_AGE).first().waitFor({ timeout: 15000 }); } },
+  { name: 'apply, British Columbia, under 19', kind: 'tenant', go: async (p) => { const under = await underMajorityAt(p, 19); await inBC(p, '/api/invite/resolve'); await applyStart(p); await STEPS[0](p); await tap(p, 'Continue'); await fillName(p, 'Maximiliano Castellanos Ruiz'); await pickDob(p, under); await p.getByLabel('Phone').fill('4165550142'); await tap(p, 'Continue'); await p.getByText(BC_UNDER_AGE).first().waitFor({ timeout: 15000 }); } },
   { name: 'apply, a field left empty', kind: 'tenant', go: async (p) => { await applyStart(p); await tap(p, 'Continue'); } },
   { name: 'apply, sent', kind: 'tenant', phase: 'write', go: async (p) => { await applyTo(p, 8); await p.getByRole('checkbox').first().check().catch(() => {}); await tap(p, /^(Send|Submit)/); await p.getByText('Application submitted').first().waitFor({ timeout: 30000 }); await wait(p, 400); } },
   // A real archived submit, twice on one page (tests/routes/archivedSubmit.test.mjs has the routes):
@@ -570,8 +570,8 @@ export const STATES = [
   { name: 'confirm, email', kind: 'tenant', go: (p) => open(p, '/my-application/confirm?t=demo-email') },
   { name: 'confirm, expired', kind: 'tenant', go: (p) => open(p, '/my-application/confirm?t=demo-expired') },
   { name: 'party form, co applicant', kind: 'tenant', phase: 'write', go: async (p, f) => { const t = await partyToken(p, f, 'co', 'J1'); await open(p, `/party/${t}`); } },
-  { name: 'party form, guarantor step 2', kind: 'tenant', phase: 'write', go: async (p, f) => { const t = await partyToken(p, f, 'guarantor', 'J5'); await open(p, `/party/${t}`); await p.getByLabel('Full name').fill('Bartholomew Castellanos Whitfield'); await p.getByLabel('Date of birth').fill('1978-11-02'); await p.getByLabel('Phone').fill('4165550199'); await p.getByLabel('Address').fill('4100 Yonge Street, Unit 1907, North York').catch(() => {}); await tap(p, 'Continue'); } },
-  { name: 'party form, British Columbia co applicant, under 19', kind: 'tenant', phase: 'write', go: async (p, f) => { const t = await partyToken(p, f, 'co', 'J2'); await inBC(p, '/api/party/self'); await open(p, `/party/${t}`); await p.getByLabel('Full name').fill('Anastasia Konstantinopoulou'); await p.getByLabel('Date of birth').fill(yearsAgo(18)); await tap(p, 'Continue'); await p.getByText(BC_UNDER_AGE).first().waitFor({ timeout: 15000 }); } },
+  { name: 'party form, guarantor step 2', kind: 'tenant', phase: 'write', go: async (p, f) => { const t = await partyToken(p, f, 'guarantor', 'J5'); await open(p, `/party/${t}`); await fillName(p, 'Bartholomew Castellanos Whitfield'); await pickDob(p, '1978-11-02'); await p.getByLabel('Phone').fill('4165550199'); await p.getByLabel('Address').fill('4100 Yonge Street, Unit 1907, North York').catch(() => {}); await tap(p, 'Continue'); } },
+  { name: 'party form, British Columbia co applicant, under 19', kind: 'tenant', phase: 'write', go: async (p, f) => { const under = await underMajorityAt(p, 19); const t = await partyToken(p, f, 'co', 'J2'); await inBC(p, '/api/party/self'); await open(p, `/party/${t}`); await fillName(p, 'Anastasia Konstantinopoulou'); await pickDob(p, under); await tap(p, 'Continue'); await p.getByText(BC_UNDER_AGE).first().waitFor({ timeout: 15000 }); } },
   { name: 'party form, decline', kind: 'tenant', phase: 'write', go: async (p, f) => { const t = await partyToken(p, f, 'co', 'J4'); await open(p, `/party/${t}?decline=1`); } },
   { name: 'party form, a link that is not valid', kind: 'tenant', go: (p) => open(p, '/party/ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ') },
   { name: 'reference, open', kind: 'tenant', go: (p) => open(p, `/ref/${'p'.repeat(32)}`) },

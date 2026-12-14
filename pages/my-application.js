@@ -360,6 +360,10 @@ function ProfileHome({ profile, setProfile, loadProfile, post, noticeEl, signOut
   };
   const saveEdit = async () => {
     if (!draft || saving) return;
+    // The Contact form asks for both parts of the name, as the apply form does. Checked here, in
+    // the browser: a name stored whole as one word is never rewritten, and every other section of
+    // such a profile still saves.
+    if (editing === 'contact' && String(draft.firstName || '').trim() && !String(draft.lastName || '').trim()) { setSaveError('Your last name is required.'); return; }
     setSaving(true); setSaveError('');
     try {
       const j = await post({ action: 'update-facts', form: draft });

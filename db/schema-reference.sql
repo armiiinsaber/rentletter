@@ -232,6 +232,9 @@
 --                         own credential), status (invited, in_progress, submitted, declined, withdrawn),
 --                         invited_at, started_at, submitted_at, declined_at, withdrawn_at, consented_at,
 --                         and address (a guarantor's, for the lease)
+--                         db/038-name-parts.sql adds first_name and last_name (nullable text, as typed
+--                         on the two field forms); full_name stays the first name, one space, then
+--                         the last name, and a row from before the file holds full_name alone
 --   income_sources        application_party_id references application_parties(id); kind, amount    service role only
 --   closings              listing_applicant_id unique; agreement, rent deposit (never more than
 --                         one month's rent), lease, keys, each with when and who                   realtor reads own
@@ -600,3 +603,14 @@
 --     (document_checks_select_own, profile_id = auth.uid()) and writes none: rows are written by
 --     the server routes with the service role. Nothing is granted to anon.
 --   events.type is unchanged by this file.
+
+-- ── The name in two parts (db/038-name-parts.sql) ───────────────────────────────────────────
+--   application_parties gains two nullable text columns, with no default:
+--     first_name   the first name as typed on the two field forms
+--     last_name    the last name as typed, of one word or several
+--   full_name is unchanged and stays what every reader reads: first name, one space, last name.
+--   No row is rewritten: a party from before the file keeps full_name alone, both parts null.
+--   No other table changes. The applicant's own first and last name are kept in the application's
+--     stored record beside its full name (tenant.firstName, tenant.lastName), and a tenant
+--     profile's in its facts (db/030-listing-feedback.sql); applications.full_name is as it was.
+--   No constraint, index, policy, trigger or grant is touched.

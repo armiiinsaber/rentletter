@@ -25,6 +25,7 @@ import { normalizeProvince } from '../../../lib/provinces';
 import { displayLabel } from '../../../lib/listingAddress';
 import { logServerError } from '../../../lib/serverLog';
 import { ageRuleFor, submittedAge } from '../../../lib/applyAge';
+import { namePartsOf } from '../../../lib/tenantProfile';
 
 const NOT_FOUND = 'This link is not valid.';
 
@@ -44,7 +45,9 @@ const publicView = (party, ctx, docRequest) => ({
   listingName: ctx && ctx.listing ? displayLabel(ctx.listing) : null, realtorName: ctx && ctx.profile && ctx.profile.full_name ? ctx.profile.full_name : null,
   primaryFirst: ctx && ctx.application && ctx.application.full_name ? String(ctx.application.full_name).trim().split(/\s+/)[0] : null,
   province: normalizeProvince(ctx && ctx.profile ? ctx.profile.province : null),
-  form: { fullName: party.full_name || '', phone: party.phone || '', address: party.address || '', employmentType: party.employment_type || 'full-time', jobTitle: party.job_title || '', employer: party.employer || party.business_name || '', yearsAtJob: party.years_at_job || '', annualIncome: party.annual_income != null ? String(party.annual_income) : '' },
+  // The name's two fields: the parts as stored (db/038-name-parts.sql), or the full name split at
+  // its last space for a row that holds only that.
+  form: { fullName: party.full_name || '', ...namePartsOf({ fullName: party.full_name, firstName: party.first_name, lastName: party.last_name }), phone: party.phone || '', address: party.address || '', employmentType: party.employment_type || 'full-time', jobTitle: party.job_title || '', employer: party.employer || party.business_name || '', yearsAtJob: party.years_at_job || '', annualIncome: party.annual_income != null ? String(party.annual_income) : '' },
   docRequest: docRequest || null,
 });
 

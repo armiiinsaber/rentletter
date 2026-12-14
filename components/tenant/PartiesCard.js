@@ -1,7 +1,7 @@
 // components/tenant/PartiesCard.js
 // "Applying with someone?" The primary's one card for the people on their application
 // (lib/parties.js): two quiet actions, Add a co applicant and, only when the listing accepts one,
-// Add a guarantor; a name and an email; then the list of who was invited with their standing.
+// Add a guarantor; a first name, a last name and an email; then the list of who was invited with their standing.
 // Shown at the end of the apply form (pages/apply/[token].js) and on the tenant's own application
 // page (pages/my-application/[rl].js). Talks to POST /api/party/manage with the primary's own
 // credential; it never shows a party's income or documents, and never a token.
@@ -10,13 +10,15 @@ import { Field } from '../apply/fields';
 import { Eyebrow, noWidow } from './ProfileFacts';
 import { StatusPills } from '../ui';
 import { INVITE_CARD, PARTY_STATUS } from '../../lib/parties';
+import { joinName, NAME_MAX } from '../../lib/tenantProfile';
 import { PARTY_ROLE } from '../../lib/application-state';
 import { Pending } from '../brand/Loader';
 
 export default function PartiesCard({ applicationNumber, ownerToken, acceptsGuarantor: acceptsFromInvite = null }) {
   const [state, setState] = useState({ phase: 'loading', parties: [], acceptsGuarantor: acceptsFromInvite !== false, canInvite: {} });
   const [role, setRole] = useState(null); // the role being invited, or null
-  const [name, setName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -41,9 +43,10 @@ export default function PartiesCard({ applicationNumber, ownerToken, acceptsGuar
     if (busy || !role) return;
     setBusy(true); setError('');
     try {
-      const j = await call({ action: 'invite', role, name, email });
+      // Their first and their last name, and the full name the two make with one space between.
+      const j = await call({ action: 'invite', role, firstName: firstName.trim(), lastName: lastName.trim(), name: joinName(firstName, lastName), email });
       setState({ phase: 'ready', parties: j.parties || [], acceptsGuarantor: !!j.acceptsGuarantor, canInvite: j.canInvite || {} });
-      setRole(null); setName(''); setEmail('');
+      setRole(null); setFirstName(''); setLastName(''); setEmail('');
     } catch (e) { setError(e.message || 'Could not send that.'); }
     finally { setBusy(false); }
   };
@@ -71,7 +74,10 @@ export default function PartiesCard({ applicationNumber, ownerToken, acceptsGuar
       {role ? (
         <div className="mp-form" data-invite-form="">
           <div className="mp-label">{role === PARTY_ROLE.GUARANTOR ? INVITE_CARD.addGuarantor : INVITE_CARD.addCoApplicant}</div>
-          <Field label={INVITE_CARD.nameLabel} value={name} onChange={setName} placeholder="Alex Smith" />
+          <div className="mp-names">
+            <Field label={INVITE_CARD.firstLabel} field="partyFirstName" value={firstName} onChange={setFirstName} placeholder="Alex" autoComplete="off" maxLength={NAME_MAX.first} />
+            <Field label={INVITE_CARD.lastLabel} field="partyLastName" value={lastName} onChange={setLastName} placeholder="Smith" autoComplete="off" maxLength={NAME_MAX.last} />
+          </div>
           <Field label={INVITE_CARD.emailLabel} value={email} onChange={setEmail} placeholder="alex@email.com" type="email" inputMode="email" />
           {error && <p role="alert" className="mp-alert">{noWidow(error)}</p>}
           <div className="rl-ctrl-row">

@@ -31,6 +31,8 @@ import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } fr
 import { reap } from '../helpers/reap.mjs';
 import { MEASURE_SOURCE } from '../helpers/measureLines.mjs';
 import { INVITE_TOKEN } from './fixture.mjs';
+import { pickDob } from '../helpers/dob.mjs';
+import { fillName } from '../helpers/names.mjs';
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -144,7 +146,7 @@ async function applyWalk(browser, tag) {
   const start = page.getByRole('button', { name: 'Start fresh' }); if (await start.count()) await start.click();
   await page.getByLabel('Email').fill(email); await next(page);
   // A phone of her own: an applicant with another applicant's phone is folded as the same person (lib/duplicates.js).
-  await page.getByLabel('Full name').fill('Priya Sharma'); await page.getByLabel('Date of birth').fill('1994-03-02'); await page.getByLabel('Phone').fill(tag === 'webkit' ? '6475550181' : '6475550182'); await next(page);
+  await fillName(page, 'Priya Sharma'); await pickDob(page, '1994-03-02'); await page.getByLabel('Phone').fill(tag === 'webkit' ? '6475550181' : '6475550182'); await next(page);
   await stepIs(page, 'Employment');
   await page.getByLabel('Employment type').selectOption('full-time'); await page.getByLabel('Job title').fill('Registered Nurse'); await page.getByLabel('Employer').fill('Sunnybrook Health Sciences Centre');
   // The income as it is typed: the dollar sign, the separators, the caret on its digit, the number pad.
@@ -263,14 +265,19 @@ async function profileWalk(browser, tag) {
     await form.waitFor({ timeout: 15000 });
     const firstName = form.locator('input[data-field="firstName"]'); const lastName = form.locator('input[data-field="lastName"]');
     assert.equal(await form.locator('input[data-field="fullName"]').count(), 0, `${tag} ${w}: the one full name field is gone`);
-    assert.deepEqual([flat(await page.locator(`label[for="${await firstName.getAttribute('id')}"]`).textContent()), flat(await page.locator(`label[for="${await lastName.getAttribute('id')}"]`).textContent())], ['First name*', 'Last name'], `${tag} ${w}: First name (required) and Last name`);
+    assert.deepEqual([flat(await page.locator(`label[for="${await firstName.getAttribute('id')}"]`).textContent()), flat(await page.locator(`label[for="${await lastName.getAttribute('id')}"]`).textContent())], ['First name*', 'Last name*'], `${tag} ${w}: First name and Last name, both required`);
     assert.deepEqual([await firstName.getAttribute('autocomplete'), await lastName.getAttribute('autocomplete')], ['given-name', 'family-name']);
     if (first) {
       assert.deepEqual([await firstName.inputValue(), await lastName.inputValue()], ['Maximiliano Castellanos', 'Ruiz'], `${tag}: a stored full name is split at its last space`);
       await firstName.fill(''); await lastName.fill('');
       await form.locator('[data-section-save="contact"]').click();
       await page.getByText('Your name is required.').first().waitFor({ timeout: 15000 });
-      await firstName.fill('Maya'); await lastName.fill('Okafor Lee');
+      // A first name alone is not saved either: both parts, as the apply form asks.
+      await firstName.fill('Maya');
+      await form.locator('[data-section-save="contact"]').click();
+      await page.getByText('Your last name is required.').first().waitFor({ timeout: 15000 });
+      assert.equal((await stored()).facts.fullName, 'Maximiliano Castellanos Ruiz', `${tag}: the stored name is not rewritten by a save that was refused`);
+      await lastName.fill('Okafor Lee');
       await form.locator('[data-section-save="contact"]').click();
       await form.waitFor({ state: 'detached', timeout: 30000 });
       const facts = (await stored()).facts;
@@ -389,7 +396,7 @@ async function beforeWalk(browser, tag) {
   assert.equal(await page.locator('[data-listing-description]').count(), 0, `${tag}: before db/030 the apply page has no description`);
   const start = page.getByRole('button', { name: 'Start fresh' }); if (await start.count()) await start.click();
   await page.getByLabel('Email').fill(`before.${tag}@example.com`); await next(page);
-  await page.getByLabel('Full name').fill('Before Migration'); await page.getByLabel('Date of birth').fill('1990-05-05'); await page.getByLabel('Phone').fill('4165550199'); await next(page);
+  await fillName(page, 'Before Migration'); await pickDob(page, '1990-05-05'); await page.getByLabel('Phone').fill('4165550199'); await next(page);
   await page.getByLabel('Job title').fill('Analyst'); await page.getByLabel('Employer').fill('Example Co'); await page.getByLabel('Annual income before tax (CAD)').fill('70000'); await next(page);
   await next(page); await stepIs(page, 'Your move');
   assert.equal(await page.locator('select[data-field="prepayMonths"]').count(), 0, `${tag}: and asks nothing about paying upfront`);

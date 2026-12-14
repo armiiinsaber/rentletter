@@ -18,6 +18,8 @@ import { takeTurn, giveTurn, leaveTurn, onStuck, walkStep, START_TIMEOUT, STOP_T
 import { fakeBuild } from '../helpers/fakeBuild.mjs';
 import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } from '../helpers/browsers.mjs';
 import { reap } from '../helpers/reap.mjs';
+import { pickDob } from '../helpers/dob.mjs';
+import { fillName, fillTheirName } from '../helpers/names.mjs';
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const PORT = 3166; const BASE = process.env.INTEGRITY_BASE || `http://localhost:${PORT}`;
@@ -121,7 +123,7 @@ async function invite(page, link, name, email) {
   await page.goto(`/my-application/${applicationNumber}?token=${ownerToken}`, { waitUntil: 'load', timeout: 120000 });
   await page.locator('[data-parties-card]').waitFor({ timeout: 60000 }); await page.waitForTimeout(300);
   await page.getByRole('button', { name: 'Add a guarantor' }).click();
-  await page.getByLabel('Their full name').fill(name);
+  await fillTheirName(page, name);
   await page.getByLabel('Their email').fill(email);
   await page.getByRole('button', { name: 'Send the invite' }).click();
   await page.locator(`[data-parties-card] li:has-text("${name}")`).waitFor({ timeout: 30000 });
@@ -133,8 +135,8 @@ async function invite(page, link, name, email) {
 async function guarantorForm(page, token, name) {
   await page.goto(`/party/${token}`, { waitUntil: 'load', timeout: 120000 });
   await page.locator('#party-step-1').waitFor({ timeout: 60000 });
-  await page.getByLabel('Full name').fill(name);
-  await page.getByLabel('Date of birth').fill('1978-11-02'); // a guarantor of age (lib/applyAge.js)
+  await fillName(page, name);
+  await pickDob(page, '1978-11-02'); // a guarantor of age (lib/applyAge.js)
   await page.getByLabel('Phone').fill('416 555 0199');
   await page.getByLabel('Address').fill('14 Sample Cres, Toronto'); // a guarantor's address, for the lease
   await page.getByRole('button', { name: 'Continue' }).click();

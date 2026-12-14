@@ -151,6 +151,26 @@ through an invite link needs no account.
   Toronto's. Every walk's browser runs in America/Toronto
   (`tests/helpers/browsers.mjs`), and `tests/routes/eveningWebkit.test.mjs` holds
   the evening.
+- A person's name is asked as First name and Last name, both required, one under the
+  other below 480px and side by side from there: tenant sign up, the apply form, a co
+  applicant's and a guarantor's own form, the invite card, the tenant profile (first run,
+  the Edit sheet, Contact) and its co tenant. The full name stays what every reader reads:
+  the first name, one space, then the last name (`lib/tenantProfile.js` nameFromForm,
+  joinName). The two parts are stored beside it: in the application's stored record, in a
+  profile's facts, and in `application_parties.first_name` and `last_name` after
+  `db/038-name-parts.sql` (before it the full name alone is stored and the server logs one
+  line, `lib/partyStore.js`). A stored name is never rewritten: a record that holds only a
+  full name opens its form split at the last space, and the split is saved when the person
+  saves. The applications table keeps `full_name` only. References and the previous
+  landlord stay one Full name field. On the profile the last name is required in the
+  browser alone, so a one word name saved earlier still saves its other sections.
+- A date of birth is three real selects in one row, Month, Day and Year, with nothing
+  chosen (`components/apply/fields.js` DobField, `components/apply/birthDate.js`): the days
+  follow the month and the leap years, the day alone is cleared when it no longer exists,
+  and the years run from the youngest age the age rule admits back 100. The value is still
+  YYYY-MM-DD, it still never leaves the device, and `lib/applyAge.js` decides everything.
+  A walk fills names and the date through `tests/helpers/names.mjs` and
+  `tests/helpers/dob.mjs`.
 - Never loosen a test or raise a timeout.
 - The route walks run in three lanes (`tests/helpers/lanes.mjs`): a new walk
   file goes in the shortest lane and takes a port no other walk uses.

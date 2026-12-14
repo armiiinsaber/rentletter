@@ -22,6 +22,7 @@ import { partiesFor, insertParty, inviteEmail, partyFrom, partyUrl } from '../..
 import { canInviteRole, listingAcceptsGuarantor, INVITABLE_ROLES, ROLE_LABEL, STATUS_LABEL } from '../../../lib/parties';
 import { displayLabel } from '../../../lib/listingAddress';
 import { logServerError } from '../../../lib/serverLog';
+import { nameFromForm } from '../../../lib/tenantProfile';
 
 const safeEqual = (a, b) => { const x = Buffer.from(String(a || ''), 'utf8'); const y = Buffer.from(String(b || ''), 'utf8'); return x.length > 0 && x.length === y.length && timingSafeEqual(x, y); };
 // What the primary sees of each party: standing, never a token, never their facts.
@@ -30,7 +31,7 @@ const forPrimary = ({ id, role, full_name, email, status, invited_at: invitedAt 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
-  const { applicationNumber, ownerToken, action = 'list', role, name, email } = req.body || {};
+  const { applicationNumber, ownerToken, action = 'list', role, name, firstName, lastName, email } = req.body || {};
   if (!applicationNumber || !ownerToken) return res.status(400).json({ error: 'Application number and owner token required.' });
   const appNum = String(applicationNumber).trim().toUpperCase();
   if (!isApplicationNumber(appNum)) return res.status(400).json({ error: 'Invalid application number format.' });
@@ -62,14 +63,20 @@ export default async function handler(req, res) {
     if (!limited.ok) return res.status(429).json({ error: limited.message });
     const allowed = canInviteRole(role, listing, parties);
     if (!allowed.ok) return res.status(400).json({ error: allowed.reason === 'guarantor_not_accepted' ? 'This listing does not take a guarantor.' : allowed.reason === 'one_guarantor' ? 'One guarantor per application.' : allowed.reason === 'full' ? 'Up to three people beside you.' : 'Choose co applicant or guarantor.' });
-    const cleanName = String(name || '').trim().slice(0, 120);
+    // The invite card sends their first and their last name, both required; the full name is the
+    // two with one space between (lib/tenantProfile.js nameFromForm). A request with the one name
+    // alone (a page opened before the two fields) is taken as it always was.
+    const typed = nameFromForm({ firstName, lastName, fullName: name });
+    if (typed.parts && !typed.firstName) return res.status(400).json({ error: 'Their first name.' });
+    if (typed.parts && !typed.lastName) return res.status(400).json({ error: 'Their last name.' });
+    const cleanName = String(typed.fullName || '').trim().slice(0, 120);
     const cleanEmail = String(email || '').trim().toLowerCase().slice(0, 200);
     if (cleanName.length < 2) return res.status(400).json({ error: 'Their full name.' });
     if (!isValidEmail(cleanEmail)) return res.status(400).json({ error: 'A valid email for them.' });
     if (cleanEmail === String(application.email || '').trim().toLowerCase()) return res.status(400).json({ error: 'That is your own email. Use theirs.' });
     if (parties.some((p) => String(p.email || '').toLowerCase() === cleanEmail && p.status !== 'declined' && p.status !== 'withdrawn')) return res.status(400).json({ error: 'They are already invited.' });
 
-    const { party, absent: gone } = await insertParty(admin, { applicationId: application.id, role, name: cleanName, email: cleanEmail });
+    const { party, absent: gone } = await insertParty(admin, { applicationId: application.id, role, name: cleanName, firstName: typed.parts ? typed.firstName : null, lastName: typed.parts ? typed.lastName : null, email: cleanEmail });
     if (gone || !party) return res.status(503).json({ error: 'Co applicants are not set up yet (run db/002 and db/008).' });
     parties.push(party);
 

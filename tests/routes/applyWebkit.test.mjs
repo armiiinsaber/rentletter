@@ -15,6 +15,8 @@ import { fakeBuild } from '../helpers/fakeBuild.mjs';
 import { requireWebkit } from '../helpers/browsers.mjs';
 import { reap } from '../helpers/reap.mjs';
 import { blockSupabase, noSupabaseLeft } from '../helpers/noSupabase.mjs';
+import { pickDob } from '../helpers/dob.mjs';
+import { fillName } from '../helpers/names.mjs';
 
 const PORT = 3181; const BASE = `http://localhost:${PORT}`;
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -107,7 +109,7 @@ async function walk(browserType, launch, tag) {
     await shot('4-step2');
 
     const next = async () => { await page.getByRole('button', { name: 'Continue' }).tap(); await page.waitForTimeout(200); };
-    await page.getByLabel('Full name').fill('Priya Sharma'); await page.getByLabel('Date of birth').fill('1994-03-02'); await page.getByLabel('Phone').fill('4165550142');
+    await fillName(page, 'Priya Sharma'); await pickDob(page, '1994-03-02'); await page.getByLabel('Phone').fill('4165550142');
     await next(); await expectCard(3, 'step 3');
     await page.getByLabel('Employment type').selectOption('full-time'); await page.getByLabel('Job title').fill('Registered Nurse'); await page.getByLabel('Employer').fill('Sunnybrook Health Sciences Centre'); await page.getByLabel('Annual income before tax').fill('92000');
     await next(); await expectCard(4, 'step 4');

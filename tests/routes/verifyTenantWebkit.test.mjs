@@ -22,6 +22,8 @@ import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } fr
 import { reap } from '../helpers/reap.mjs';
 import { readPage, pageProblems } from '../helpers/textLines.mjs';
 import { INVITE_TOKEN } from './fixture.mjs';
+import { pickDob } from '../helpers/dob.mjs';
+import { fillName } from '../helpers/names.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 const PORT = 3213; const BASE = process.env.VERIFY_TENANT_BASE || `http://localhost:${PORT}`;
@@ -70,7 +72,7 @@ async function toReview(page, { email, name, phone }) {
   await open(page, `/apply/${INVITE_TOKEN}`); await page.locator('.mp-ink').waitFor({ timeout: 60000 });
   const start = page.getByRole('button', { name: 'Start fresh' }); if (await start.count()) await start.click();
   await page.getByLabel('Email').fill(email); await next(page);
-  await page.getByLabel('Full name').fill(name); await page.getByLabel('Date of birth').fill('1990-05-05'); await page.getByLabel('Phone').fill(phone); await next(page);
+  await fillName(page, name); await pickDob(page, '1990-05-05'); await page.getByLabel('Phone').fill(phone); await next(page);
   await page.getByLabel('Job title').fill('Analyst'); await page.getByLabel('Employer').fill('Example Co'); await page.getByLabel('Annual income before tax (CAD)').fill('70000'); await next(page);
   await next(page); await stepIs(page, 'Your move');
   await page.getByLabel('Desired move in date').fill('2027-03-01'); await next(page); await next(page); await next(page); await stepIs(page, 'Review');

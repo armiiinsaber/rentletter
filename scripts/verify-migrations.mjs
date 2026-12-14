@@ -21,6 +21,8 @@
 //                         the rules the file holds are each broken on purpose and must be refused, then again)
 //                         then 037 (the edit checks: what a row may hold, that a realtor reads their own and
 //                         cannot read another realtor's, then again)
+//                         then 038 (a party's first and last name: two nullable columns, no stored
+//                         name changed, then again)
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
@@ -83,6 +85,7 @@ const FILES = {
   m035: 'db/035-profile-shares-opened.sql',
   m036: 'db/036-verification.sql',
   m037: 'db/037-document-checks.sql',
+  m038: 'db/038-name-parts.sql',
   reportSnapshots: 'db/report-snapshots.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
@@ -2059,6 +2062,7 @@ async function pathA() {
   await run035(db, 'A32');
   await run036(db, 'A33');
   await run037(db, 'A34');
+  await run038(db, 'A35');
   await db.close();
 }
 
@@ -2578,6 +2582,70 @@ async function run036(db, tag) {
   } finally { await fresh.close(); }
   const empty = new PGlite();
   try { let said = null; try { await empty.exec(read(FILES.m036)); } catch (e) { said = e.message || String(e); } check(/must exist first/.test(String(said)) && (await one(empty, "SELECT to_regclass('public.credit_ledger') IS NULL")) === true, `${tag}13: where profiles, listings and applications are not there the file says so and creates nothing`, String(said)); }
+  finally { await empty.close(); }
+}
+
+// ── db/038-name-parts.sql ──────────────────────────────────────────────────────────────────
+// Two nullable text columns on application_parties, first_name and last_name, each added only if
+// missing, with no default. No row is changed: a party from before the file keeps its full name,
+// word for word, with both parts null. Every other column, constraint, index, policy and trigger
+// of the table is as it was, and no other table changes (applications among them: the applicant's
+// two parts live in the stored record). A row written the way lib/partyStore.js writes it holds
+// the two parts beside the full name they make. Then the file again: nothing is different. On an
+// empty database the file says the table is not there and makes nothing.
+const NEW_038_COLUMNS = ['first_name', 'last_name'];
+const partyCatalog = (db, table = 'application_parties') => rows(db, `SELECT a.attname, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull, pg_get_expr(d.adbin, d.adrelid) AS def FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = 'public.${table}'::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attname`);
+const partyRules = async (db) => ({
+  constraints: await rows(db, "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.application_parties'::regclass ORDER BY conname"),
+  indexes: await rows(db, "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'application_parties' ORDER BY indexname"),
+  policies: await rows(db, "SELECT policyname, cmd, qual, with_check FROM pg_policies WHERE schemaname = 'public' AND tablename = 'application_parties' ORDER BY policyname"),
+  triggers: await rows(db, "SELECT tgname, pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'public.application_parties'::regclass AND NOT tgisinternal ORDER BY tgname"),
+  rls: await one(db, "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.application_parties'::regclass"),
+});
+async function run038(db, tag) {
+  check((await one(db, "SELECT to_regclass('public.application_parties') IS NOT NULL")) === true, `${tag}0: application_parties is there`);
+  const newColumns = () => one(db, "SELECT count(*)::int FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'application_parties' AND column_name = ANY($1)", [NEW_038_COLUMNS]);
+  check((await newColumns()) === 0, `${tag}0: no first_name or last_name before the file`);
+  check(/db\/038-name-parts\.sql/.test(read('db/schema-reference.sql')), `${tag}0: db/schema-reference.sql names the file`);
+  let appId = await one(db, 'SELECT id FROM public.applications ORDER BY application_number LIMIT 1');
+  if (!appId) appId = await one(db, "INSERT INTO public.applications (application_number, full_name) VALUES ('RL-VERIFY-038', 'Applicant 038') RETURNING id");
+  // Parties from before the file, their names of every kind the forms take.
+  const OLD = ['José García', "Siobhán O'Brien", 'Anne Smith Jones', 'Jan van der Berg', 'Mary-Jane Smith-Jones', 'Cher'];
+  const oldIds = [];
+  for (const name of OLD) oldIds.push(await one(db, "INSERT INTO public.application_parties (application_id, role, full_name) VALUES ($1, 'co_applicant', $2) RETURNING id", [appId, name]));
+  const before = await rows(db, 'SELECT * FROM public.application_parties ORDER BY id');
+  const shapeBefore = await partyCatalog(db); const rulesBefore = await partyRules(db);
+  const applicationsShape = await partyCatalog(db, 'applications');
+  const applicationNames = await rows(db, 'SELECT id, full_name FROM public.applications ORDER BY id');
+  await step(db, `${tag}1`, FILES.m038);
+  for (const c of NEW_038_COLUMNS) {
+    const col = (await rows(db, "SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'application_parties' AND column_name = $1", [c]))[0];
+    check(!!col && col.data_type === 'text' && col.is_nullable === 'YES' && col.column_default == null, `${tag}1: ${c} is a nullable text column with no default`, JSON.stringify(col));
+    check(/as typed/.test((await one(db, "SELECT col_description('public.application_parties'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.application_parties'::regclass AND attname = $1))", [c])) || ''), `${tag}1: ${c} says what it is`);
+  }
+  const strip = (list) => list.map((r) => { const o = { ...r }; for (const c of NEW_038_COLUMNS) delete o[c]; return o; });
+  check((await one(db, 'SELECT count(*)::int FROM public.application_parties WHERE first_name IS NOT NULL OR last_name IS NOT NULL')) === 0, `${tag}1: no existing party was given a first or a last name (both null)`);
+  check(same(strip(await rows(db, 'SELECT * FROM public.application_parties ORDER BY id')), before), `${tag}1: no stored name and no other column of any party moved`);
+  check(same((await rows(db, 'SELECT full_name FROM public.application_parties WHERE id = ANY($1) ORDER BY full_name', [oldIds])).map((r) => r.full_name), [...OLD].sort()), `${tag}1: each full name reads back character for character, the accents, the apostrophe and the hyphens with it`);
+  check(same((await partyCatalog(db)).filter((r) => !NEW_038_COLUMNS.includes(r.attname)), shapeBefore), `${tag}1: every other column of the table is as it was`);
+  check(same(await partyRules(db), rulesBefore), `${tag}1: and every constraint, index, policy and trigger, with row level security as it was`);
+  check(same(await partyCatalog(db, 'applications'), applicationsShape) && same(await rows(db, 'SELECT id, full_name FROM public.applications ORDER BY id'), applicationNames), `${tag}1: applications has no new column and every full name there is as it was`);
+  // Written the way lib/partyStore.js writes it: the two parts beside the full name they make.
+  const NEW = [['José', 'García'], ['Siobhán', "O'Brien"], ['Anne', 'Smith Jones'], ['Jan', 'van der Berg']];
+  for (const [first, last] of NEW) await db.query("INSERT INTO public.application_parties (application_id, role, full_name, first_name, last_name) VALUES ($1, 'co_applicant', $2, $3, $4)", [appId, `${first} ${last}`, first, last]);
+  check((await one(db, "SELECT count(*)::int FROM public.application_parties WHERE first_name IS NOT NULL AND full_name = first_name || ' ' || last_name")) === NEW.length, `${tag}1: a party written with the two parts holds them beside the full name: first name, one space, last name`);
+  check(same((await rows(db, "SELECT first_name, last_name FROM public.application_parties WHERE full_name = 'Jan van der Berg' AND first_name IS NOT NULL"))[0], { first_name: 'Jan', last_name: 'van der Berg' }), `${tag}1: a last name of several words is kept whole`);
+  await db.query('UPDATE public.application_parties SET first_name = $2, last_name = $3, full_name = $4 WHERE id = $1', [oldIds[5], 'Cher', 'Sarkisian', 'Cher Sarkisian']);
+  const shape = await partyCatalog(db); const rules = await partyRules(db); const held = await rows(db, 'SELECT * FROM public.application_parties ORDER BY id');
+  await step(db, `${tag}2 (038 again)`, FILES.m038);
+  check(same(await partyCatalog(db), shape), `${tag}2: a second run leaves every column of application_parties, its type, NOT NULL and default as they were`);
+  check(same(await partyRules(db), rules), `${tag}2: and every constraint, index, policy and trigger`);
+  check(same(await rows(db, 'SELECT * FROM public.application_parties ORDER BY id'), held), `${tag}2: and every row: the parts written before the second run are still there`);
+  await db.query("DELETE FROM public.application_parties WHERE id = ANY($1) OR (application_id = $2 AND first_name IS NOT NULL)", [oldIds, appId]);
+  await db.query("DELETE FROM public.applications WHERE application_number = 'RL-VERIFY-038'");
+  // Where db/002 has not run: on an empty database the file says so and makes nothing.
+  const empty = new PGlite();
+  try { await empty.exec(read(FILES.m038)); check((await one(empty, "SELECT to_regclass('public.application_parties') IS NULL")) === true, `${tag}3: with no application_parties table the file creates nothing and does not fail`); }
   finally { await empty.close(); }
 }
 

@@ -4,6 +4,8 @@
 // the context, watchRequests on the page, tests/helpers/atRest.mjs): each step waits for the page at
 // rest before the next.
 import { atRest } from './atRest.mjs';
+import { pickDob } from './dob.mjs';
+import { fillName } from './names.mjs';
 
 export const APPLY = '/apply/demo0000000000000001';
 const tapButton = async (p, re) => { const l = p.getByRole('button', { name: re }).first(); await l.scrollIntoViewIfNeeded(); await l.click(); await atRest(p, { within: 500 }); };
@@ -14,7 +16,7 @@ const applyTo = async (p, step) => {
   await p.goto(APPLY); await atRest(p, { afterIdle: 0 }); await p.getByLabel('Email').waitFor({ timeout: 20000 });
   const fill = [
     async () => { await p.getByLabel('Email').fill('priya@example.com'); },
-    async () => { await p.getByLabel('Full name').fill('Priya Sharma'); await p.getByLabel('Date of birth').fill('1994-08-14'); await p.getByLabel('Phone').fill('4165550142'); },
+    async () => { await fillName(p, 'Priya Sharma'); await pickDob(p, '1994-08-14'); await p.getByLabel('Phone').fill('4165550142'); },
     async () => { await p.getByLabel('Job title').fill('Nurse'); await p.getByLabel('Employer').fill('Northwind Clinic'); await p.getByLabel('Annual income before tax (CAD)').fill('90000'); },
     async () => {},
     async () => { await p.getByLabel('Desired move in date').fill('2026-11-01'); },

@@ -12,19 +12,21 @@ import { useRouter } from 'next/router';
 import { GlobalStyle, StatusPills } from '../../components/ui';
 import TenantBar from '../../components/tenant/TenantBar';
 import { C } from '../../components/theme';
-import { Field, SelectField } from '../../components/apply/fields';
+import { Field, DobField, SelectField } from '../../components/apply/fields';
+import { youngestAge } from '../../components/apply/birthDate';
+import { joinName, NAME_MAX } from '../../lib/tenantProfile';
 import { ProfileStyles, Eyebrow, LinesText, EMP_LABEL, noWidow } from '../../components/tenant/ProfileFacts';
 import DocumentUploader from '../../components/tenant/DocumentUploader';
 import { RETENTION_DAYS } from '../../lib/documentRetention';
 import { PARTY_STATUS, GUARANTOR_SENTENCE, PARTY_CONSENT_LINE, DECLINE_LINE, WITHDRAW_LINE, INCOME_KIND_LABEL, partyFormErrors, STATUS_LABEL } from '../../lib/parties';
 import { PARTY_ROLE, INCOME_KIND } from '../../lib/application-state';
 import { Pending, ScreenLoader } from '../../components/brand/Loader';
-import { ageRuleFor, asksWithdrawn, ageForSubmit, ageHint, ageProblem, ageReviewLine, WITHDRAWN_QUESTION } from '../../lib/applyAge';
+import { ageRuleFor, asksWithdrawn, ageForSubmit, ageHint, ageProblem, ageReviewLine, WITHDRAWN_QUESTION, S4_MIN_AGE } from '../../lib/applyAge';
 
 const STEPS = [{ id: 'you', title: 'About you' }, { id: 'work', title: 'Employment and income' }, { id: 'review', title: 'Review and consent' }];
 // dateOfBirth and withdrawnFromParentalControl stay on this device: the form sends only the
 // answer, ageConfirmed (lib/applyAge.js).
-const EMPTY = { fullName: '', phone: '', address: '', dateOfBirth: '', withdrawnFromParentalControl: undefined, employmentType: 'full-time', jobTitle: '', employer: '', yearsAtJob: '', annualIncome: '', incomeKind: INCOME_KIND.EMPLOYMENT };
+const EMPTY = { fullName: '', firstName: '', lastName: '', phone: '', address: '', dateOfBirth: '', withdrawnFromParentalControl: undefined, employmentType: 'full-time', jobTitle: '', employer: '', yearsAtJob: '', annualIncome: '', incomeKind: INCOME_KIND.EMPLOYMENT };
 const money = (v) => (v ? `$${Number(String(v).replace(/[^0-9.]/g, '')).toLocaleString('en-CA')}` : '');
 
 export default function PartyPage() {
@@ -43,6 +45,8 @@ export default function PartyPage() {
   const [consent, setConsent] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const update = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  // The name's two fields; the full name follows them: first name, one space, last name.
+  const updateName = (k, v) => setForm((f) => { const n = { ...f, [k]: v }; n.fullName = joinName(n.firstName, n.lastName); return n; });
   const post = async (body) => {
     const r = await fetch('/api/party/self', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token, ...body }) });
     const j = await r.json().catch(() => ({}));
@@ -85,7 +89,7 @@ export default function PartyPage() {
   const next = () => {
     setError('');
     const e = { ...partyFormErrors(form, ctx.role), ...(ageProblem(form, ageRule) ? { dateOfBirth: ageProblem(form, ageRule) } : {}) };
-    const mine = step === 1 ? ['fullName', 'address', 'dateOfBirth'] : step === 2 ? ['annualIncome'] : [];
+    const mine = step === 1 ? ['firstName', 'lastName', 'address', 'dateOfBirth'] : step === 2 ? ['annualIncome'] : [];
     const here = Object.fromEntries(Object.entries(e).filter(([k]) => mine.includes(k)));
     setErrors(here);
     if (Object.keys(here).length) return;
@@ -96,7 +100,8 @@ export default function PartyPage() {
     if (!consent) { setError('Tick the consent line to send your form.'); return; }
     setBusy(true); setError('');
     try {
-      // The date and the s. 4 answer stay here; the answer travels (lib/applyAge.js).
+      // The date and the s. 4 answer stay here; the answer travels (lib/applyAge.js). The name goes as
+      // the form holds it: its two parts and the full name updateName keeps in step with them.
       const j = await post({ action: 'submit', form: { ...form, dateOfBirth: undefined, withdrawnFromParentalControl: undefined, ageConfirmed: ageForSubmit(form, ageRule) } });
       if (j.docRequest) setDocRequest(j.docRequest);
       setPhase('submitted'); window.scrollTo(0, 0);
@@ -194,8 +199,11 @@ export default function PartyPage() {
   // The form: one step at a time, the same card as the apply form.
   const fields = step === 1 ? (
     <>
-      <Field label="Full name" value={form.fullName} onChange={(v) => update('fullName', v)} placeholder="Alex Smith" required error={errors.fullName} />
-      <Field label="Date of birth" value={form.dateOfBirth} onChange={(v) => update('dateOfBirth', v)} type="date" required error={errors.dateOfBirth} hint={ageHint(ageRule)} />
+      <div className="mp-names">
+        <Field label="First name" field="firstName" value={form.firstName} onChange={(v) => updateName('firstName', v)} placeholder="Alex" required error={errors.firstName} autoComplete="given-name" maxLength={NAME_MAX.first} />
+        <Field label="Last name" field="lastName" value={form.lastName} onChange={(v) => updateName('lastName', v)} placeholder="Smith" required error={errors.lastName} autoComplete="family-name" maxLength={NAME_MAX.last} />
+      </div>
+      <DobField label="Date of birth" value={form.dateOfBirth} onChange={(v) => update('dateOfBirth', v)} required error={errors.dateOfBirth} hint={ageHint(ageRule)} youngestAge={youngestAge(ageRule, S4_MIN_AGE)} />
       {asksWithdrawn(form, ageRule) && (
         <SelectField label={WITHDRAWN_QUESTION} value={form.withdrawnFromParentalControl === true ? 'yes' : form.withdrawnFromParentalControl === false ? 'no' : ''} onChange={(v) => update('withdrawnFromParentalControl', v === 'yes' ? true : v === 'no' ? false : undefined)}
           options={[{ value: '', label: 'Select' }, { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
@@ -215,7 +223,7 @@ export default function PartyPage() {
   ) : (
     <>
       <div className="mp-facts" style={{ marginTop: 0 }}>
-        {[['Name', form.fullName], ['Age', ageReviewLine(form, ageRule)], ['Phone', form.phone], ...(isGuarantor ? [['Address', form.address]] : []), ['Employment', [EMP_LABEL[form.employmentType], form.jobTitle, form.employer].filter(Boolean).join(' · ')], ['Years at job', form.yearsAtJob], ['Income', `${money(form.annualIncome)} a year · ${INCOME_KIND_LABEL[form.incomeKind]}`]].map(([k, v]) => (
+        {[['Name', joinName(form.firstName, form.lastName)], ['Age', ageReviewLine(form, ageRule)], ['Phone', form.phone], ...(isGuarantor ? [['Address', form.address]] : []), ['Employment', [EMP_LABEL[form.employmentType], form.jobTitle, form.employer].filter(Boolean).join(' · ')], ['Years at job', form.yearsAtJob], ['Income', `${money(form.annualIncome)} a year · ${INCOME_KIND_LABEL[form.incomeKind]}`]].map(([k, v]) => (
           <div key={k} className="mp-fact"><div className="mp-label">{k}</div><div className="mp-value"><LinesText text={v || 'not set'} /></div></div>
         ))}
       </div>

@@ -60,6 +60,9 @@
 // lanes stay level: a clean report (tests/routes/editCheckCleanWebkit.test.mjs, port 3214) in
 // lane a, an edited one with Ask for a fresh download (editCheckFreshWebkit, port 3215) in lane b,
 // and a photo (editCheckPhotoWebkit, port 3216) in lane c.
+// name-and-birthdate added one walk: the name in two fields and the date of birth in three selects
+// (tests/routes/nameBirthWebkit.test.mjs, port 3217, about 60s an engine with its server's start), in
+// lane c, where a new walk file goes while a run shows it shortest.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
@@ -83,6 +86,7 @@ export const LANES = Object.freeze({
     'tenantPolishWebkit',
     'verifyTenantWebkit',
     'editCheckPhotoWebkit',
+    'nameBirthWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

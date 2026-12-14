@@ -142,6 +142,11 @@ async function walkOne(browser, tag, [w, h, phone]) {
   await sheet.locator('[data-name-job-save]').click();
   assert.equal(flat(await sheet.locator('[data-name-job-error]').innerText()), 'Add your first name to save.');
   assert.equal((await facts(page)).firstName, 'Dana', `${who}: nothing was saved`);
+  // Nor without a last name: both parts, as the apply form asks.
+  await field('firstName').fill('Dana'); await field('lastName').fill('');
+  await sheet.locator('[data-name-job-save]').click();
+  assert.equal(flat(await sheet.locator('[data-name-job-error]').innerText()), 'Add your last name to save.');
+  assert.deepEqual([(await facts(page)).firstName, (await facts(page)).lastName], ['Dana', 'Reyes'], `${who}: nothing was saved, and the stored name is as it was`);
   // Saved: the full name is rebuilt from the first and the last, and the card says it at once.
   await field('firstName').fill('  Dana   Maria '); await field('lastName').fill('Reyes Ortiz'); await field('jobTitle').fill('Head Nurse'); await field('employer').fill('Lakeside Clinic');
   await sheet.locator('[data-name-job-save]').click();

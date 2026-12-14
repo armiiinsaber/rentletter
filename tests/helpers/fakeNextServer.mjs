@@ -33,6 +33,8 @@
 // GET /__fake/checks?on=1 says db/037-document-checks.sql has run (on=0: not yet), and answers the
 // edit checks as the database holds them (the edit check walks, tests/helpers/editCheckWalk.mjs).
 // GET /__fake/state?assistant=1 says db/033-trent-assistant-name.sql has run (assistant=0: not yet).
+// GET /__fake/state?names=1 says db/038-name-parts.sql has run (names=0: not yet, so a party's first
+// and last name are stored in the full name alone).
 // GET /__fake/state?letters=1 says db/034-trent-name-letters.sql has run too (letters=0: not yet,
 // so the database refuses a name with an accent as db/033's check does).
 // Trent's hosted ears and voice (pages/api/trent/transcribe.js, pages/api/trent/speak.js) are
@@ -159,6 +161,11 @@ globalThis.__rlFakeLocation = false;
 // is skipped by the route and the helper's name is Trent.
 const ASSISTANT_COLUMNS = { profiles: ['assistant_name'] };
 globalThis.__rlFakeAssistant = false;
+// TEST ONLY. db/038-name-parts.sql, the same way: until a walk says it has run (GET
+// /__fake/state?names=1) application_parties has no first_name or last_name, so a co applicant's
+// and a guarantor's two parts are written into the full name alone (lib/partyStore.js).
+const NAME_COLUMNS = { application_parties: ['first_name', 'last_name'] };
+globalThis.__rlFakeNames = false;
 // TEST ONLY. What the model answers Trent with (GET /__fake/trent, below): a call that carries
 // Trent's tools is answered from the script and never by the document fake; every other call is
 // left to the fake as before. Nothing here exists in the real application.
@@ -182,7 +189,7 @@ stack.db.failWhen = (q) => {
   if (!globalThis.__rlFakeLetters && q.table === 'profiles' && q.op === 'update' && q.payload && typeof q.payload.assistant_name === 'string' && !/^[A-Za-z0-9 ']{1,24}$/.test(q.payload.assistant_name)) {
     return { code: '23514', message: 'new row for relation "profiles" violates check constraint "profiles_assistant_name_check"' };
   }
-  const cols = [...(globalThis.__rlFakeFeedback ? [] : FEEDBACK_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAccounts ? [] : ACCOUNT_COLUMNS[q.table] || []), ...(globalThis.__rlFakeLocation ? [] : LOCATION_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAssistant ? [] : ASSISTANT_COLUMNS[q.table] || [])];
+  const cols = [...(globalThis.__rlFakeFeedback ? [] : FEEDBACK_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAccounts ? [] : ACCOUNT_COLUMNS[q.table] || []), ...(globalThis.__rlFakeLocation ? [] : LOCATION_COLUMNS[q.table] || []), ...(globalThis.__rlFakeAssistant ? [] : ASSISTANT_COLUMNS[q.table] || []), ...(globalThis.__rlFakeNames ? [] : NAME_COLUMNS[q.table] || [])];
   if (!cols.length) return null;
   if (q.op === 'select') {
     const named = String(q.select).replace(/\w+:\w+\([^)]*\)/g, '').split(',').map((c) => c.trim()).find((c) => cols.includes(c));
@@ -739,6 +746,10 @@ http.createServer(async (req, res) => {
     // (Trent, the column's default) and the database takes a name. assistant=0 takes it away again.
     if (q.get('assistant') === '1') { globalThis.__rlFakeAssistant = true; for (const x of t.profiles) if (!('assistant_name' in x)) x.assistant_name = 'Trent'; }
     if (q.get('assistant') === '0') { globalThis.__rlFakeAssistant = false; for (const x of t.profiles) delete x.assistant_name; }
+    // names=1: db/038-name-parts.sql has run: every party row carries first_name and last_name
+    // (null) and the database takes them. names=0 takes them away again.
+    if (q.get('names') === '1') { globalThis.__rlFakeNames = true; for (const x of t.application_parties || []) for (const c of NAME_COLUMNS.application_parties) if (!(c in x)) x[c] = null; }
+    if (q.get('names') === '0') { globalThis.__rlFakeNames = false; for (const x of t.application_parties || []) for (const c of NAME_COLUMNS.application_parties) delete x[c]; }
     // letters=1: db/034-trent-name-letters.sql has run: the database takes a name in any alphabet.
     if (q.get('letters') === '1') globalThis.__rlFakeLetters = true;
     if (q.get('letters') === '0') globalThis.__rlFakeLetters = false;

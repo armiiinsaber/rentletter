@@ -16,7 +16,7 @@ import { joinName, splitFullName } from '../../lib/tenantProfile';
 export const NAME_JOB = Object.freeze({
   title: 'Your name and work', line: 'Write your name the way it appears on your ID.',
   first: 'First name', last: 'Last name', job: 'Job title', employer: 'Employer',
-  save: 'Save', cancel: 'Cancel', need: 'Add your first name to save.', failed: 'Could not save just now. Please try again.',
+  save: 'Save', cancel: 'Cancel', need: 'Add your first name to save.', needLast: 'Add your last name to save.', failed: 'Could not save just now. Please try again.',
 });
 const has = (v) => v != null && String(v).trim() !== '';
 
@@ -37,6 +37,9 @@ export default function NameJobSheet({ open, facts, email, save, onClose }) {
   const submit = async (e) => {
     e.preventDefault(); if (busy) return;
     if (!has(draft.firstName)) { setError(NAME_JOB.need); return; }
+    // Both parts, as the apply form asks. A name stored whole as one word is not rewritten: the
+    // sheet opens on it and waits for the last name before it saves.
+    if (!has(draft.lastName)) { setError(NAME_JOB.needLast); return; }
     setBusy(true); setError('');
     const f = facts || {};
     const firstName = draft.firstName.trim(); const lastName = draft.lastName.trim(); const employer = draft.employer.trim();
@@ -53,7 +56,7 @@ export default function NameJobSheet({ open, facts, email, save, onClose }) {
         <p className="mp-p">{noWidow(NAME_JOB.line)}</p>
         <div className="nj-two">
           <Field label={NAME_JOB.first} field="firstName" value={draft.firstName} onChange={(v) => set({ firstName: v })} autoComplete="given-name" enterKeyHint="next" required />
-          <Field label={NAME_JOB.last} field="lastName" value={draft.lastName} onChange={(v) => set({ lastName: v })} autoComplete="family-name" enterKeyHint="next" />
+          <Field label={NAME_JOB.last} field="lastName" value={draft.lastName} onChange={(v) => set({ lastName: v })} autoComplete="family-name" enterKeyHint="next" required />
         </div>
         <Field label={NAME_JOB.job} field="jobTitle" value={draft.jobTitle} onChange={(v) => set({ jobTitle: v })} autoComplete="organization-title" enterKeyHint="next" />
         <Field label={NAME_JOB.employer} field="employer" value={draft.employer} onChange={(v) => set({ employer: v })} autoComplete="organization" enterKeyHint="done" />
