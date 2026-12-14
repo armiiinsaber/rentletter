@@ -68,9 +68,25 @@ function Card({ target, labelId, count, line, primary, onPrimary, secondary, onS
   useIso(() => {
     since.current = Date.now();
     if (target && !staysPut(target)) target.scrollIntoView({ block: 'center', behavior: 'instant' });
+    focused.current = false;
     place();
-    if (ref.current) ref.current.focus({ preventScroll: true });
   }, [target, line]);
+  // The focus, once the card is placed and can be seen (a hidden card cannot take it): on the
+  // step's main button, which the line describes, so Enter goes on and a screen reader reads the line.
+  const focused = useRef(false);
+  const mainRef = useRef(null); const otherRef = useRef(null);
+  useIso(() => {
+    if (!spot || focused.current || !mainRef.current) return;
+    mainRef.current.focus({ preventScroll: true }); focused.current = true;
+  }, [spot]);
+  // Tab moves between the card's two buttons in every browser (Safari leaves plain buttons out of
+  // its own Tab order); past them it goes on into the page as it always does. Escape is Skip tour.
+  const keys = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onSecondary(); return; }
+    if (e.key !== 'Tab') return;
+    if (!e.shiftKey && document.activeElement === mainRef.current) { e.preventDefault(); otherRef.current.focus({ preventScroll: true }); }
+    else if (e.shiftKey && document.activeElement === otherRef.current) { e.preventDefault(); mainRef.current.focus({ preventScroll: true }); }
+  };
   // The card's own scroll margins keep it clear of the top bar and the tab bar.
   const reveal = useCallback(() => {
     const card = ref.current;
@@ -81,7 +97,14 @@ function Card({ target, labelId, count, line, primary, onPrimary, secondary, onS
   useIso(() => { reveal(); }, [spot, reveal]);
   // The page settles under it (an answer lands, a card opens, the window changes): placed again.
   useEffect(() => {
-    const again = () => { place(); reveal(); };
+    // A sheet that was closing as the step began (the menu, after Replay tour) hands the focus back
+    // to what opened it: for the step's first moments the card takes it again once the sheet is gone.
+    const refocus = () => {
+      const card = ref.current;
+      if (!card || !mainRef.current || Date.now() - since.current > SETTLE_MS || card.contains(document.activeElement) || document.querySelector('[data-sheet]')) return;
+      mainRef.current.focus({ preventScroll: true });
+    };
+    const again = () => { place(); reveal(); refocus(); };
     window.addEventListener('resize', again);
     const timer = setInterval(again, 300);
     return () => { window.removeEventListener('resize', again); clearInterval(timer); };
@@ -89,13 +112,13 @@ function Card({ target, labelId, count, line, primary, onPrimary, secondary, onS
   return (
     <FloatLayer>
       <div ref={ref} role="dialog" aria-modal="false" aria-labelledby={labelId} tabIndex={-1} data-tour-card="" data-tour-placed={spot ? spot.position : ''}
-        onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onSecondary(); } }}
+        onKeyDown={keys}
         style={{ ...(spot || { position: 'fixed', left: 12, top: 0, visibility: 'hidden' }), zIndex: 90, scrollMarginTop: 84, scrollMarginBottom: 108, width: 'min(340px, calc(100vw - 24px))', boxSizing: 'border-box', padding: 16, background: C.card, color: C.ink, border: `1.5px solid ${C.ink}`, borderRadius: 16, boxShadow: '0 10px 30px rgba(var(--c-shadow-rgb), 0.16)', outline: 'none' }}>
         {count ? <p data-tour-count="" style={{ margin: '0 0 6px', fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.inkMute }}>{count}</p> : null}
         <p id={labelId} data-tour-line="" aria-live="polite" style={{ margin: 0, fontSize: 15, lineHeight: 1.45, color: C.ink, textWrap: 'balance' }}>{noWidow(line)}</p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
-          <button type="button" className="ds-btn ds-btn-ink" onClick={onPrimary} data-tour-primary="" data-trent={primaryKey}>{primary}</button>
-          <button type="button" className="ds-btn ds-btn-quiet" onClick={onSecondary} data-tour-skip="" data-trent={secondaryKey}>{secondary}</button>
+          <button ref={mainRef} type="button" className="ds-btn ds-btn-ink" onClick={onPrimary} aria-describedby={labelId} data-tour-primary="" data-trent={primaryKey}>{primary}</button>
+          <button ref={otherRef} type="button" className="ds-btn ds-btn-quiet" onClick={onSecondary} data-tour-skip="" data-trent={secondaryKey}>{secondary}</button>
         </div>
       </div>
     </FloatLayer>
@@ -108,6 +131,11 @@ function Run({ place, setPlace, paths, onEnd }) {
   const [plan, setPlan] = useState(null);
   const step = TOUR_STEPS.find((s) => s.key === place.key);
   const hasCredits = !!(credits && credits.ready && credits.granted);
+  // Which steps there are depends on the credits, so nothing is decided before they are known:
+  // the balance has answered, or it has had its moment and the tour goes on without it.
+  const [late, setLate] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setLate(true), 2500); return () => clearTimeout(t); }, []);
+  const known = credits !== null || late;
   const move = useCallback((next) => { keep(next); setTarget(null); setPlace(next); }, [setPlace]);
   // The steps for this realtor, read from the screen: on the dashboard the sample listing is
   // there or it is not; on the sample listing's own page it plainly is. Kept for the whole tour.
@@ -117,6 +145,7 @@ function Run({ place, setPlace, paths, onEnd }) {
 
   useEffect(() => {
     if (!step) { onEnd(); return undefined; }
+    if (!known) return undefined;
     let live = true; const started = Date.now();
     // The page the step lives on. The sample listing's page is opened by its own id, kept from
     // the dashboard's sample card, and by nothing else.
@@ -145,7 +174,7 @@ function Run({ place, setPlace, paths, onEnd }) {
     look();
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place.key, place.sampleId, hasCredits]);
+  }, [place.key, place.sampleId, hasCredits, known]);
 
   // The ring, on the part itself, for as long as its step is shown.
   useEffect(() => {

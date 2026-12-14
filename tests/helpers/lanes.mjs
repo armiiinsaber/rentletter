@@ -72,6 +72,7 @@ export const LANES = Object.freeze({
     'verifyRequestWebkit',
     'editCheckCleanWebkit',
     'nameBirthWebkit',
+    'pilotWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
@@ -81,6 +82,7 @@ export const LANES = Object.freeze({
     'reportDatesWebkit', 'profileCircleWebkit',
     'verifyOfficeWebkit',
     'editCheckFreshWebkit',
+    'sampleWebkit',
   ]),
   c: Object.freeze([
     'trentWebkit', 'addressMapWebkit', 'photosFirstWebkit', 'accountsApplyWebkit', 'reconsiderWebkit',
@@ -88,6 +90,7 @@ export const LANES = Object.freeze({
     'tenantPolishWebkit',
     'verifyTenantWebkit',
     'editCheckPhotoWebkit',
+    'tourWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

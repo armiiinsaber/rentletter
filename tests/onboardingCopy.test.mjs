@@ -51,11 +51,12 @@ test('the tour with no sample listing: the steps that need it are left out, the 
 
 test('the tour\'s card: real buttons, beside the part it points at and never over it, for a keyboard and a screen reader, with no motion', () => {
   const tour = read('components/onboarding/Tour.js');
-  assert.match(tour, /<button type="button" className="ds-btn ds-btn-ink" onClick=\{onPrimary\} data-tour-primary=""/);
-  assert.match(tour, /<button type="button" className="ds-btn ds-btn-quiet" onClick=\{onSecondary\} data-tour-skip=""/);
+  assert.match(tour, /<button ref=\{mainRef\} type="button" className="ds-btn ds-btn-ink" onClick=\{onPrimary\} aria-describedby=\{labelId\} data-tour-primary=""/);
+  assert.match(tour, /<button ref=\{otherRef\} type="button" className="ds-btn ds-btn-quiet" onClick=\{onSecondary\} data-tour-skip=""/);
   assert.match(tour, /role="dialog" aria-modal="false" aria-labelledby=\{labelId\} tabIndex=\{-1\}/, 'a labelled dialog that does not shut the page away');
-  assert.match(tour, /if \(e\.key === 'Escape'\) \{ e\.stopPropagation\(\); onSecondary\(\); \}/, 'Escape is Skip tour');
-  assert.match(tour, /ref\.current\.focus\(\{ preventScroll: true \}\)/, 'each step takes the focus');
+  assert.match(tour, /if \(e\.key === 'Escape'\) \{ e\.stopPropagation\(\); onSecondary\(\); return; \}/, 'Escape is Skip tour');
+  assert.match(tour, /if \(!e\.shiftKey && document\.activeElement === mainRef\.current\) \{ e\.preventDefault\(\); otherRef\.current\.focus/, 'Tab moves between its two buttons in every browser');
+  assert.match(tour, /if \(!spot \|\| focused\.current \|\| !mainRef\.current\) return;\n    mainRef\.current\.focus\(\{ preventScroll: true \}\); focused\.current = true;/, 'each step takes the focus, once its card can be seen');
   assert.match(tour, /aria-live="polite"/); assert.match(tour, /target\.setAttribute\('aria-describedby', 'tour-line'\)/);
   // Placed in the page under or over its part, so it scrolls with it: never on top of it.
   assert.match(tour, /return \{ position: 'absolute', left: left \+ window\.scrollX, top: under \? pageBottom \+ GAP : pageTop - GAP - h \};/);
