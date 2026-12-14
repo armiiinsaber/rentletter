@@ -61,8 +61,9 @@
 // lane a, an edited one with Ask for a fresh download (editCheckFreshWebkit, port 3215) in lane b,
 // and a photo (editCheckPhotoWebkit, port 3216) in lane c.
 // name-and-birthdate added one walk: the name in two fields and the date of birth in three selects
-// (tests/routes/nameBirthWebkit.test.mjs, port 3217, about 60s an engine with its server's start), in
-// lane c, where a new walk file goes while a run shows it shortest.
+// (tests/routes/nameBirthWebkit.test.mjs, port 3217, about 17s in WebKit and 47s in Chrome). With
+// it in lane c the lanes measured 707s, 709s and 742s in WebKit and 742s, 765s and 810s in Chrome
+// (2026-12-14), lane c the longest by 68s in Chrome, so it runs in lane a, the shortest in both.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
@@ -70,6 +71,7 @@ export const LANES = Object.freeze({
     'eveningWebkit',
     'verifyRequestWebkit',
     'editCheckCleanWebkit',
+    'nameBirthWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
@@ -86,7 +88,6 @@ export const LANES = Object.freeze({
     'tenantPolishWebkit',
     'verifyTenantWebkit',
     'editCheckPhotoWebkit',
-    'nameBirthWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);
