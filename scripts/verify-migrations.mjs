@@ -23,6 +23,9 @@
 //                         cannot read another realtor's, then again)
 //                         then 038 (a party's first and last name: two nullable columns, no stored
 //                         name changed, then again)
+//                         then 039 (pilot links and their one grant an account, the ledger's pilot_link_id,
+//                         the account's tour, sample and screening columns, and the sample mark that never
+//                         changes, is never checked and never counts, then again)
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
@@ -86,6 +89,7 @@ const FILES = {
   m036: 'db/036-verification.sql',
   m037: 'db/037-document-checks.sql',
   m038: 'db/038-name-parts.sql',
+  m039: 'db/039-pilot-onboarding.sql',
   reportSnapshots: 'db/report-snapshots.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
@@ -2063,6 +2067,7 @@ async function pathA() {
   await run036(db, 'A33');
   await run037(db, 'A34');
   await run038(db, 'A35');
+  await run039(db, 'A36');
   await db.close();
 }
 
@@ -2582,6 +2587,199 @@ async function run036(db, tag) {
   } finally { await fresh.close(); }
   const empty = new PGlite();
   try { let said = null; try { await empty.exec(read(FILES.m036)); } catch (e) { said = e.message || String(e); } check(/must exist first/.test(String(said)) && (await one(empty, "SELECT to_regclass('public.credit_ledger') IS NULL")) === true, `${tag}13: where profiles, listings and applications are not there the file says so and creates nothing`, String(said)); }
+  finally { await empty.close(); }
+}
+
+// ── db/039-pilot-onboarding.sql ──────────────────────────────────────────────────────────────
+// Pilot links, their sign ups, the ledger's pilot_link_id, the account's tour, sample and
+// screening columns, and the sample mark on listings and applications. Proved by doing what the
+// file must refuse:
+//   a pilot grant is made by system with its link and its expiry, once an account a link: a
+//     second redeem finds the first, a second grant row for the same link is refused, and the
+//     link's limit and its switch hold for every writer
+//   the ledger is still append only, every row from before keeps a null pilot_link_id and the
+//     balance reads as it did
+//   the accounts from before the file are marked once (tour seen, no sample); an account made
+//     afterwards is not, and a second run marks nobody
+//   a sample row is written by the server only, its mark never changes, an account holds one
+//     sample listing, a sample application sits only on a sample listing, and a sample
+//     application is never checked: no check row and no credit moves
+//   sample rows never count: every count the metrics readers take with the mark set aside is
+//     what it was before the sample was made
+//   row level security on the two new tables, nothing granted to anon or authenticated
+// then the file again, and the file where db/036 or the base tables are not.
+const V039 = { link: 'f0390000-0000-4000-8000-000000000001', off: 'f0390000-0000-4000-8000-000000000002', third: 'f0390000-0000-4000-8000-0000000000a3', late: 'f0390000-0000-4000-8000-0000000000a4', sampleListing: 'f0390000-0000-4000-8000-000000000011', sampleApp: 'f0390000-0000-4000-8000-000000000021', sampleLink: 'f0390000-0000-4000-8000-000000000031', realApp: 'f0390000-0000-4000-8000-000000000022' };
+const V039_TABLES = ['pilot_links', 'pilot_signups'];
+const V039_COLUMNS = { profiles: ['tour_seen_at', 'sample_state', 'screening_tool', 'screening_tool_other', 'screening_answered_at'], listings: ['is_sample'], applications: ['is_sample'], credit_ledger: ['pilot_link_id'] };
+const V039_FUNCTIONS = ['redeem_pilot_link', 'pilot_signup_check', 'pilot_signup_keep', 'sample_mark_keep', 'sample_link_check', 'sample_never_checked'];
+async function catalog039(db) {
+  const list = V039_TABLES.map((t) => `'${t}'`).join(', ');
+  const touched = ['pilot_links', 'pilot_signups', 'profiles', 'listings', 'applications', 'listing_applicants', 'credit_ledger', 'verification_checks'].map((t) => `'${t}'`).join(', ');
+  return {
+    columns: await rows(db, `SELECT table_name, column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN (${touched}) ORDER BY table_name, ordinal_position`),
+    constraints: await rows(db, `SELECT c.conname, pg_get_constraintdef(c.oid) AS def FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE r.relname IN (${touched}) ORDER BY c.conname`),
+    indexes: await rows(db, `SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename IN (${touched}) ORDER BY indexname`),
+    policies: await rows(db, `SELECT tablename, policyname, cmd, roles::text AS roles, qual, with_check FROM pg_policies WHERE schemaname = 'public' AND tablename IN (${touched}) ORDER BY tablename, policyname`),
+    triggers: await rows(db, `SELECT c.relname, t.tgname, pg_get_triggerdef(t.oid) AS def FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid WHERE NOT t.tgisinternal AND c.relname IN (${touched}) ORDER BY c.relname, t.tgname`),
+    grants: await rows(db, `SELECT table_name, grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name IN (${touched}) AND grantee IN ('anon', 'authenticated') ORDER BY table_name, grantee, privilege_type`),
+    rls: await rows(db, `SELECT relname, relrowsecurity FROM pg_class WHERE relname IN (${list}) ORDER BY relname`),
+  };
+}
+async function run039(db, tag) {
+  for (const t of V039_TABLES) check(!(await hasTable(db, t)), `${tag}0: no ${t} before the file`);
+  for (const [t, cols] of Object.entries(V039_COLUMNS)) for (const c of cols) check(!(await hasColumn(db, t, c)), `${tag}0: no ${t}.${c} before the file`);
+  check(/db\/039-pilot-onboarding\.sql/.test(read('db/schema-reference.sql')), `${tag}0: db/schema-reference.sql names the file`);
+  check(!/[—–]|\w - \w/.test(read(FILES.m039).replace(/^\s*-- ──.*$/gm, '')), `${tag}0: the file has no em dash, no en dash and no hyphen as punctuation`);
+  const before = await catalog039(db);
+  // A grant from before the file, made the way the founder office makes one.
+  const oldGrant = await one(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, expires_at) VALUES ($1, 3, 'grant', 'founder', now() + interval '30 days') RETURNING id", [ID.me]);
+  const balance = (profile = ID.me) => one(db, 'SELECT public.credit_balance($1)', [profile]);
+  check((await balance()) === 3, `${tag}0: a founder grant of 3 from before the file`);
+  const counts = async () => ({
+    listings: await one(db, 'SELECT count(*)::int FROM public.listings'), applications: await one(db, 'SELECT count(*)::int FROM public.applications'),
+    links: await one(db, 'SELECT count(*)::int FROM public.listing_applicants'), mine: await one(db, 'SELECT count(*)::int FROM public.listings WHERE profile_id = $1', [ID.me]),
+  });
+  const countsBefore = await counts();
+  const heldProfiles = await rows(db, 'SELECT * FROM public.profiles ORDER BY id');
+  const heldListings = await rows(db, 'SELECT * FROM public.listings ORDER BY id');
+  const heldApplications = await rows(db, 'SELECT * FROM public.applications ORDER BY id');
+
+  await step(db, `${tag}1`, FILES.m039);
+  const cat = await catalog039(db);
+  for (const t of V039_TABLES) check(cat.rls.some((r) => r.relname === t && r.relrowsecurity === true), `${tag}1: ${t} is there with row level security on`);
+  check(cat.grants.filter((g) => V039_TABLES.includes(g.table_name)).length === 0, `${tag}1: anon and authenticated hold no privilege on either new table`, JSON.stringify(cat.grants.filter((g) => V039_TABLES.includes(g.table_name))));
+  check(cat.policies.filter((p) => V039_TABLES.includes(p.tablename)).length === 0, `${tag}1: and neither has a policy: the service role alone reads and writes them`);
+  check(same(cat.grants.filter((g) => !V039_TABLES.includes(g.table_name)), before.grants) && same(cat.policies, before.policies), `${tag}1: no grant and no policy of any other table changed`);
+  for (const fn of V039_FUNCTIONS) for (const role of ['anon', 'authenticated']) check((await one(db, `SELECT has_function_privilege('${role}', p.oid, 'EXECUTE') FROM pg_proc p WHERE p.proname = '${fn}'`)) === false, `${tag}1: ${role} may not call ${fn}`);
+  const newOf = (t) => cat.columns.filter((c) => c.table_name === t).map((c) => c.column_name).filter((c) => !before.columns.some((b) => b.table_name === t && b.column_name === c));
+  for (const [t, cols] of Object.entries(V039_COLUMNS)) check(same(newOf(t), cols), `${tag}1: ${t} gains ${cols.join(', ')} and nothing else`, JSON.stringify(newOf(t)));
+  check(newOf('listing_applicants').length === 0 && newOf('verification_checks').length === 0, `${tag}1: listing_applicants and verification_checks gain no column`);
+  const strip = (list, cols) => list.map((r) => { const o = { ...r }; for (const c of cols) delete o[c]; return o; });
+  check(same(before.columns, cat.columns.filter((c) => before.columns.some((b) => b.table_name === c.table_name && b.column_name === c.column_name))), `${tag}1: every column from before is as it was: its type, NOT NULL and default`);
+  check(same(before.constraints, cat.constraints.filter((c) => before.constraints.some((b) => b.conname === c.conname))) && same(before.indexes, cat.indexes.filter((c) => before.indexes.some((b) => b.indexname === c.indexname))), `${tag}1: and every constraint and index from before`);
+  check(same(before.triggers, cat.triggers.filter((c) => before.triggers.some((b) => b.tgname === c.tgname && b.relname === c.relname))), `${tag}1: and every trigger, the ledger's append only ones among them`);
+  const money = cat.columns.filter((c) => V039_TABLES.includes(c.table_name) && /income|salary|wage|earn|amount|pay|dollar/i.test(c.column_name));
+  check(money.length === 0, `${tag}1: no column of the new tables holds an amount of money`, JSON.stringify(money));
+  // The rows from before.
+  check(same(strip(await rows(db, 'SELECT * FROM public.listings ORDER BY id'), ['is_sample']), heldListings) && same(strip(await rows(db, 'SELECT * FROM public.applications ORDER BY id'), ['is_sample']), heldApplications), `${tag}1: no other column of any listing or application moved`);
+  check((await one(db, 'SELECT count(*)::int FROM public.listings WHERE is_sample')) === 0 && (await one(db, 'SELECT count(*)::int FROM public.applications WHERE is_sample')) === 0, `${tag}1: no listing and no application from before is a sample`);
+  check(same(strip(await rows(db, 'SELECT * FROM public.profiles ORDER BY id'), V039_COLUMNS.profiles), heldProfiles), `${tag}1: no other column of any account moved`);
+  check((await one(db, "SELECT count(*)::int FROM public.profiles WHERE sample_state = 'none' AND tour_seen_at IS NOT NULL AND screening_tool IS NULL")) === heldProfiles.length, `${tag}1: every account from before is marked: the tour seen, no sample, no answer`);
+  check((await one(db, 'SELECT pilot_link_id IS NULL FROM public.credit_ledger WHERE id = $1', [oldGrant])) === true && (await balance()) === 3, `${tag}1: the grant from before names no link, and the balance reads as it did`);
+  await db.query("INSERT INTO public.profiles (id, email) VALUES ($1, 'third039@example.com'), ($2, 'late039@example.com')", [V039.third, V039.late]);
+  check((await one(db, 'SELECT count(*)::int FROM public.profiles WHERE id = ANY($1) AND sample_state IS NULL AND tour_seen_at IS NULL', [[V039.third, V039.late]])) === 2, `${tag}1: an account made after the file is not marked: it is offered the tour and the sample`);
+  for (const [sql, name] of [["UPDATE public.profiles SET sample_state = 'gone' WHERE id = $1", 'profiles_sample_state_check'], ["UPDATE public.profiles SET screening_tool = 'a tool of their own' WHERE id = $1", 'profiles_screening_tool_check'], ["UPDATE public.profiles SET screening_tool = 'certn', screening_tool_other = 'words' WHERE id = $1", 'profiles_screening_tool_other_check']]) check(new RegExp(name).test(await refused(db, sql, [V039.third])), `${tag}1: ${name} holds`);
+  await db.query("UPDATE public.profiles SET screening_tool = 'other', screening_tool_other = 'A spreadsheet', screening_answered_at = now() WHERE id = $1", [V039.third]);
+
+  // ── a pilot link: one sign up, one grant ──
+  for (const bad of ['Dash-7k2q', 'dash', 'dash-7k2', 'dash--7k2q', 'dash-7k2q-']) check(/pilot_links_code_check/.test(await refused(db, "INSERT INTO public.pilot_links (code, company) VALUES ($1, 'Dash')", [bad])), `${tag}2: the code ${bad} is refused`);
+  await db.query("INSERT INTO public.pilot_links (id, code, company, max_signups) VALUES ($1, 'dash-7k2q', 'Dash', 2)", [V039.link]);
+  check(same((await rows(db, 'SELECT credits, days, max_signups, active FROM public.pilot_links WHERE id = $1', [V039.link]))[0], { credits: 100, days: 90, max_signups: 2, active: true }), `${tag}2: a link is 100 credits and 90 days unless it says otherwise`);
+  check(/pilot_links_code_key/.test(await refused(db, "INSERT INTO public.pilot_links (code, company) VALUES ('dash-7k2q', 'Another')")), `${tag}2: a code is one link`);
+  const redeem = (code, profile) => one(db, 'SELECT public.redeem_pilot_link($1, $2)', [code, profile]);
+  check((await redeem('dash-0000', ID.me)).status === 'unknown' && (await redeem('dash-7k2q', '99999999-0000-4000-8000-000000000039')).status === 'not_found', `${tag}2: an unknown code and an unknown account get nothing`);
+  const first = await redeem('dash-7k2q', ID.me);
+  check(first.status === 'granted' && first.credits === 100 && first.company === 'Dash' && !!first.grant_id, `${tag}2: a sign up with the link is granted its credits`, JSON.stringify(first));
+  const grantRow = (await rows(db, "SELECT delta, reason, actor, pilot_link_id, note, (expires_at - created_at) = interval '90 days' AS ninety FROM public.credit_ledger WHERE id = $1", [first.grant_id]))[0];
+  check(same(grantRow, { delta: 100, reason: 'grant', actor: 'system', pilot_link_id: V039.link, note: 'Pilot link dash-7k2q', ninety: true }), `${tag}2: the grant is made by system, names its link and ends with the link's days`, JSON.stringify(grantRow));
+  check((await balance()) === 103, `${tag}2: the balance is the two grants`);
+  const again = await redeem(' DASH-7K2Q ', ID.me);
+  check(again.status === 'already' && again.grant_id === first.grant_id && (await balance()) === 103 && (await one(db, 'SELECT count(*)::int FROM public.pilot_signups')) === 1, `${tag}2: a second redeem (a second tab, the same link again) finds the first and grants nothing`);
+  check(/credit_ledger_one_grant_per_pilot_link/.test(await refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, expires_at, pilot_link_id) VALUES ($1, 100, 'grant', 'system', now() + interval '90 days', $2)", [ID.me, V039.link])), `${tag}2: a second grant row for the same account and link is refused by the ledger itself`);
+  for (const [sql, what] of [["INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, expires_at, pilot_link_id) VALUES ($1, 100, 'grant', 'founder', now() + interval '90 days', $2)", 'a grant that names a link is made by system'], ["INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, pilot_link_id) VALUES ($1, 100, 'grant', 'system', $2)", 'and has an expiry']]) check(/credit_ledger_pilot_shape/.test(await refused(db, sql, [V039.third, V039.link])), `${tag}2: ${what}`);
+  check(/pilot_signups_one_per_account/.test(await refused(db, 'INSERT INTO public.pilot_signups (link_id, profile_id) VALUES ($1, $2)', [V039.link, ID.me])), `${tag}2: an account signs up with a link once`);
+  check(/append only/.test(await refused(db, 'UPDATE public.credit_ledger SET delta = 500 WHERE id = $1', [first.grant_id])) && /append only/.test(await refused(db, 'DELETE FROM public.credit_ledger WHERE id = $1', [first.grant_id])) && /append only/.test(await refused(db, 'UPDATE public.credit_ledger SET pilot_link_id = NULL WHERE id = $1', [first.grant_id])), `${tag}2: the ledger is still append only: the pilot grant is never updated, unlinked or deleted`);
+  check(/never updated/.test(await refused(db, 'UPDATE public.pilot_signups SET created_at = now()')), `${tag}2: a sign up is never updated`);
+  check(/foreign key constraint/.test(await refused(db, 'DELETE FROM public.pilot_links WHERE id = $1', [V039.link])), `${tag}2: a link that granted is not deleted`);
+  // The limit: two may sign up.
+  check((await redeem('dash-7k2q', ID.other)).status === 'granted', `${tag}3: the second account is granted`);
+  const full = await redeem('dash-7k2q', V039.third);
+  check(full.status === 'full' && (await balance(V039.third)) === 0 && (await one(db, 'SELECT count(*)::int FROM public.pilot_signups WHERE link_id = $1', [V039.link])) === 2, `${tag}3: the third finds the link full and is granted nothing`);
+  check(/the link is full/.test(await refused(db, 'INSERT INTO public.pilot_signups (link_id, profile_id) VALUES ($1, $2)', [V039.link, V039.third])), `${tag}3: and a row written past the function is refused by the limit all the same`);
+  await db.query('UPDATE public.pilot_links SET max_signups = 3 WHERE id = $1', [V039.link]);
+  check((await redeem('dash-7k2q', V039.third)).status === 'granted', `${tag}3: one more place, one more sign up`);
+  // The switch.
+  await db.query("INSERT INTO public.pilot_links (id, code, company, credits, days, active) VALUES ($1, 'north-shore-9xk4', 'North Shore', 25, 30, false)", [V039.off]);
+  check((await redeem('north-shore-9xk4', V039.late)).status === 'off' && (await balance(V039.late)) === 0, `${tag}3: a link that is switched off grants nothing`);
+  check(/the link is switched off/.test(await refused(db, 'INSERT INTO public.pilot_signups (link_id, profile_id) VALUES ($1, $2)', [V039.off, V039.late])), `${tag}3: for any writer`);
+  await db.query('UPDATE public.pilot_links SET active = true, seen_at = now() WHERE id = $1', [V039.off]);
+  const late = await redeem('north-shore-9xk4', V039.late);
+  check(late.status === 'granted' && late.credits === 25 && late.days === 30 && (await balance(V039.late)) === 25, `${tag}3: switched on again it grants its own credits and days`);
+  check((await redeem('north-shore-9xk4', ID.me)).status === 'granted' && (await balance()) === 128, `${tag}3: an account may hold a grant from each of two links, one each`);
+
+  // ── row level security ──
+  const asUser = async (uid, fn) => { await db.exec(`SET request.jwt.claim.sub = '${uid}'; SET ROLE authenticated`); try { return await fn(); } finally { await db.exec('RESET ROLE; RESET request.jwt.claim.sub'); } };
+  const asAnon = async (fn) => { await db.exec('SET ROLE anon'); try { return await fn(); } finally { await db.exec('RESET ROLE'); } };
+  for (const t of V039_TABLES) {
+    check(/permission denied/.test(await asUser(ID.me, () => refused(db, `SELECT count(*) FROM public.${t}`))), `${tag}4: a signed in realtor cannot read ${t}`);
+    check(/permission denied/.test(await asAnon(() => refused(db, `SELECT count(*) FROM public.${t}`))), `${tag}4: anon cannot read ${t}`);
+  }
+  check(/permission denied/.test(await asUser(V039.late, () => refused(db, 'SELECT public.redeem_pilot_link($1, $2)', ['dash-7k2q', V039.late]))), `${tag}4: a realtor cannot call the redeem function past the server`);
+  check(/permission denied/.test(await asUser(ID.me, () => refused(db, "INSERT INTO public.credit_ledger (profile_id, delta, reason, actor, expires_at, pilot_link_id) VALUES ($1, 100, 'grant', 'system', now() + interval '9 days', $2)", [ID.me, V039.off]))), `${tag}4: nor write a pilot grant`);
+
+  // ── the sample ──
+  await db.query("INSERT INTO public.listings (id, profile_id, name, monthly_rent, is_sample) VALUES ($1, $2, 'Sample listing', 2400, true)", [V039.sampleListing, V039.late]);
+  check(/listings_one_sample_per_profile/.test(await refused(db, "INSERT INTO public.listings (profile_id, name, is_sample) VALUES ($1, 'A second sample', true)", [V039.late])), `${tag}5: an account holds one sample listing`);
+  check(/is_sample never changes/.test(await refused(db, 'UPDATE public.listings SET is_sample = false WHERE id = $1', [V039.sampleListing])) && /is_sample never changes/.test(await refused(db, 'UPDATE public.listings SET is_sample = true WHERE id = $1', [ID.live])), `${tag}5: a sample listing never becomes a real one, and a real one never a sample`);
+  await db.query("UPDATE public.listings SET name = 'Sample listing, renamed' WHERE id = $1", [V039.sampleListing]);
+  await db.query("INSERT INTO public.applications (id, application_number, full_name, is_sample) VALUES ($1, 'RL-2026-V039-S1', 'Jordan Sample', true), ($2, 'RL-2026-V039-R1', 'A real person', false)", [V039.sampleApp, V039.realApp]);
+  check(/is_sample never changes/.test(await refused(db, 'UPDATE public.applications SET is_sample = false WHERE id = $1', [V039.sampleApp])), `${tag}5: nor does a sample application`);
+  {
+    const said = await asUser(V039.late, () => refused(db, "INSERT INTO public.listings (profile_id, name, is_sample) VALUES ($1, 'Mine', true)", [V039.third]));
+    check(/written by the server only|row-level security/.test(String(said)), `${tag}5: a browser role cannot write a listing that carries the mark`, String(said));
+    const saidApp = await asUser(V039.late, () => refused(db, "INSERT INTO public.applications (application_number, full_name, is_sample) VALUES ('RL-2026-V039-X', 'X', true)"));
+    check(/written by the server only|row-level security/.test(String(saidApp)), `${tag}5: nor an application`, String(saidApp));
+  }
+  check(/sits only on a sample listing/.test(await refused(db, 'INSERT INTO public.listing_applicants (listing_id, application_id) VALUES ($1, $2)', [ID.live, V039.sampleApp])), `${tag}5: a sample application is refused on a real listing`);
+  check(/sits only on a sample listing/.test(await refused(db, 'INSERT INTO public.listing_applicants (listing_id, application_id) VALUES ($1, $2)', [V039.sampleListing, V039.realApp])), `${tag}5: and a real application on the sample listing`);
+  await db.query('INSERT INTO public.listing_applicants (id, listing_id, application_id) VALUES ($1, $2, $3)', [V039.sampleLink, V039.sampleListing, V039.sampleApp]);
+  check(/sits only on a sample listing/.test(await refused(db, 'UPDATE public.listing_applicants SET listing_id = $1 WHERE id = $2', [ID.theirs, V039.sampleLink])), `${tag}5: nor is a sample applicant moved to a real listing`);
+  // Never checked: a consent in force and credits to spend, and still no check and no credit moved.
+  await db.query("INSERT INTO public.verification_consents (application_id, consent_version) VALUES ($1, '2026-12-12.1')", [V039.sampleApp]);
+  const lateBefore = await balance(V039.late); const ledgerBefore = await one(db, 'SELECT count(*)::int FROM public.credit_ledger');
+  check(/a sample application is never checked/.test(await refused(db, 'SELECT public.request_verification_check($1, $2)', [V039.late, V039.sampleLink])), `${tag}6: a Rentletter check of a sample applicant is refused`);
+  check((await one(db, 'SELECT count(*)::int FROM public.verification_checks')) === 0 && (await balance(V039.late)) === lateBefore && lateBefore === 25 && (await one(db, 'SELECT count(*)::int FROM public.credit_ledger')) === ledgerBefore, `${tag}6: no check row, no ledger row, and the balance is what it was: a sample never spends and never enters the queue`);
+  // Never counted: what the readers count with the mark set aside is what it was before the sample.
+  const real = {
+    listings: await one(db, 'SELECT count(*)::int FROM public.listings WHERE NOT is_sample'), applications: await one(db, "SELECT count(*)::int FROM public.applications WHERE NOT is_sample AND application_number <> 'RL-2026-V039-R1'"),
+    links: await one(db, 'SELECT count(*)::int FROM public.listing_applicants k JOIN public.listings l ON l.id = k.listing_id WHERE NOT l.is_sample'), mine: await one(db, 'SELECT count(*)::int FROM public.listings WHERE profile_id = $1 AND NOT is_sample', [ID.me]),
+  };
+  check(same(real, countsBefore) && (await one(db, 'SELECT count(*)::int FROM public.listings WHERE profile_id = $1 AND NOT is_sample', [V039.late])) === 0, `${tag}7: with the mark set aside every count is what it was before the sample: listings, applications and applicants`, JSON.stringify([real, countsBefore]));
+  check((await one(db, 'SELECT count(*)::int FROM public.listings')) === countsBefore.listings + 1 && (await one(db, 'SELECT count(*)::int FROM public.listing_applicants')) === countsBefore.links + 1, `${tag}7: and without it the sample would have been counted`);
+
+  // ── the file again ──
+  const shape = await catalog039(db);
+  const held = {}; for (const t of ['pilot_links', 'pilot_signups', 'credit_ledger', 'profiles', 'listings', 'applications', 'listing_applicants']) held[t] = await rows(db, `SELECT * FROM public.${t} ORDER BY id`);
+  await step(db, `${tag}8 (039 again)`, FILES.m039);
+  check(same(await catalog039(db), shape), `${tag}8: a second run leaves every column, constraint, index, policy, trigger and grant as they were`);
+  for (const t of Object.keys(held)) check(same(await rows(db, `SELECT * FROM public.${t} ORDER BY id`), held[t]), `${tag}8: and every row of ${t}`);
+  check((await one(db, 'SELECT count(*)::int FROM public.profiles WHERE id = $1 AND sample_state IS NULL AND tour_seen_at IS NULL', [V039.late])) === 1, `${tag}8: the second run marks nobody: an account made after the first is still offered the tour`);
+  check((await redeem('dash-7k2q', V039.late)).status === 'full' && /append only/.test(await refused(db, 'DELETE FROM public.credit_ledger')), `${tag}8: the rules still hold after it`);
+
+  // ── removing the sample, then an account ──
+  await db.query('DELETE FROM public.listings WHERE id = $1', [V039.sampleListing]);
+  check((await one(db, 'SELECT count(*)::int FROM public.listing_applicants WHERE id = $1', [V039.sampleLink])) === 0, `${tag}9: the sample listing goes with its applicants`);
+  await db.query('DELETE FROM public.applications WHERE id = ANY($1)', [[V039.sampleApp, V039.realApp]]);
+  check(same(await counts(), countsBefore), `${tag}9: and with its applications gone nothing of the sample is left`);
+  await db.query('DELETE FROM public.profiles WHERE id = $1', [V039.late]);
+  check((await one(db, 'SELECT count(*)::int FROM public.pilot_signups WHERE profile_id = $1', [V039.late])) === 0 && (await one(db, 'SELECT count(*)::int FROM public.credit_ledger WHERE profile_id = $1', [V039.late])) === 0, `${tag}9: an account that is deleted takes its sign up and its grant with it`);
+  check((await one(db, 'SELECT count(*)::int FROM public.pilot_signups WHERE link_id = $1', [V039.off])) === 1, `${tag}9: and the link has that place again`);
+  // Put back what this function added.
+  await db.exec('SET session_replication_role = replica');
+  try {
+    for (const t of ['pilot_signups', 'credit_ledger', 'verification_consents', 'pilot_links']) await db.exec(`DELETE FROM public.${t}`);
+    await db.query('DELETE FROM public.profiles WHERE id = $1', [V039.third]);
+  } finally { await db.exec('SET session_replication_role = origin'); }
+
+  // ── where db/036 has not run, and where nothing has ──
+  const fresh = new PGlite();
+  try {
+    await fresh.exec(read(FILES.baseline));
+    let said = null; try { await fresh.exec(read(FILES.m039)); } catch (e) { said = e.message || String(e); }
+    check(/Run db\/036-verification\.sql/.test(String(said)) && (await one(fresh, "SELECT to_regclass('public.pilot_links') IS NULL")) === true, `${tag}10: where db/036 has not run the file says to run it first and creates nothing`, String(said));
+  } finally { await fresh.close(); }
+  const empty = new PGlite();
+  try { let said = null; try { await empty.exec(read(FILES.m039)); } catch (e) { said = e.message || String(e); } check(/must exist first/.test(String(said)) && (await one(empty, "SELECT to_regclass('public.pilot_links') IS NULL")) === true, `${tag}11: where profiles, listings and applications are not there the file says so and creates nothing`, String(said)); }
   finally { await empty.close(); }
 }
 

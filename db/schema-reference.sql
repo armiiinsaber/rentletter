@@ -614,3 +614,34 @@
 --     stored record beside its full name (tenant.firstName, tenant.lastName), and a tenant
 --     profile's in its facts (db/030-listing-feedback.sql); applications.full_name is as it was.
 --   No constraint, index, policy, trigger or grant is touched.
+
+-- ── Pilot links, the sample listing, the tour and the screening answer (db/039-pilot-onboarding.sql) ──
+--   pilot_links     a link the founder office makes for a company:
+--     code          the last part of /pilot/<code>: the company's slug and four random characters,
+--                   unique (pilot_links_code_key, pilot_links_code_check)
+--     company       1 to 80 characters
+--     credits       1 to 10000, default 100; days 1 to 3650, default 90; max_signups 1 to 1000, default 5
+--     active        true until the founder switches the link off
+--     seen_at       when the founder last opened the link's sign ups; a later sign up reads as new
+--   pilot_signups   an account that took a link: link_id, profile_id (goes with the account),
+--                   grant_id (the ledger row it was given), created_at. One row an account a link
+--                   (pilot_signups_one_per_account). Never updated. A trigger holds the link's
+--                   limit and refuses a link that is switched off, whoever writes.
+--   credit_ledger gains pilot_link_id (nullable, the link a grant came from). A row that names
+--     a link is a grant made by system with an expiry (credit_ledger_pilot_shape), one an account
+--     a link (credit_ledger_one_grant_per_pilot_link). Every other rule of db/036 is as it was.
+--   redeem_pilot_link(code, profile) answers unknown, off, full, already or granted, under a lock
+--     on the realtor's row and the link's row. The service role alone may call it.
+--   profiles gains tour_seen_at, sample_state (null, seeded, removed, or none for an account from
+--     before the file), screening_tool (one of singlekey, frontlobby, certn, naborly,
+--     proptx_verify, bureau_direct, paper_email, other), screening_tool_other (120 characters at
+--     most, only with other) and screening_answered_at. The run that adds them marks every
+--     account already there as tour seen with sample_state none; a later run marks nobody.
+--   listings and applications gain is_sample (boolean, NOT NULL, default false). The mark never
+--     changes on a row and no browser role writes a row that carries it. An account holds one
+--     sample listing (listings_one_sample_per_profile). A sample application sits only on a
+--     sample listing and a real one never does (listing_applicants_sample_link_check). A sample
+--     application is never given a Rentletter check (verification_checks_sample_never_checked).
+--   Row level security is on for pilot_links and pilot_signups with no policy: the service role
+--     alone reads and writes them. Nothing is granted to anon or to authenticated.
+--   events.type is unchanged by this file.
