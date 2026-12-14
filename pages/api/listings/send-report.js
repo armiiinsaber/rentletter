@@ -17,6 +17,7 @@ import { buildSnapshot } from '../../../lib/reportSnapshot';
 import { insertSnapshot, snapshotMeta } from '../../../lib/reportSnapshotStore';
 import { realtorUser } from '../../../lib/realtorSession';
 import { formatListingDate, listingProvince, ISO_DAY } from '../../../lib/dates';
+import { isSampleListing, sampleRefusal } from '../../../lib/onboarding/sampleData';
 
 let lastSentWarned = false;
 const esc = (s) => String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -70,6 +71,8 @@ export default async function handler(req, res) {
     const admin = getSupabaseAdminClient();
     const ctx = await loadReportContext(supabase, admin, listingId, user.id);
     if (!ctx) return res.status(404).json({ error: 'Listing not found.' });
+    // The sample listing (lib/onboarding) is never sent or shared: refused here, before anything else is done.
+    if (isSampleListing(ctx.listing)) { const no = sampleRefusal('send'); return res.status(no.status).json(no.body); }
     if (ctx.active.length === 0) return res.status(400).json({ error: 'No applicants to present yet.' });
     const landlordEmail = String(ctx.listing.landlord_email || '').trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(landlordEmail)) return res.status(400).json({ error: "Add the landlord's email to this listing first (Edit listing)." });

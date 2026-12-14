@@ -15,6 +15,7 @@ import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { isApplicationNumber } from '../../../lib/applicationIds';
 import { archivedById, ARCHIVED_REFUSAL } from '../../../lib/listingArchive';
 import { realtorUser } from '../../../lib/realtorSession';
+import { isSampleListing, sampleRefusal } from '../../../lib/onboarding/sampleData';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -38,10 +39,12 @@ export default async function handler(req, res) {
   // Authorize: the realtor must own this listing (RLS — only the owner can read it).
   const { data: listing, error: listErr } = await supabase
     .from('listings')
-    .select('id')
+    .select('*')
     .eq('id', listingId)
     .maybeSingle();
   if (listErr || !listing) return res.status(404).json({ error: 'Listing not found.' });
+  // The sample listing (lib/onboarding) never holds a real application: refused here, before anything is read or written.
+  if (isSampleListing(listing)) { const no = sampleRefusal('add'); return res.status(no.status).json(no.body); }
   // An archived listing takes no applications (lib/listingArchive.js), from its own realtor too:
   // restore it first. Asked only after the ownership read above, and before anything is written.
   if (await archivedById(getSupabaseAdminClient(), listing.id)) return res.status(ARCHIVED_REFUSAL.status).json(ARCHIVED_REFUSAL.body);

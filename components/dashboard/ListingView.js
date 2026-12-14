@@ -482,6 +482,7 @@ export default function ListingView({ initialProfile, initialListing, initialApp
   };
 
   const getInvite = async (regenerate = false) => {
+    if (sample) { setSampleNote(SAMPLE_LINES.share); return; } // the sample never has an apply link, from any button
     setInviteLoading(true);
     setError('');
     try {

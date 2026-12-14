@@ -14,6 +14,7 @@ import { reportText } from '../../../lib/reportText';
 import { latestSnapshots } from '../../../lib/reportSnapshotStore';
 import { logServerError } from '../../../lib/serverLog';
 import { realtorUser } from '../../../lib/realtorSession';
+import { isSampleListing, sampleRefusal } from '../../../lib/onboarding/sampleData';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -30,6 +31,8 @@ export default async function handler(req, res) {
     const admin = getSupabaseAdminClient();
     const ctx = await loadReportContext(supabase, admin, listingId, user.id);
     if (!ctx) return res.status(404).json({ error: 'Listing not found.' });
+    // The sample listing (lib/onboarding) is never sent or shared: refused here, before anything else is done.
+    if (isSampleListing(ctx.listing)) { const no = sampleRefusal('send'); return res.status(no.status).json(no.body); }
     if (ctx.active.length === 0) return res.status(400).json({ error: 'No applicants to present yet.' });
     // The province the report freezes, and so the clock every date on it reads in, is the listing's
     // own where its address was picked, and the realtor's otherwise (lib/dates.js listingProvince).

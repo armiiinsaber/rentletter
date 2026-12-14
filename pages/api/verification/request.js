@@ -15,6 +15,7 @@ import { requestCheck } from '../../../lib/verification/checks';
 import { creditSummary } from '../../../lib/verification/credits';
 import { notifyFounder } from '../../../lib/verification/notify';
 import { invalidateSignals } from '../../../lib/signalsCache';
+import { isSampleListing, sampleRefusal } from '../../../lib/onboarding/sampleData';
 
 export default withRealtor(async ({ user, admin }, req, res) => {
   const { linkId } = req.body || {};
@@ -22,6 +23,10 @@ export default withRealtor(async ({ user, admin }, req, res) => {
   const own = await ownedApplicant(admin, linkId, user.id);
   if (!own) return res.status(own === null ? 404 : 403).json({ error: own === null ? 'Applicant not found.' : 'Not your applicant.' });
   const { junction, listing } = own;
+  // A sample applicant (lib/onboarding) is never checked: refused here, before any credit moves.
+  // The whole row is read, so before db/039 the mark is simply not there.
+  const { data: whole } = await admin.from('listings').select('*').eq('id', listing.id).eq('profile_id', user.id).maybeSingle();
+  if (isSampleListing(whole)) { const no = sampleRefusal('check'); return res.status(no.status).json(no.body); }
   const r = await requestCheck(admin, { profileId: user.id, linkId: junction.id });
   if (r.status === 'absent') return res.status(503).json({ error: 'Not available yet.', code: 'migration_missing' });
   if (r.status === 'not_found') return res.status(404).json({ error: 'Applicant not found.' });

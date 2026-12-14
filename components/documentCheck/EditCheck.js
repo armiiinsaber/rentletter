@@ -36,6 +36,8 @@ import { formatListingDate } from '../../lib/dates';
 import { normalizeDocV } from '../../lib/docVerifications';
 import { isCreditKind } from '../../lib/creditShared';
 import { CHECK_LABEL, FRESH_LABEL } from '../../lib/documentCheck/rules';
+import { SampleNote } from '../onboarding/SampleTag';
+import { SAMPLE_LINES, isSampleApplicant } from '../../lib/onboarding/sampleData';
 
 export const EDIT_COPY = Object.freeze({
   eyebrow: CHECK_LABEL,
@@ -82,6 +84,7 @@ export default function EditCheck({ applicant }) {
   const province = useProvince();
   const [state, setState] = useState(null);
   const [sheet, setSheet] = useState(false);
+  const [sampleLine, setSampleLine] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -120,12 +123,14 @@ export default function EditCheck({ applicant }) {
       {checks.map((c, i) => <CheckLines key={c.id || i} check={c} province={province} />)}
       {latest.canAskFresh ? (
         <div className="rl-ctrl-row" style={{ marginTop: 'var(--s-3)' }}>
-          <button type="button" data-trent="listing.askFresh" data-edit-ask="" className="ds-btn ds-btn-line" disabled={busy} onClick={() => { setError(''); setNote(''); setSheet(true); }}>{EDIT_COPY.ask}</button>
+          <button type="button" data-trent="listing.askFresh" data-edit-ask="" className="ds-btn ds-btn-line" disabled={busy} onClick={() => { setError(''); setNote(''); if (isSampleApplicant(applicant)) { setSampleLine(SAMPLE_LINES.fresh); return; } setSheet(true); }}>{EDIT_COPY.ask}</button>
         </div>
       ) : null}
       {note ? <p role="status" data-edit-asked="" style={{ ...line, color: C.ink, marginTop: 'var(--s-2)' }}>{noWidow(note)}</p> : null}
       {error ? <p role="alert" data-edit-error="" style={{ ...line, color: C.danger, marginTop: 'var(--s-2)' }}>{noWidow(error)}</p> : null}
 
+      {/* A sample applicant (lib/onboarding) has nobody to email: the button says so, and no confirm opens. */}
+      <SampleNote line={sampleLine} onClose={() => setSampleLine('')} />
       <Sheet open={sheet} onClose={() => { if (!busy) setSheet(false); }} role="alertdialog" label={EDIT_COPY.sheetTitle(who)} busy={busy} maxWidth={480}>
         <div data-edit-sheet="" style={{ padding: '4px 20px 20px' }}>
           <h3 data-sheet-drag="" style={{ fontSize: 18, fontWeight: 800, color: C.ink, letterSpacing: '-0.015em', marginBottom: 8, textWrap: 'balance' }}>{noWidow(EDIT_COPY.sheetTitle(who))}</h3>

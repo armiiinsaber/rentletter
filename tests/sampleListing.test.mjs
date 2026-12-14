@@ -163,8 +163,50 @@ test('sample data can never email anyone: no applicant has an address, and every
         assert.equal(s.resend.sent.length, 0, `${name}: nothing was sent`);
       }
     }
-    assert.equal((await route('listings/send-report', { listingId: made.id })).code, 400, 'the report has no landlord to go to');
+    assert.equal((await route('listings/send-report', { listingId: made.id })).code, 409, 'the report is refused as a sample');
     assert.equal(s.resend.sent.length, 0); assert.equal((s.db.tables.report_snapshots || []).length, 0, 'and no report page was made that could be shared');
+  } finally { s.restore(); }
+});
+
+test('the server refuses the sample outright: no report sent or shared, no apply link, no real application added, never marked leased, never checked', async () => {
+  const s = up();
+  try {
+    const made = await SAMPLE.ensureSample(s.db, s.me);
+    // Even with everything a real send would need: a landlord's address, a signing name, credits and a consent.
+    await s.db.from('listings').update({ landlord_email: 'owner@mail.ca', landlord_name: 'An Owner' }).eq('id', made.id);
+    s.me.report_signature = 'Sarah Chen'; s.me.full_name = 'Sarah Chen';
+    await C.grantCredits(s.db, { profileId: USER.id, amount: 5, days: 90 });
+    const list = await fetchListingApplicants(s.db, made.id);
+    await giveConsent(s.db, list[0].application.id);
+    const before = JSON.stringify([s.db.tables.listings.find((l) => l.id === made.id), s.db.tables.listing_applicants.filter((k) => k.listing_id === made.id), s.db.tables.credit_ledger]);
+    const get = async (name, query) => { const h = (await import(`../pages/api/${name}.js`)).default; const res = fakeRes(); await h(fakeReq({ method: 'GET', query }), res); return res; };
+    for (const [what, r, line] of [
+      ['send-report', await route('listings/send-report', { listingId: made.id }), D.SAMPLE_LINES.send],
+      ['report-text', await route('listings/report-text', { listingId: made.id }), D.SAMPLE_LINES.send],
+      ['report-pdf', await get('listings/report-pdf', { listingId: made.id }), D.SAMPLE_LINES.send],
+      ['invite', await route('listings/invite', { listingId: made.id }), D.SAMPLE_LINES.share],
+      ['invite, a new link', await route('listings/invite', { listingId: made.id, regenerate: true }), D.SAMPLE_LINES.share],
+      ['add-applicant', await route('listings/add-applicant', { listingId: made.id, applicationNumber: 'RL-2026-TEST-A1A1' }), D.SAMPLE_LINES.add],
+      ['status, leased', await route('listings/status', { listingId: made.id, status: 'rented', rentedLinkId: list[0].linkId, notify: true }), D.SAMPLE_LINES.leased],
+      ['status, closed', await route('listings/status', { listingId: made.id, status: 'closed' }), D.SAMPLE_LINES.leased],
+      ['verification/request', await route('verification/request', { linkId: list[0].linkId }), D.SAMPLE_LINES.check],
+    ]) {
+      assert.equal(r.code, 409, `${what}: refused`); assert.deepEqual(r.body, { error: line, code: 'sample' }, `${what}: with the plain line`);
+    }
+    assert.equal(s.resend.sent.length, 0, 'nothing was sent to anyone');
+    assert.equal((s.db.tables.report_snapshots || []).length, 0, 'no report page exists to share');
+    assert.equal(s.db.tables.verification_checks.length, 0); assert.equal((await C.creditSummary(s.db, USER.id)).balance, 5, 'no credit moved');
+    assert.equal(JSON.stringify([s.db.tables.listings.find((l) => l.id === made.id), s.db.tables.listing_applicants.filter((k) => k.listing_id === made.id), s.db.tables.credit_ledger]), before, 'and the sample is exactly as it was: no link, not leased, nobody added');
+    // A real listing of the same realtor is refused nothing.
+    assert.equal((await route('listings/invite', { listingId: 'L2' })).code, 200);
+    assert.deepEqual(D.sampleRefusal('send'), { status: 409, body: { error: D.SAMPLE_LINES.send, code: 'sample' } });
+    // Each refusal comes before the route does anything else with the listing.
+    for (const [file, after] of [['listings/send-report', 'ctx.active.length === 0'], ['listings/report-text', 'ctx.active.length === 0'], ['listings/report-pdf', 'ctx.active.length === 0'], ['listings/invite', 'crypto.'], ['listings/add-applicant', 'archivedById('], ['listings/status', 'let winner = null;'], ['verification/request', 'await requestCheck(']]) {
+      const src = code(`pages/api/${file}.js`); const at = src.indexOf('if (isSampleListing(');
+      assert.ok(at > 0 && at < src.indexOf(after, src.indexOf('export default')), `${file}: the sample is refused before ${after}`);
+    }
+    // The edit check's own button says it is a sample, and opens no confirm.
+    assert.match(read('components/documentCheck/EditCheck.js'), /if \(isSampleApplicant\(applicant\)\) \{ setSampleLine\(SAMPLE_LINES\.fresh\); return; \} setSheet\(true\);/);
   } finally { s.restore(); }
 });
 
@@ -297,6 +339,7 @@ test('the tag: Sample on the listing, every applicant and every report, in a sty
   for (const k of ['send', 'share', 'check', 'fresh', 'leased', 'add']) { assert.match(D.SAMPLE_LINES[k], /^This is (the sample listing|a sample applicant), so /); assert.doesNotMatch(D.SAMPLE_LINES[k], /[—–]| - |Ontario|\bBC\b/); }
   assert.match(view, /if \(sample\) \{ setSampleNote\(SAMPLE_LINES\.send\); return; \}\n    setPdfBusy/); assert.match(view, /if \(sample\) \{ setSampleNote\(SAMPLE_LINES\.send\); return; \}\n    setTextBusy/);
   assert.match(view, /onClick=\{\(\) => setSampleNote\(SAMPLE_LINES\.share\)\} data-sample-share=""/);
+  assert.match(view, /const getInvite = async \(regenerate = false\) => \{\n    if \(sample\) \{ setSampleNote\(SAMPLE_LINES\.share\); return; \}/, 'no button of the page makes the sample an apply link');
   assert.match(read('components/dashboard/HomeView.js'), /onSample=\{\(kind\) => setSampleNote\(SAMPLE_LINES\[kind\] \|\| ''\)\}/);
 });
 

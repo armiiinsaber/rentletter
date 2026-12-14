@@ -154,6 +154,22 @@ async function walk(engine, launch, tag) {
       assert.ok(flat(await page.locator('[data-sample-line]').innerText()).includes(line), `${tag}: ${name} says it is a sample`);
       await page.locator('[data-sample-ok]').click(); await page.locator('[data-sample-note]').waitFor({ state: 'detached', timeout: 30000 });
     }
+    // The second applicant's credit report looks edited: Ask for a fresh download says it is a sample, and opens no confirm.
+    await page.locator('[data-ranked-list] .lv-head').nth(1).click();
+    await page.locator('[data-edit-check="looks_edited"]').waitFor({ timeout: 60000 });
+    const ask = page.locator('[data-edit-ask]'); await ask.scrollIntoViewIfNeeded();
+    await T.isButton(ask, `${tag}: Ask for a fresh download`);
+    await ask.click();
+    await page.locator('[data-sample-note]').waitFor({ timeout: 30000 });
+    assert.equal(flat(await page.locator('[data-sample-line]').innerText()), 'This is a sample applicant, so nobody is emailed.');
+    assert.equal(await page.locator('[data-edit-sheet], [data-edit-confirm]').count(), 0, `${tag}: no confirm opens`);
+    await page.locator('[data-sample-ok]').click(); await page.locator('[data-sample-note]').waitFor({ state: 'detached', timeout: 30000 });
+    // And asked directly, past the page, the server refuses each one for the sample.
+    for (const [path, body] of [['/api/listings/send-report', { listingId: sample.id }], ['/api/listings/report-text', { listingId: sample.id }], ['/api/listings/invite', { listingId: sample.id }], ['/api/listings/status', { listingId: sample.id, status: 'rented' }]]) {
+      const r = await me.ctx.request.post(`${BASE}${path}`, { data: body }); const j = await r.json();
+      assert.deepEqual([r.status(), j.code], [409, 'sample'], `${tag}: ${path} refuses the sample`);
+    }
+    assert.equal((await me.ctx.request.get(`${BASE}/api/listings/report-pdf?listingId=${sample.id}`)).status(), 409, `${tag}: and so does the report's PDF`);
     assert.deepEqual(called, [], `${tag}: the browser called no route that sends, shares or spends`);
     assert.equal((await T.rows('credit_ledger')).filter((r) => r.profile_id === me0.id).length, 0, `${tag}: no credit moved`);
     assert.equal((await T.fake('/__fake/verification')).checks.length, 0, `${tag}: and no check is in the founder's queue`);

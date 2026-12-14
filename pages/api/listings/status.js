@@ -29,6 +29,7 @@ import { partyRecipients } from '../../../lib/partyStore';
 import { ACTOR_TYPE, LISTING_STATE, APPLICATION_STATE, isLegacyRented, isLegacyActive, listingStateFromLegacy, listingStateOf, applicationStateOf, rentedCascade, reopenCascade, isTransitionError } from '../../../lib/application-state';
 import { transitionListing, transitionApplications, refusal, listingRefusal } from '../../../lib/applicationTransitions';
 import { realtorUser } from '../../../lib/realtorSession';
+import { isSampleListing, sampleRefusal } from '../../../lib/onboarding/sampleData';
 
 const siteBase = () => (process.env.NEXT_PUBLIC_SITE_URL || 'https://rentletter.ca').replace(/\/+$/, '');
 
@@ -51,6 +52,8 @@ export default async function handler(req, res) {
     // Explicit ownership: the listing row must carry profile_id === user.id.
     const listing = await ownedListing(admin, listingId, user.id);
     if (!listing) return res.status(listing === null ? 404 : 403).json({ error: listing === null ? 'Listing not found.' : 'Not your listing.' });
+    // The sample listing (lib/onboarding) is never marked leased: refused here, before anything else is done.
+    if (isSampleListing(listing)) { const no = sampleRefusal('leased'); return res.status(no.status).json(no.body); }
 
     let winner = null;
     if (isLegacyRented(status) && rentedLinkId) {

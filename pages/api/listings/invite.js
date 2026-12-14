@@ -14,6 +14,7 @@ import { requireEntitlement } from '../../../lib/requireEntitlement';
 import { newShortCode, isShortCode, shortKey, shortUrl, INVITE_TTL } from '../../../lib/shortLink';
 import { displayAddress, displayLabel } from '../../../lib/listingAddress';
 import { realtorUser } from '../../../lib/realtorSession';
+import { isSampleListing, sampleRefusal } from '../../../lib/onboarding/sampleData';
 
 function kvBase() {
   return (process.env.KV_REST_API_URL || '').replace(/\/+$/, '');
@@ -39,6 +40,8 @@ export default async function handler(req, res) {
     .eq('id', listingId)
     .single();
   if (listErr || !listing) return res.status(404).json({ error: 'Listing not found.' });
+  // The sample listing (lib/onboarding) is never given an apply link: refused here, before anything else is done.
+  if (isSampleListing(listing)) { const no = sampleRefusal('share'); return res.status(no.status).json(no.body); }
 
   // Realtor profile for co-branding on the apply page.
   const { data: profile } = await supabase
