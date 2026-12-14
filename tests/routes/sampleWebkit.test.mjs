@@ -96,8 +96,9 @@ async function walk(engine, launch, tag) {
     assert.equal(me0.sample_state, 'seeded');
     const sample = (await T.rows('listings')).find((l) => l.profile_id === me0.id && l.is_sample);
     assert.ok(sample && !sample.invite_token, `${tag}: the sample has no apply link`);
-    const apps = (await T.rows('applications')).filter((a) => a.is_sample);
-    assert.ok(apps.length >= 3 && apps.every((a) => a.email === null && a.owner_token === null), `${tag}: no sample applicant has an email address`);
+    const mineLinks = (await T.rows('listing_applicants')).filter((k) => k.listing_id === sample.id).map((k) => k.application_id);
+    const apps = (await T.rows('applications')).filter((a) => mineLinks.includes(a.id));
+    assert.ok(apps.length === 3 && apps.every((a) => a.is_sample === true) && apps.every((a) => a.email === null && a.owner_token === null), `${tag}: no sample applicant has an email address`);
     if (tag === 'wk') await shot(page, 'sample-dashboard-wk-390');
     // The card's share button says it is a sample, and copies nothing.
     await card.locator('[data-sample-share]').click();
@@ -111,7 +112,7 @@ async function walk(engine, launch, tag) {
 
     // ── 2. Its page ──
     walkStep(`${tag}: the sample listing's page`);
-    for (const w of [320, 390, 1440]) {
+    for (const w of [320, 390, 1440, 1920]) {
       const c = await T.context(browser, w); await T.signedIn(c, me.token); const p = await c.newPage(); watch(p);
       await T.open(p, `/listing/${sample.id}`); await p.locator('[data-ranked-list]').waitFor({ timeout: 60000 }); await T.settle(p);
       assert.deepEqual((await p.locator('[data-ranked-list] .lv-name-row').allTextContents()).map(flat), ['Jordan SampleSample', 'Casey ExampleSample', 'Riley PlaceholderSample'], `${tag} ${w}: three applicants, strongest first, each tagged`);

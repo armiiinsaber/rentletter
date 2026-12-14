@@ -290,6 +290,58 @@ editing, at no cost to anyone, and the realtor sees the answer on the applicant
 - It has not been proved on real Equifax and TransUnion downloads. Until it
   has, treat a result as a prompt to look, never as a finding.
 
+## Pilot links, the sample listing, the tour and the screening question
+
+What a new realtor meets (`lib/pilot`, `lib/onboarding`, `pages/pilot`, `pages/api/pilot`,
+`pages/api/onboarding`, `components/onboarding`, `db/039-pilot-onboarding.sql`).
+
+- A pilot link is `/pilot/<company slug>-<four random characters>` (`lib/pilot/code.js`,
+  the shape in `lib/pilot/shape.js` and in the database). The founder makes one on the Checks
+  tab (`components/onboarding/PilotLinks.js`, `/api/pilot/links`, `requireAdmin`): credits,
+  days and how many may sign up. The page sets an http only cookie and its button carries the
+  code to the sign up, which keeps it in the new account's own details.
+- The grant is made by the database alone (`redeem_pilot_link`), on the dashboard's first load
+  for a new account, or whenever the cookie is there: one ledger row, actor system, with
+  `pilot_link_id` and the link's expiry, one an account a link, inside the link's limit. An
+  unknown, switched off or full code grants nothing and says one plain line. Never grant a
+  pilot's credits anywhere else.
+- The founder has no bell. A pilot sign up sends one email (`VERIFICATION_EMAIL_TO`,
+  `KPI_EMAIL_TO` when unset), and the link's sign ups read New until its details are opened.
+- Every new realtor account starts with one sample listing (`lib/onboarding/sample.js`
+  ensureSample, claimed on the account's row so it is made once). An account from before
+  db/039 has none unless the founder adds one on the Checks tab. Removed with Remove sample
+  listing, after its confirm, it never comes back on its own.
+- Sample rows carry `is_sample`, which never changes on a row. Everything in the sample is
+  synthetic: no applicant has an email address, the files are made by
+  `lib/onboarding/sampleFiles.js` and say Sample, and the edit check runs on them for real.
+  The finished Rentletter check its strongest applicant shows is made on the page
+  (`lib/onboarding/sampleData.js` sampleCheck) and is never a row: a sample never spends a
+  credit and never enters the Checks queue, and the database refuses a check of one.
+- A sample is tagged Sample on the listing, every applicant and its report
+  (`components/onboarding/SampleTag.js`): dashed, square cornered, quiet ink, in a spot of its
+  own. Never red, never a pill, never on ink, never with a tick or an icon, never in the place
+  of a verified label, of Employer confirmed or of Confirmed by Rentletter.
+- A sample is never sent, shared or counted. Its send and share buttons say plainly that it is
+  a sample, and every metrics reader leaves it out by the mark (`lib/kpis.js` isSampleListing,
+  `lib/kpiStore.js`, `lib/adminData.js`). A new reader of listings or applications for the
+  founder must leave it out too.
+- The first run tour (`components/onboarding/Tour.js`, steps in `lib/onboarding/tour.js`) is
+  offered once on the dashboard and kept on the account (`profiles.tour_seen_at`); Replay tour
+  is in the command menu. Its card sits in the page beside the part it points at, never over
+  it, with no motion. It only ever opens the sample listing and a sample applicant, never a
+  real one; with no sample it shows the credits and ends on Create your first listing. It is
+  separate from Trent: nothing of it is registered with Trent, and its buttons and Remove
+  sample listing are on `NEVER_PRESS`.
+- The screening question is asked once, before a new account's dashboard
+  (`components/onboarding/ScreeningStep.js`, shown by `pages/dashboard.js`), and is optional.
+- The comparison card comes from `lib/onboarding/compare.js` alone. A competitor's card shows
+  only when its entry is verified, has a checked on date and a source for every claim; every
+  entry ships with `verified: false` and only the owner fills one in and verifies it. Never
+  write a claim about another tool anywhere else, and never set an entry verified.
+- Before `db/039-pilot-onboarding.sql` has run nothing of this shows and the server logs one
+  line (`lib/pilot/store.js`, `lib/onboarding/store.js`).
+- New copy here never names a province.
+
 ## Trent (the voice helper)
 
 Trent is the Door drawn as a character (`components/trent`, `lib/trent`,

@@ -4,7 +4,7 @@
 //   1. the founder makes a link on the Checks tab: the company, 100 credits, 90 days and 5 sign
 //      ups unless typed otherwise; the link is /pilot/<slug>-<four characters>, copied with a
 //      real button
-//   2. the page at 320, 390 and 1440: the company, one plain line from the link's own numbers and
+//   2. the page at 320, 390, 1440 and 1920: the company, one plain line from the link's own numbers and
 //      one real button, Start your pilot, with no line broken to one word
 //   3. a realtor signs up through it: the code is carried to the sign up, and on the first
 //      dashboard the account holds 100 credits from one ledger row made by system with the link
@@ -93,7 +93,7 @@ async function walk(engine, launch, tag) {
 
     // ── 2. The page, at 320, 390 and on a desktop ──
     walkStep(`${tag}: the pilot page`);
-    for (const w of [320, 390, 1440]) {
+    for (const w of [320, 390, 1440, 1920]) {
       const c = await T.context(browser, w); const p = await c.newPage(); watch(p);
       await T.open(p, `/pilot/${code}`); await p.locator('[data-pilot-start]').waitFor({ timeout: 60000 });
       assert.equal(flat(await p.locator('[data-pilot-company]').innerText()), company, `${tag} ${w}: the company's name`);
@@ -186,7 +186,7 @@ async function walk(engine, launch, tag) {
     await T.open(fp, '/dashboard'); await fp.locator('[data-pilot-note="granted"]').waitFor({ timeout: 60000 });
     assert.match(flat(await fp.locator('[data-credit-line]').innerText()), /^25 Rentletter checks left\./, `${tag}: the link's own credits`);
     await first.ctx.close();
-    for (const w of [320, 390, 1440]) {
+    for (const w of [320, 390, 1440, 1920]) {
       const c = await T.context(browser, w); const p = await c.newPage(); watch(p);
       await T.open(p, `/pilot/${small.code}`); await p.locator('[data-pilot-page="inactive"]').waitFor({ timeout: 60000 });
       assert.equal(flat(await p.locator('h1').innerText()), 'This pilot link is no longer active.', `${tag} ${w}: a full link says one plain line`);

@@ -83,6 +83,7 @@ export const LANES = Object.freeze({
     'verifyOfficeWebkit',
     'editCheckFreshWebkit',
     'sampleWebkit',
+    'screeningWebkit',
   ]),
   c: Object.freeze([
     'trentWebkit', 'addressMapWebkit', 'photosFirstWebkit', 'accountsApplyWebkit', 'reconsiderWebkit',
