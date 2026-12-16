@@ -242,6 +242,10 @@ async function walk(engine, launch, tag) {
     const order = await page.evaluate(() => { const top = (s) => document.querySelector(s).getBoundingClientRect().top; return top('#checklist-J1') < top('[data-rentletter-result]'); });
     assert.equal(order, true, `${tag}: under the checklist, never inside it`);
     assert.equal(await page.locator('#checklist-J1 [data-rentletter-result], #checklist-J1 [data-rentletter-check]').count(), 0);
+    // Inside the card's Verification section, in the first place, over Document matching; the
+    // section's own heading is not put on the result, which stays headed Confirmed by Rentletter.
+    const placed = await page.evaluate(() => { const s = document.querySelector('#applicant-J1-body [data-verification]'); const r = s && s.querySelector('[data-rentletter-result]'); const top = (el) => el.getBoundingClientRect().top; const items = s ? [...s.querySelectorAll('[data-verification-item]')].filter((el) => el.getBoundingClientRect().height > 0).sort((x, y) => top(x) - top(y)).map((el) => el.getAttribute('data-verification-item')) : []; return { inSection: !!r, heading: s ? s.querySelector('[data-verification-heading]').textContent.trim() : '', first: items[0], matchingAfter: items.indexOf('matching') > items.indexOf('rentletter'), resultSaysVerification: r ? /\bVerification\b|\bverified\b/i.test(r.textContent) : null }; });
+    assert.deepEqual(placed, { inSection: true, heading: 'Verification', first: 'rentletter', matchingAfter: true, resultSaysVerification: false }, `${tag}: the finished check is the first item of Verification`);
     assert.deepEqual(await lines(page, ['rentletter']), [], `${tag}: the result at 1440`);
     await shot(page, `result-${tag}`);
     // The bell: one more to do, and a line in History.

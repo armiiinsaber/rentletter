@@ -64,6 +64,12 @@
 // (tests/routes/nameBirthWebkit.test.mjs, port 3217, about 17s in WebKit and 47s in Chrome). With
 // it in lane c the lanes measured 707s, 709s and 742s in WebKit and 742s, 765s and 810s in Chrome
 // (2026-12-14), lane c the longest by 68s in Chrome, so it runs in lane a, the shortest in both.
+// tour-story-prescreen added two walks: Before you apply (tests/routes/prescreenWebkit.test.mjs,
+// port 3222, about 24s in WebKit and 112s in Chrome) in lane c, and the Verification section on a
+// real applicant (verificationWebkit, port 3223, about 14s and 73s) in lane b. With them the lanes
+// measured 740s, 755s and 752s in WebKit and 805s, 861s and 915s in Chrome (2026-12-16), lane c
+// the longest by 110s in Chrome, so the edit check's photo walk (about 11s and 40s) and the
+// reconsider walk (about 21s and 23s) moved from lane c to lane a, the shortest in both.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
@@ -73,6 +79,7 @@ export const LANES = Object.freeze({
     'editCheckCleanWebkit',
     'nameBirthWebkit',
     'pilotWebkit',
+    'editCheckPhotoWebkit', 'reconsiderWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
@@ -84,14 +91,15 @@ export const LANES = Object.freeze({
     'editCheckFreshWebkit',
     'sampleWebkit',
     'screeningWebkit',
+    'verificationWebkit',
   ]),
   c: Object.freeze([
-    'trentWebkit', 'addressMapWebkit', 'photosFirstWebkit', 'accountsApplyWebkit', 'reconsiderWebkit',
+    'trentWebkit', 'addressMapWebkit', 'photosFirstWebkit', 'accountsApplyWebkit',
     'phoneShellWebkit', 'docZoomWebkit', 'feedbackWebkit', 'feedbackTenantWebkit', 'photosWebkit',
     'tenantPolishWebkit',
     'verifyTenantWebkit',
-    'editCheckPhotoWebkit',
     'tourWebkit',
+    'prescreenWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

@@ -6,6 +6,7 @@
 import { atRest } from './atRest.mjs';
 import { pickDob } from './dob.mjs';
 import { fillName } from './names.mjs';
+import { passPrescreen } from './prescreen.mjs';
 
 export const APPLY = '/apply/demo0000000000000001';
 const tapButton = async (p, re) => { const l = p.getByRole('button', { name: re }).first(); await l.scrollIntoViewIfNeeded(); await l.click(); await atRest(p, { within: 500 }); };
@@ -13,7 +14,7 @@ const openDetails = async (p) => { if (!(await p.getByRole('button', { name: /De
 const openListing = async (p) => { await p.goto('/demo/dashboard?listing=demo-carlaw'); await atRest(p, { within: 1200 }); };
 const expand = async (p, name) => { await p.locator('[role=button][aria-controls]').filter({ hasText: name }).first().click(); await atRest(p, { within: 700 }); };
 const applyTo = async (p, step) => {
-  await p.goto(APPLY); await atRest(p, { afterIdle: 0 }); await p.getByLabel('Email').waitFor({ timeout: 20000 });
+  await p.goto(APPLY); await atRest(p, { afterIdle: 0 }); await passPrescreen(p, { wait: 20000 }); await p.getByLabel('Email').waitFor({ timeout: 20000 });
   const fill = [
     async () => { await p.getByLabel('Email').fill('priya@example.com'); },
     async () => { await fillName(p, 'Priya Sharma'); await pickDob(p, '1994-08-14'); await p.getByLabel('Phone').fill('4165550142'); },

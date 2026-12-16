@@ -41,7 +41,7 @@ const up = ({ on = true, fresh = true } = {}) => {
 };
 const sampleOf = (s) => ({ listings: s.db.tables.listings.filter((l) => l.is_sample === true), apps: s.db.tables.applications.filter((a) => a.is_sample === true) });
 
-test('a new account starts with one sample listing: three applicants of different strength, their documents, an edit check on each credit report', async () => {
+test('a new account starts with one sample listing that tells a story: first on paper holds the report that looks edited, second holds the clean one, third is the lighter application', async () => {
   const s = up();
   try {
     const before = { listings: s.db.tables.listings.length, apps: s.db.tables.applications.length, links: s.db.tables.listing_applicants.length };
@@ -63,7 +63,9 @@ test('a new account starts with one sample listing: three applicants of differen
     assert.ok(list.every((a) => !('fit' in a) || true) && list.every((a) => a.application.owner_token === undefined), 'no owner token reaches the realtor side');
     // Documents: real files in the realtor's own folder of the private bucket, each viewable.
     const docs = s.db.tables.applicant_documents.filter((d) => list.some((a) => a.linkId === d.listing_applicant_id));
-    assert.deepEqual(docs.map((d) => d.kind).sort(), ['credit report', 'credit report', 'employment letter', 'pay stub', 'pay stub', 'pay stub']);
+    assert.deepEqual(docs.map((d) => d.kind).sort(), ['credit report', 'credit report', 'employment letter', 'employment letter', 'pay stub', 'pay stub', 'pay stub']);
+    const kindsOf = (a) => docs.filter((d) => d.listing_applicant_id === a.linkId).map((d) => d.kind).sort();
+    assert.deepEqual(ranked.map(kindsOf), [['credit report', 'employment letter', 'pay stub'], ['credit report', 'employment letter', 'pay stub'], ['pay stub']], 'the third applicant\'s gaps are real: a pay stub and nothing else');
     for (const d of docs) {
       assert.equal(d.profile_id, USER.id); assert.equal(d.mime, 'application/pdf'); assert.ok(d.storage_path.startsWith(`${USER.id}/${d.listing_applicant_id}/`));
       const held = s.db.objects['applicant-documents'][d.storage_path]; assert.ok(held, 'the file is in the bucket');
@@ -74,7 +76,19 @@ test('a new account starts with one sample listing: three applicants of differen
     assert.deepEqual(checks.map((c) => c.result).sort(), ['looks_edited', 'no_signs']);
     assert.deepEqual(checks.find((c) => c.result === 'looks_edited').reasons, ['saved_again']);
     assert.ok(checks.every((c) => c.profile_id === USER.id && docs.some((d) => d.id === c.document_id) && c.mismatch == null));
-    assert.equal(ranked[0].linkId, checks.find((c) => c.result === 'no_signs').link_id, 'the strongest applicant holds the clean report');
+    // The story: the applicant who ranks first holds the report that looks edited, the second the
+    // clean one, and the third has no credit report at all.
+    assert.equal(ranked[0].linkId, checks.find((c) => c.result === 'looks_edited').link_id, 'first on paper holds the report that looks edited');
+    assert.equal(ranked[1].linkId, checks.find((c) => c.result === 'no_signs').link_id, 'the second holds the clean report');
+    assert.ok(!checks.some((c) => c.link_id === ranked[2].linkId), 'the third has none');
+    assert.equal(ranked[0].application.full_name, D.SAMPLE_EDITED_NAME); assert.equal(ranked[1].application.full_name, D.SAMPLE_CHECK_NAME);
+    // The edit check never moves a rank: with every check taken away, Fit and the order are the same.
+    const fits = list.map((a) => [a.application.full_name, a.application.fit.scoreExact]);
+    s.db.tables.document_checks = [];
+    const bare = await attachDocVerifications(s.db, made.id, await fetchListingApplicants(s.db, made.id));
+    assert.deepEqual(bare.map((a) => [a.application.full_name, a.application.fit.scoreExact]), fits, 'the same Fit with no edit check at all');
+    s.db.tables.document_checks = checks;
+    for (const f of ['lib/fitScore.js', 'lib/supabaseBridge.js']) assert.doesNotMatch(code(f), /document_checks|documentCheck|looks_edited/, `${f} reads nothing of the edit check`);
     // A second load, and two at once, make nothing more.
     assert.equal(await SAMPLE.ensureSample(s.db, s.me), null);
     s.me.sample_state = 'seeded'; assert.equal(await SAMPLE.ensureSample(s.db, s.me), null);
@@ -228,7 +242,7 @@ test('sample data never spends a credit and never enters the Checks queue', asyn
     assert.deepEqual((await openChecks(s.db)).checks, [], 'the founder\'s queue is empty');
     // The seed itself wrote nothing to the ledger, the checks, the consents it did not ask for, or the timeline.
     assert.doesNotMatch(code('lib/onboarding/sample.js'), /credit_ledger|verification_|recordEvent|emails\.send|Resend/);
-    // The finished check the strongest sample applicant shows is made on the page, never stored,
+    // The finished check the second sample applicant shows is made on the page, never stored,
     // and is exactly what a realtor reads of a real one.
     const now = Date.parse('2026-12-14T15:00:00Z');
     const shown = D.sampleCheck(now);
@@ -236,7 +250,7 @@ test('sample data never spends a credit and never enters the Checks queue', asyn
     const answers = shown.parties.flatMap((p) => p.answers.map((a) => ({ check_id: check.id, party: p.party, question: a.key, answer: { Yes: 'yes', 'Full time': 'full_time' }[a.answer] || a.answer })));
     const attempts = ['employer', 'landlord'].map((party) => ({ check_id: check.id, party, outcome: 'reached', attempted_at: check.finished_at }));
     assert.deepEqual(shown, checkForRealtor(check, answers, attempts), 'the same shape, built from the same parts');
-    assert.equal(shown.status, 'done'); assert.equal(D.SAMPLE_CHECK_NAME, 'Jordan Sample');
+    assert.equal(shown.status, 'done'); assert.equal(D.SAMPLE_CHECK_NAME, 'Casey Example'); assert.equal(D.SAMPLE_EDITED_NAME, 'Jordan Sample');
     assert.doesNotMatch(JSON.stringify(shown), /\$|\bsalary\b|\bincome\b|pay stub|letter/i, 'no amount, no kind of income and no document type in it');
   } finally { console.error = err; s.restore(); }
 });
@@ -307,11 +321,19 @@ test('everything of the sample is synthetic, and every file says so', async () =
       assert.equal(bytes.subarray(0, 5).toString('latin1'), '%PDF-'); assert.ok(bytes.length > 800 && bytes.length < 20000);
     }
   }
-  // The two credit reports, read by the real edit check: one clean, one saved over by an editor.
-  const [clean, edited] = [people[0], people[1]].map((p) => p.files.find((f) => f.kind === 'credit report'));
+  // The two credit reports, read by the real edit check: the first applicant's was saved over by
+  // an editor, the second's is clean.
+  const [edited, clean] = [people[0], people[1]].map((p) => p.files.find((f) => f.kind === 'credit report'));
   assert.equal(clean.input.edited, false); assert.equal(edited.input.edited, true);
+  assert.equal(people[2].files.some((f) => f.kind === 'credit report'), false, 'the third applicant sent none');
   const ask = async (f, p) => checkCreditReport({ bytes: await F[f.maker](f.input), mime: 'application/pdf', applicant: { name: p.application.full_name, address: p.application.prev_address }, read: { name: p.application.full_name, reportDate: f.input.reportDate, addressMatches: true }, now: new Date(now) });
-  assert.equal((await ask(clean, people[0])).result, 'no_signs'); assert.equal((await ask(edited, people[1])).result, 'looks_edited');
+  const [cleanAnswer, editedAnswer] = [await ask(clean, people[1]), await ask(edited, people[0])];
+  assert.equal(cleanAnswer.result, 'no_signs'); assert.equal(editedAnswer.result, 'looks_edited');
+  // The edited sample report is the edited test report's own recipe (tests/fixtures/creditReports/
+  // resaved.pdf: a report saved again by an editor), made with the sample's synthetic name so the
+  // app can make it where no test file ships. The edit check gives both the same answer.
+  const fixture = await checkCreditReport({ bytes: readFileSync(new URL('./fixtures/creditReports/resaved.pdf', import.meta.url)), mime: 'application/pdf', applicant: { name: '', address: '' }, read: null, now: new Date(now) });
+  assert.equal(fixture.result, 'looks_edited'); assert.deepEqual(editedAnswer.reasons, fixture.reasons); assert.deepEqual(editedAnswer.reasons, ['saved_again']);
   assert.equal(F.SAMPLE_BUREAU, 'Sample Bureau');
   const files = read('lib/onboarding/sampleFiles.js');
   assert.equal((files.match(/Sample document\. Not a real person/g) || []).length, 3, 'each of the three kinds of file says it is a sample');

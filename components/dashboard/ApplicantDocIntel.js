@@ -1,5 +1,9 @@
 // components/dashboard/ApplicantDocIntel.js
-// The document panel under the checklist: "Documents" over its facts as pills ("4 read", "income
+// Document matching, the second item of the open card's Verification section
+// (components/verification/VerificationSection.js), under its own label. With no documents read
+// yet it says so in one plain line, with Add documents, a real button that opens the realtor's own
+// upload in the fold below.
+// The document panel: "Documents" over its facts as pills ("4 read", "income
 // and employer on the letter"), with Send again while a request waits, the Documents held list, and a 44px fold
 // "What the documents say" (closed by default) holding the comparison rows in the checklist's
 // words, the documents read, the realtor's own upload (up to 6 files, one request per file, one
@@ -17,6 +21,7 @@ import { RETENTION_DAYS, daysUntil } from '../../lib/documentRetention';
 import { Pending } from '../brand/Loader';
 import { useProvince } from './RealtorClock';
 import { formatListingDate, MEDIUM_DATE } from '../../lib/dates';
+import { VERIFICATION_COPY, VerificationLabel, VerificationIdle } from '../verification/VerificationSection';
 
 const MAX = 6;
 const OK_MIME = ['image/jpeg', 'image/png', 'application/pdf'];
@@ -276,9 +281,10 @@ export default function ApplicantDocIntel({ listingId, linkId, applicationId, ap
   const destSolidBtn = { minHeight: 44, background: C.inkFill, color: C.onInk, border: 'none', borderRadius: 'var(--btn-radius)', padding: '0 var(--gap-card)', fontSize: 'var(--t-body-2)', fontWeight: 700, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 'var(--s-1)' };
 
   return (
-    <div style={{ marginTop: 'var(--s-3)', paddingTop: 'var(--s-3)', borderTop: `1px solid ${C.rule}` }}>
+    <div data-verification-item="matching" style={{ marginTop: 'var(--s-4)', paddingTop: 'var(--s-3)', borderTop: `1px solid ${C.rule}` }}>
+      <VerificationLabel>{VERIFICATION_COPY.matching}</VerificationLabel>
       {/* The one line, and Send again while a request waits with nothing arrived. */}
-      <div className="rl-ctrl-row" style={{ minHeight: 44 }}>
+      <div className="rl-ctrl-row" style={{ minHeight: 44, marginTop: 'var(--s-1)' }}>
         <div style={{ flex: '1 1 200px', minWidth: 0 }}>
           <div style={{ fontSize: 'var(--t-body-2)', color: C.ink, fontWeight: 700, lineHeight: 'var(--lh-body)' }}>{docLine.split(' · ')[0]}</div>
           {/* What was read, a line each ("income and employer on pay stubs" is wider than a pill on a phone). */}
@@ -287,6 +293,13 @@ export default function ApplicantDocIntel({ listingId, linkId, applicationId, ap
         {canSendAgain && <button type="button" onClick={sendAgain} disabled={sending} className="ds-btn ds-btn-line"><Pending busy={sending} label="Sending the request again">Send again</Pending></button>}
       </div>
       {sentNote ? <div style={{ fontSize: 'var(--t-body-2)', color: C.inkSoft, lineHeight: 'var(--lh-body)' }}>{sentNote}</div> : null}
+      {/* Not run yet: what it is, and the realtor's own way to start it. */}
+      {!hasReport ? (
+        <div data-matching-idle="">
+          <VerificationIdle kind="matching" style={{ margin: 0 }} />
+          {!open ? <div className="rl-ctrl-row" style={{ marginTop: 'var(--s-2)' }}><button type="button" data-matching-add="" className="ds-btn ds-btn-line" onClick={() => setOpen(true)}>{VERIFICATION_COPY.addDocuments}</button></div> : null}
+        </div>
+      ) : null}
       {edited.edited && (
         <div role="note" style={{ marginTop: 'var(--s-1)', fontSize: 'var(--t-body-2)', color: C.ink, lineHeight: 'var(--lh-body)', textWrap: 'balance' }}>
           Edited after documents: {applicantName ? applicantName.split(' ')[0] : 'the applicant'} updated their profile on {fmtShort(edited.editedAt, province)}, after these documents were read on {fmtShort(edited.analyzedAt, province)}. Read them again if the change matters.

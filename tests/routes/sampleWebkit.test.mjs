@@ -125,14 +125,27 @@ async function walk(engine, launch, tag) {
     await T.open(page, `/listing/${sample.id}`); await page.locator('[data-ranked-list]').waitFor({ timeout: 60000 }); await T.settle(page);
     const fits = (await page.locator('[data-ranked-list] .lv-fit-row').allInnerTexts()).map((t) => Number((flat(t).match(/\d\.\d/) || [0])[0]));
     assert.ok(fits[0] > fits[1] && fits[1] > fits[2], `${tag}: three different strengths, ranked: ${fits.join(', ')}`);
+    // The story: the applicant who ranks first holds the credit report that looks edited, under
+    // Verification, and shows no Rentletter check. The ranking is as it was.
     await page.locator('[data-ranked-list] .lv-head').first().click();
     await page.locator('[data-edit-check]').waitFor({ timeout: 60000 });
-    assert.equal(await page.locator('[data-edit-check]').getAttribute('data-edit-check'), 'no_signs', `${tag}: the edit check on the sample credit report`);
+    assert.equal(await page.locator('[data-edit-check]').getAttribute('data-edit-check'), 'looks_edited', `${tag}: the edit check on the first sample applicant's credit report`);
+    assert.match(flat(await page.locator('[data-edit-check]').innerText()), /Looks edited, ask for a fresh download/);
+    assert.deepEqual((await page.locator('[data-edit-check] [data-edit-reason]').allInnerTexts()).map(flat).length > 0, true, `${tag}: with its reasons in plain words`);
+    assert.equal(await page.locator('[data-verification-sample="edited"] [data-edit-check]').count(), 1, `${tag}: inside the first applicant's Verification section`);
+    assert.equal(await page.locator('[data-sample-check]').count(), 0, `${tag}: the first applicant shows no Rentletter check`);
+    assert.equal(await page.locator('[data-rentletter-request], [data-rentletter-confirm]').count(), 0, `${tag}: and no button asks for a check of a sample applicant`);
+    assert.deepEqual((await page.locator('[data-ranked-list] .lv-name-row').allTextContents()).map(flat), ['Jordan SampleSample', 'Casey ExampleSample', 'Riley PlaceholderSample'], `${tag}: the edit check moved nobody`);
+    // The second: a clean report, and the finished sample Rentletter check, first under Verification.
+    await page.locator('[data-ranked-list] .lv-head').nth(1).click();
+    await page.locator('[data-edit-check="no_signs"]').waitFor({ timeout: 60000 });
     assert.match(flat(await page.locator('[data-edit-check]').innerText()), /No signs of editing found/);
     const check = page.locator('[data-sample-check]'); await check.waitFor({ timeout: 30000 });
     assert.equal(await check.locator('[data-sample-tag]').count(), 1, `${tag}: the sample Rentletter check is tagged`);
     assert.match(flat(await check.locator('[data-rentletter-result]').innerText()), /Confirmed by Rentletter/i);
     assert.equal(await check.locator('[data-rentletter-party]').count(), 2, `${tag}: the employer and the previous landlord, finished`);
+    assert.deepEqual(await page.locator('[data-verification-sample="checked"] [data-verification-item]').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height > 0).map((e) => e.getAttribute('data-verification-item'))), ['rentletter', 'matching', 'edits'], `${tag}: Verification in its order on the second applicant`);
+    assert.equal(flat(await page.locator('[data-verification-sample="checked"] [data-verification-heading]').innerText()), 'Verification');
     assert.equal(await page.locator('[data-rentletter-request], [data-rentletter-confirm]').count(), 0, `${tag}: and no button asks for a check of a sample applicant`);
     assert.match((await page.locator('[data-ranked-list]').innerText()), /Sample file/, `${tag}: its documents are held as sample files`);
     if (tag === 'wk') await shot(page, 'sample-listing-wk-390');
@@ -154,8 +167,8 @@ async function walk(engine, launch, tag) {
       assert.ok(flat(await page.locator('[data-sample-line]').innerText()).includes(line), `${tag}: ${name} says it is a sample`);
       await page.locator('[data-sample-ok]').click(); await page.locator('[data-sample-note]').waitFor({ state: 'detached', timeout: 30000 });
     }
-    // The second applicant's credit report looks edited: Ask for a fresh download says it is a sample, and opens no confirm.
-    await page.locator('[data-ranked-list] .lv-head').nth(1).click();
+    // The first applicant's credit report looks edited: Ask for a fresh download says it is a sample, and opens no confirm.
+    await page.locator('[data-ranked-list] .lv-head').first().click();
     await page.locator('[data-edit-check="looks_edited"]').waitFor({ timeout: 60000 });
     const ask = page.locator('[data-edit-ask]'); await ask.scrollIntoViewIfNeeded();
     await T.isButton(ask, `${tag}: Ask for a fresh download`);

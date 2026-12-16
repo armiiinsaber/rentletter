@@ -24,6 +24,7 @@ import { readPage, pageProblems } from '../helpers/textLines.mjs';
 import { INVITE_TOKEN } from './fixture.mjs';
 import { pickDob } from '../helpers/dob.mjs';
 import { fillName } from '../helpers/names.mjs';
+import { passPrescreen } from '../helpers/prescreen.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 const PORT = 3213; const BASE = process.env.VERIFY_TENANT_BASE || `http://localhost:${PORT}`;
@@ -69,7 +70,7 @@ const next = async (page) => { await page.getByRole('button', { name: 'Continue'
 const stepIs = (page, title) => page.locator('.mp-step').filter({ hasText: title }).waitFor({ timeout: 15000 });
 // The apply form, filled to its last step for one invented person.
 async function toReview(page, { email, name, phone }) {
-  await open(page, `/apply/${INVITE_TOKEN}`); await page.locator('.mp-ink').waitFor({ timeout: 60000 });
+  await open(page, `/apply/${INVITE_TOKEN}`); await page.locator('.mp-ink').waitFor({ timeout: 60000 }); await passPrescreen(page);
   const start = page.getByRole('button', { name: 'Start fresh' }); if (await start.count()) await start.click();
   await page.getByLabel('Email').fill(email); await next(page);
   await fillName(page, name); await pickDob(page, '1990-05-05'); await page.getByLabel('Phone').fill(phone); await next(page);

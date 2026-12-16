@@ -207,6 +207,11 @@ stack.db.failWhen = (q) => {
 // the ones walked. What the file holds in the database is tests/helpers/fakePilot.mjs.
 const { installPilot } = await import('./fakePilot.mjs');
 const pilot = installPilot(stack);
+// TEST ONLY. db/040-prescreen.sql (the tenant's Yes or No to the listing's own terms): until a
+// walk says it has run (GET /__fake/prescreen?on=1, below) the column is not there, so an
+// application is still made and nothing of the answers is kept.
+const { installPrescreen } = await import('./fakePrescreen.mjs');
+const prescreenColumn = installPrescreen(stack);
 // A picture for a seeded photo: a PNG of one colour with a lighter band, w by h (a browser draws a
 // PNG whatever the path says). Seeded photos skip the upload route; a walk that proves the upload
 // sends its own file through the page.
@@ -690,6 +695,14 @@ http.createServer(async (req, res) => {
     if (q.get('on') === '1') pilot.on();
     if (q.get('on') === '0') pilot.off();
     res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ on: pilot.isOn, links: t.pilot_links || [], signups: t.pilot_signups || [] })); return;
+  }
+  // TEST ONLY. GET /__fake/prescreen?on=1 is db/040-prescreen.sql having run; on=0 is a database
+  // from before it. Either way it answers { on, rows }: each application's id and what it holds.
+  if (req.url.startsWith('/__fake/prescreen')) {
+    const q = new URL(req.url, 'http://localhost').searchParams;
+    if (q.get('on') === '1') prescreenColumn.on();
+    if (q.get('on') === '0') prescreenColumn.off();
+    res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ on: prescreenColumn.isOn, rows: (t.applications || []).map((a) => ({ id: a.id, full_name: a.full_name, prescreen: a.prescreen === undefined ? null : a.prescreen })) })); return;
   }
   if (req.url.startsWith('/__fake/checks')) {
     const q = new URL(req.url, 'http://localhost').searchParams;

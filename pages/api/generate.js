@@ -12,6 +12,7 @@ import { ageRuleFor, AGE_ROLE, submittedAge } from '../../lib/applyAge';
 import { inviteArchived, ARCHIVED_REFUSAL } from '../../lib/listingArchive';
 import { applicationPrepay, nameFromForm } from '../../lib/tenantProfile';
 import { consentStamp } from '../../lib/verification/consent';
+import { prescreenStamp } from '../../lib/prescreen';
 
 // The listing's province, for the age rule (lib/applyAge.js): the owning realtor's, from the
 // listings row by invite token, the KV invite record when there is no row. The sandbox listing is
@@ -193,6 +194,8 @@ export default async function handler(req, res) {
     reference2Name, reference2Relationship, reference2Contact,
     // The consent box for a Rentletter check (lib/verification/consent.js): true only when ticked.
     verificationConsent,
+    // Before you apply (lib/prescreen.js): a Yes or a No for each of the listing's own terms.
+    prescreen,
   } = formData;
   // The free text "about yourself" field was removed from every form; the stored shape keeps the
   // key and writes null.
@@ -361,6 +364,11 @@ export default async function handler(req, res) {
       // version and this moment. Null otherwise. Optional: nothing above reads it, and it is
       // recorded against the application's row by /api/verification/consent once there is one.
       verificationConsent: consentStamp(verificationConsent === true),
+      // Before you apply (lib/prescreen.js): the tenant's Yes or No to the listing's own terms, kept
+      // with the invite link they were given under and this moment. Yes and No only: nothing else
+      // of what was sent is kept. Null when the step was not answered. Nothing above reads it, a No
+      // refuses nothing, and it is written to the application's row by the mirror once there is one.
+      prescreen: prescreenStamp(prescreen, inviteToken),
       coverLetter: null, // the cover letter is no longer generated; the key stays, always null
     };
 

@@ -32,6 +32,7 @@ import { walkTools, flat, HOT } from '../helpers/editCheckWalk.mjs';
 import { readPage, pageProblems } from '../helpers/textLines.mjs';
 import { pickDob, dobShown } from '../helpers/dob.mjs';
 import { INVITE_TOKEN } from './fixture.mjs';
+import { passPrescreen } from '../helpers/prescreen.mjs';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 const PORT = 3217; const BASE = process.env.NAME_BIRTH_BASE || `http://localhost:${PORT}`;
@@ -70,7 +71,7 @@ const last = (page) => page.getByLabel(/^Last name/);
 
 // The apply form at its About you step, for a person who has typed nothing yet.
 async function aboutYou(page, email) {
-  await T.open(page, `/apply/${INVITE_TOKEN}`); await page.locator('.mp-ink').waitFor({ timeout: 60000 });
+  await T.open(page, `/apply/${INVITE_TOKEN}`); await page.locator('.mp-ink').waitFor({ timeout: 60000 }); await passPrescreen(page);
   const start = page.getByRole('button', { name: 'Start fresh' }); if (await start.count()) await start.click();
   await page.getByLabel('Email').fill(email); await next(page); await stepIs(page, 'About you');
   await T.settle(page);

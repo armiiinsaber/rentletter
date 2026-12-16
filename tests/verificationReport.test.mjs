@@ -203,3 +203,43 @@ test('Confirmed by Rentletter is never said or drawn as the realtor\'s own confi
   // A check never makes an applicant verified: Fit and the report's verified count never read it.
   for (const p of ['lib/fitScore.js', 'lib/deriveScorecard.js', 'lib/applicantState.js', 'lib/applicantSynthesis.js', 'lib/stateLabels.js', 'lib/listingStateLine.js']) assert.doesNotMatch(src(p), /\.rentletter\b|verification\/(checks|questions|credits|consent)/, `${p} never reads a Rentletter check`);
 });
+
+test('the Verification section: one heading over the Rentletter check, Document matching and Checked for edits, in that order, each keeping its own place', () => {
+  const V = src('components/verification/VerificationSection.js');
+  assert.match(V, /export const VERIFICATION_ORDER = Object\.freeze\(\['rentletter', 'matching', 'edits'\]\);/);
+  assert.match(V, /heading: 'Verification',/); assert.match(V, /matching: 'Document matching',/);
+  assert.match(V, /<h3 id=\{id\} data-verification-heading=""/, 'one heading, a real one');
+  // The section only groups: no tick, no icon, no red, no ink surface and no verified label of its own.
+  assert.doesNotMatch(code('components/verification/VerificationSection.js'), /C\.red|redFill|redText|onRed|C\.inst|inkFill|Icon|Tick|✓|data-verified|Employer confirmed|CONFIRMED_HEADING/);
+  // On the realtor's page: after the screening checklist, where the realtor's own Employer confirmed
+  // lives, and holding the three items in order and nothing of the checklist.
+  const lv = code('components/dashboard/ListingView.js');
+  const open = lv.indexOf('<VerificationSection linkId={a.linkId}'); const close = lv.indexOf('</VerificationSection>');
+  assert.ok(open > 0 && close > open); assert.equal(lv.split('<VerificationSection').length - 1, 1);
+  assert.ok(lv.indexOf('<ScreeningChecklist applicant={a}') < open, 'the realtor\'s own checks stay above it');
+  const inside = lv.slice(open, close);
+  const order = ['<RentletterCheck applicant={a}', '<ApplicantDocIntel', '<EditCheck applicant={a} />'].map((n) => inside.indexOf(n));
+  assert.ok(order.every((i) => i > 0) && order[0] < order[1] && order[1] < order[2], `in order: ${order.join(', ')}`);
+  assert.ok(inside.indexOf('data-sample-check') < inside.indexOf('<ApplicantDocIntel'), 'the sample\'s finished check sits in the first place too');
+  assert.doesNotMatch(inside, /ScreeningChecklist|Employer confirmed|data-verified|SharedProfile|prescreen/, 'nothing else is in it');
+  // Each item marks its own place, and each keeps its own label.
+  assert.match(src('components/verification/RentletterCheck.js'), /data-verification-item="rentletter"/);
+  assert.match(src('components/dashboard/ApplicantDocIntel.js'), /<div data-verification-item="matching"[^>]*>\n\s*<VerificationLabel>\{VERIFICATION_COPY\.matching\}<\/VerificationLabel>/);
+  assert.equal((src('components/documentCheck/EditCheck.js').match(/<div data-edit-(idle=""|check=\{latest\.result\} data-edit-count=\{checks\.length\}) data-verification-item="edits"/g) || []).length, 2, 'with a result and without one');
+  // An item that has not run: one plain line of what it is and how it starts, and a real button where there is an action.
+  const idle = [...V.slice(V.indexOf('idle: Object.freeze({')).matchAll(/^\s+(rentletter|matching): '((?:[^'\\]|\\.)*)',$/gm)].map((m) => m[2]);
+  assert.equal(idle.length, 2);
+  const edits = (src('components/documentCheck/EditCheck.js').match(/^\s+idle: '((?:[^'\\]|\\.)*)',$/m) || [])[1];
+  assert.ok(edits, 'Checked for edits holds its own line');
+  for (const line of [...idle, edits]) {
+    assert.ok(line.length <= 140, line);
+    assert.doesNotMatch(line, /\b(AI|fake\w*|fraud\w*|forg\w*|verif\w*)\b/i, line); assert.doesNotMatch(line, /[–—]|\w - \w/, line); assert.doesNotMatch(line, /Ontario|British Columbia|\bBC\b/, line);
+    assert.doesNotMatch(line, /\$|\bsalary\b|\bincome\b|pay stub/i, line);
+  }
+  assert.match(src('components/verification/RentletterCheck.js'), /\{!check \? <VerificationIdle kind="rentletter" \/> : null\}/);
+  assert.match(src('components/dashboard/ApplicantDocIntel.js'), /<button type="button" data-matching-add="" className="ds-btn ds-btn-line" onClick=\{\(\) => setOpen\(true\)\}>\{VERIFICATION_COPY\.addDocuments\}<\/button>/, 'Add documents is a real button');
+  assert.match(src('components/documentCheck/EditCheck.js'), /<p data-verification-idle="edits"/);
+  // The Rentletter result is still headed Confirmed by Rentletter, and the section's own heading is never put on it.
+  assert.equal(Q.CONFIRMED_HEADING, 'Confirmed by Rentletter');
+  assert.doesNotMatch(code('components/verification/ConfirmedByRentletter.js'), /VERIFICATION_COPY|Verification\b(?!Section)/);
+});

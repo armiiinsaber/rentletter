@@ -22,6 +22,7 @@ import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } fr
 import { reap } from '../helpers/reap.mjs';
 import { MEASURE_SOURCE } from '../helpers/measureLines.mjs';
 import { USER, INVITE_TOKEN } from './fixture.mjs';
+import { passPrescreen } from '../helpers/prescreen.mjs';
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -61,7 +62,7 @@ const context = async (browser, width, height, { phone = false } = {}) => {
 };
 const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
 const flat = (s) => String(s).replace(/\s+/g, ' ').trim();
-const applyReady = async (page) => { await page.goto(`/apply/${INVITE_TOKEN}`, { waitUntil: 'load', timeout: 120000 }); await page.locator('.mp-ink').waitFor({ timeout: 60000 }); await page.evaluate(() => document.fonts.ready); await page.waitForLoadState('networkidle', { timeout: 30000 }); await page.waitForTimeout(300); };
+const applyReady = async (page) => { await page.goto(`/apply/${INVITE_TOKEN}`, { waitUntil: 'load', timeout: 120000 }); await page.locator('.mp-ink').waitFor({ timeout: 60000 }); await page.evaluate(() => document.fonts.ready); await page.waitForLoadState('networkidle', { timeout: 30000 }); await passPrescreen(page); await page.waitForTimeout(300); };
 const stepIs = (page, title) => page.locator('.mp-step').filter({ hasText: title }).waitFor({ timeout: 15000 });
 const NEW_BLOCKS = /mp-h2|mp-p|mp-note|mp-alert/;
 const orphans = async (page) => (await page.evaluate(MEASURE_SOURCE)).orphans.filter((o) => NEW_BLOCKS.test(o));

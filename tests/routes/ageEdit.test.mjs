@@ -119,6 +119,15 @@ test('item 3: the British Columbia sentence, only where the British Columbia rul
     assert.notEqual(A.ageProblem({ dateOfBirth: dob(age) }, A.ageRuleFor('ON', role)), A.BC_UNDER_AGE, `never in Ontario (${role} ${age})`);
   }
   // The old sentence is gone from every page, component and library.
-  const left = [...walk('lib'), ...walk('pages'), ...walk('components')].filter((p) => /coming soon|need a guarantor/i.test(src(p)));
+  // One file alone may say "coming soon": the first run tour's copy (lib/onboarding/tourCopy.js),
+  // where it is the label of the card of what is being built next, and nothing else. The owner's
+  // decision of December 16, 2026. Every other file is scanned as before, and that file still may
+  // not say "need a guarantor".
+  const TOUR_COPY_FILE = 'lib/onboarding/tourCopy.js';
+  const left = [...walk('lib'), ...walk('pages'), ...walk('components')].filter((p) => (p.endsWith(TOUR_COPY_FILE) ? /need a guarantor/i : /coming soon|need a guarantor/i).test(src(p)));
   assert.deepEqual(left, []);
+  const tourCopy = [...walk('lib')].filter((p) => p.endsWith(TOUR_COPY_FILE));
+  assert.equal(tourCopy.length, 1);
+  assert.deepEqual(src(tourCopy[0]).match(/.*coming soon.*/gi), ["    label: 'Coming soon',"], 'there it is the one label, once, and no sentence');
+  assert.doesNotMatch(src(tourCopy[0]), /guarantor|under 1[6-9]|\b1[6-9] or (older|over)\b|age of majority/i, 'and that file says nothing of an age');
 });

@@ -26,6 +26,7 @@ import { randomBytes } from 'node:crypto';
 import { takeTurn, giveTurn, leaveTurn, onStuck, walkStep, START_TIMEOUT, STOP_TIMEOUT } from '../helpers/devServer.mjs';
 import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } from '../helpers/browsers.mjs';
 import { reap } from '../helpers/reap.mjs';
+import { passPrescreen } from '../helpers/prescreen.mjs';
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -141,6 +142,7 @@ async function archiveWalk(type, launch) {
     await desk.locator('[data-act-note]').filter({ hasText: 'Restored 1 listing.' }).waitFor({ timeout: 15000 });
     assert.deepEqual(await rowIds(desk), ['L2']);
     await tenant.goto('/apply/a1b2c3d4e5f6a7b8c9d0', { waitUntil: 'load' });
+    await passPrescreen(tenant, { wait: 30000 }); // Before you apply, then the form
     await tenant.locator('input').first().waitFor({ timeout: 30000 });
     assert.equal(await tenant.locator('[data-apply-archived]').count(), 0, 'restored, the link takes applications again');
     await tenant.close();

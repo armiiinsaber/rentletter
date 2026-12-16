@@ -21,6 +21,7 @@ import { takeTurn, giveTurn, leaveTurn, onStuck, walkStep, START_TIMEOUT, STOP_T
 import { fakeBuild } from '../helpers/fakeBuild.mjs';
 import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } from '../helpers/browsers.mjs';
 import { reap } from '../helpers/reap.mjs';
+import { passPrescreen } from '../helpers/prescreen.mjs';
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 // One production server for both: the sandbox and the real pages over the fake stack, from the
@@ -264,7 +265,7 @@ async function resolver(browser, tag) {
   assert.equal(await page.locator('#people li[data-person]').count(), people, `${tag}: nobody removed`);
 
   // The tenant form: a near miss beside a text field leaves it alone.
-  await open(page, '/apply/demo0000000000000001'); await arm(page);
+  await open(page, '/apply/demo0000000000000001'); await passPrescreen(page, { wait: 30000 }); await arm(page); // Before you apply, then the form
   const field = page.locator('input[type=text], input[type=email], input:not([type]), textarea').first();
   await field.evaluate((el) => { el.scrollIntoView({ block: 'center', behavior: 'instant' }); el.setAttribute('data-test-beside', ''); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
   const byField = await page.evaluate(() => window.__find('beside'));

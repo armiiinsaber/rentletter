@@ -33,6 +33,7 @@ import { MEASURE_SOURCE } from '../helpers/measureLines.mjs';
 import { INVITE_TOKEN } from './fixture.mjs';
 import { pickDob } from '../helpers/dob.mjs';
 import { fillName } from '../helpers/names.mjs';
+import { passPrescreen } from '../helpers/prescreen.mjs';
 
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -87,7 +88,7 @@ const listed = async () => {
   const invite = await fetch(`${BASE}/api/listings/invite`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ listingId: 'L1' }) });
   assert.equal(invite.status, 200, 'the listing has its apply link');
 };
-const applyReady = async (page) => { await page.goto(`/apply/${INVITE_TOKEN}`, { waitUntil: 'load', timeout: 120000 }); await page.locator('.mp-ink').waitFor({ timeout: 60000 }); await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(300); };
+const applyReady = async (page) => { await page.goto(`/apply/${INVITE_TOKEN}`, { waitUntil: 'load', timeout: 120000 }); await page.locator('.mp-ink').waitFor({ timeout: 60000 }); await passPrescreen(page); await page.evaluate(() => window.scrollTo(0, 0)); /* Start my application brings the form into view; the walk reads the page from its top, as it loads */ await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(300); };
 const next = async (page) => { await page.getByRole('button', { name: 'Continue', exact: true }).click(); await page.waitForTimeout(200); };
 const stepIs = (page, title) => page.locator('.mp-step').filter({ hasText: title }).waitFor({ timeout: 15000 });
 

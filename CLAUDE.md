@@ -315,9 +315,15 @@ What a new realtor meets (`lib/pilot`, `lib/onboarding`, `pages/pilot`, `pages/a
 - Sample rows carry `is_sample`, which never changes on a row. Everything in the sample is
   synthetic: no applicant has an email address, the files are made by
   `lib/onboarding/sampleFiles.js` and say Sample, and the edit check runs on them for real.
-  The finished Rentletter check its strongest applicant shows is made on the page
+  The finished Rentletter check its second applicant shows is made on the page
   (`lib/onboarding/sampleData.js` sampleCheck) and is never a row: a sample never spends a
   credit and never enters the Checks queue, and the database refuses a check of one.
+- The sample tells a story, and the tour walks it. The first applicant ranks first on paper and
+  holds the credit report that looks edited (the recipe of `tests/fixtures/creditReports/resaved.pdf`,
+  made by `lib/onboarding/sampleFiles.js` with a synthetic name, since no test file ships). The
+  second ranks a little lower and holds a clean report and the finished sample check. The third is
+  a lighter, honest application with gaps. The edit check never moves a rank
+  (`tests/sampleListing.test.mjs`).
 - A sample is tagged Sample on the listing, every applicant and its report
   (`components/onboarding/SampleTag.js`): dashed, square cornered, quiet ink, in a spot of its
   own. Never red, never a pill, never on ink, never with a tick or an icon, never in the place
@@ -328,11 +334,23 @@ What a new realtor meets (`lib/pilot`, `lib/onboarding`, `pages/pilot`, `pages/a
   founder must leave it out too.
 - The first run tour (`components/onboarding/Tour.js`, steps in `lib/onboarding/tour.js`) is
   offered once on the dashboard and kept on the account (`profiles.tour_seen_at`); Replay tour
-  is in the command menu. Its card sits in the page beside the part it points at, never over
-  it, with no motion. It only ever opens the sample listing and a sample applicant, never a
-  real one; with no sample it shows the credits and ends on Create your first listing. It is
-  separate from Trent: nothing of it is registered with Trent, and its buttons and Remove
-  sample listing are on `NEVER_PRESS`.
+  is in the command menu. Every word of it is in `lib/onboarding/tourCopy.js` and nowhere else.
+  Eight steps: welcome, the sample listing, the ranked shortlist, the first applicant (Checked
+  for edits says the report looks edited), the second (confirmed by phone), the credits, a card
+  labelled Coming soon, and Create your first listing. Its card sits beside the part it points
+  at with a small pointer, the rest of the screen dimmed and the part left clear: never over the
+  part, never off screen, placed again on scroll and resize by the one pure rule (`placeCard`),
+  docked at the bottom under 600px, with no motion. Welcome and Coming soon point at nothing and
+  sit in the middle. It only ever opens the sample listing and its first two applicants, never a
+  real one; with no sample it shows welcome, the credits, Coming soon and the end. A realtor never
+  granted a credit is not shown the credits. Start tour, Skip tour, Next, Back and the last
+  step's buttons are real buttons. It is separate from Trent: nothing of it is registered with
+  Trent, and its Start, Next, Create and Skip buttons and Remove sample listing are on
+  `NEVER_PRESS` (Back carries no Trent id at all).
+- "Coming soon" is said in one place, the label of that card in `lib/onboarding/tourCopy.js`:
+  ID verification with a selfie, credit reports straight from the bureau, rent reporting. None of
+  the three exists yet, and no other screen may say or imply one does
+  (`tests/routes/ageEdit.test.mjs` keeps the words out of every other file).
 - The screening question is asked once, before a new account's dashboard
   (`components/onboarding/ScreeningStep.js`, shown by `pages/dashboard.js`), and is optional.
 - The comparison card comes from `lib/onboarding/compare.js` alone. A competitor's card shows
@@ -342,6 +360,54 @@ What a new realtor meets (`lib/pilot`, `lib/onboarding`, `pages/pilot`, `pages/a
 - Before `db/039-pilot-onboarding.sql` has run nothing of this shows and the server logs one
   line (`lib/pilot/store.js`, `lib/onboarding/store.js`).
 - New copy here never names a province.
+
+## The Verification section (one heading on every applicant)
+
+On every applicant's open card, sample and real, one heading, Verification, groups three items
+in this order (`components/verification/VerificationSection.js`, placed by
+`components/dashboard/ListingView.js`): the Rentletter check, whose finished result is headed
+Confirmed by Rentletter (`components/verification/RentletterCheck.js`); Document matching
+(`components/dashboard/ApplicantDocIntel.js`); Checked for edits
+(`components/documentCheck/EditCheck.js`).
+
+- The section only groups. Each item keeps its own label, colour and wording rules exactly as
+  its own section of this file says: Confirmed by Rentletter on the ink instrument surface with
+  no tick and no red, Checked for edits on paper. The heading is never put on an item, and the
+  section is not a verified label.
+- Employer confirmed, the realtor's own check, stays in the screening checklist above the
+  section, never inside it.
+- An item that has not run says in one plain line what it is and how it starts, with a real
+  button where the realtor can start it (Ask for consent, Request Rentletter check, Add
+  documents). Checked for edits has no button: the report is the tenant's to upload. Its line
+  lives in `EditCheck.js` so the edit check's word rules read it. Before a result exists the
+  first item is labelled Rentletter check, never Confirmed.
+- Never the words AI, fake, fraud or forged anywhere in it. Before db/036 or db/037 has run the
+  item that needs it is not shown.
+- `tests/verificationReport.test.mjs` holds the order and the labels, and
+  `tests/routes/verificationWebkit.test.mjs` walks them on a real applicant.
+
+## Before you apply (the listing's terms, Yes or No)
+
+At the start of the apply link, before the application, one short step shows the listing's own
+terms and the tenant answers each with a real Yes or No button (`lib/prescreen.js`,
+`components/apply/Prescreen.js`, `pages/apply/[token].js`, `db/040-prescreen.sql`).
+
+- Only the listing's terms, the five of `PRESCREEN_KEYS` and each only where the listing has
+  it: the move in date, the lease length, the monthly rent, the pets rule and the smoking rule.
+  Never anything about the tenant, never a ground of a human rights code, and no free text.
+  A new term needs the owner's decision.
+- A No never blocks. The step says "You can still apply, the realtor will see this." and the
+  application is made exactly as with a Yes. No button of the step is ever switched off.
+- The server keeps Yes and No only, and reads each term's wording from the listing's own row
+  (`pages/api/applications/mirror.js` keepPrescreen), never from the browser. Stored on the
+  application: `applications.prescreen`.
+- The realtor reads which terms were confirmed and which were not as plain lines on the
+  applicant, under The listing's terms: no tick, no red, no button, outside Verification.
+- The answers never reach Fit, a rank or a score, and never reach a landlord: not the report
+  page, the PDF, the pasted text or the snapshot (`tests/prescreen.test.mjs`).
+- Before `db/040-prescreen.sql` has run the step works, the application is made, nothing is
+  kept and the server logs one line.
+- A walk passes the step through `tests/helpers/prescreen.mjs`.
 
 ## Trent (the voice helper)
 

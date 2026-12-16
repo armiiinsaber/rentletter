@@ -19,6 +19,29 @@ import { isApplicationNumber } from '../../../lib/applicationIds';
 import { kvReady, mintRequest, uploadUrl } from '../../../lib/docRequest';
 import { recordPrefill } from '../../../lib/prefillRecord';
 import { archivedById, ARCHIVED_REFUSAL } from '../../../lib/listingArchive';
+import { loadInviteListing, inviteFromRow } from '../../../lib/inviteResolve';
+import { termsFromUnit, prescreenRecord, prescreenAbsent, PRESCREEN_MIGRATION } from '../../../lib/prescreen';
+
+// Before you apply (lib/prescreen.js): the tenant's Yes or No to the listing's own terms, written
+// on the application's row (applications.prescreen, db/040-prescreen.sql). Each term's wording is
+// read here from the listing's own row, never from the browser, and only answers given under this
+// same invite link are kept. Best effort: it never throws and never holds up the mirror. Before
+// db/040 has run nothing is stored and the server says so once.
+let prescreenAbsentLogged = false;
+export async function keepPrescreen(admin, { applicationId, app, token }) {
+  try {
+    if (!app || !app.prescreen || !applicationId) return false;
+    const found = await loadInviteListing(admin, token);
+    if (!found) return false;
+    const record = prescreenRecord(app.prescreen, termsFromUnit(inviteFromRow(found.row, found.profile).unit), token);
+    if (!record) return false;
+    const { error } = await admin.from('applications').update({ prescreen: record }).eq('id', applicationId);
+    if (!error) return true;
+    if (prescreenAbsent(error)) { if (!prescreenAbsentLogged) { prescreenAbsentLogged = true; console.warn(`[prescreen] column not set up (run ${PRESCREEN_MIGRATION}); the answers of Before you apply are not stored`); } return false; }
+    console.error('[applications/mirror] prescreen write failed:', error.message || error);
+    return false;
+  } catch (e) { console.error('[applications/mirror] prescreen write failed:', e?.message || e); return false; }
+}
 
 export function createHandler(deps = {}) {
   const { admin: adminFactory = getSupabaseAdminClient, configured = () => isSupabaseConfigured() && !!process.env.SUPABASE_SERVICE_ROLE_KEY, kv = { get: kvGet, lrange: kvLrange, incr: kvIncr, expire: kvExpire, ready: kvReady }, record = recordForListing, mint = mintRequest, now = () => Date.now() , prefill = recordPrefill } = deps;
@@ -79,6 +102,8 @@ export function createHandler(deps = {}) {
     // ticket the apply page was handed when it filled the form, and the tenant session if one is
     // signed in. No ticket reads as typed fresh. It never throws and never holds up the mirror.
     await prefill(admin, { applicationId, ticketId: req.body?.prefillTicket || null, req });
+    // The answers of Before you apply, on the application's row (keepPrescreen above).
+    await keepPrescreen(admin, { applicationId, app, token: String(token) });
     let linked = false;
     let docRequest = null;
     if (listing?.id) {

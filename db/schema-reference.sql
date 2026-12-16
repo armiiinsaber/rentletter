@@ -645,3 +645,19 @@
 --   Row level security is on for pilot_links and pilot_signups with no policy: the service role
 --     alone reads and writes them. Nothing is granted to anon or to authenticated.
 --   events.type is unchanged by this file.
+
+-- ── Before you apply: the tenant's answers to the listing's terms (db/040-prescreen.sql) ────────
+--   applications gains one nullable jsonb column, with no default:
+--     prescreen   null, or { v, at, terms: [{ key, value, answer }] }
+--                 key      moveIn, lease, rent, pets or smoking: the listing's own terms only
+--                 value    the term in the listing's words, as the server read them from the row
+--                 answer   yes or no
+--                 CHECK applications_prescreen_shape: null, or an object whose terms is a list
+--                 of one to five entries
+--   Written once per application by the service role (pages/api/applications/mirror.js), from the
+--     answers the tenant gave on the apply link's Before you apply step (lib/prescreen.js). Read
+--     by the listing's realtor on the applicant. Never read by Fit or a rank, and never on a
+--     landlord's report, PDF, pasted text or snapshot.
+--   Row level security is as it is for applications: on, with no policy, so the service role
+--     alone reads and writes the table. No policy, grant, index or trigger is added or changed.
+--   No row is rewritten: an application from before the file holds null.

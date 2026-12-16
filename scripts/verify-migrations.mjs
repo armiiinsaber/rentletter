@@ -26,6 +26,8 @@
 //                         then 039 (pilot links and their one grant an account, the ledger's pilot_link_id,
 //                         the account's tour, sample and screening columns, and the sample mark that never
 //                         changes, is never checked and never counts, then again)
+//                         then 040 (the answers of Before you apply: one nullable column on
+//                         applications, row level security as it was, what a row may hold, then again)
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
@@ -90,6 +92,7 @@ const FILES = {
   m037: 'db/037-document-checks.sql',
   m038: 'db/038-name-parts.sql',
   m039: 'db/039-pilot-onboarding.sql',
+  m040: 'db/040-prescreen.sql',
   reportSnapshots: 'db/report-snapshots.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
@@ -2068,6 +2071,7 @@ async function pathA() {
   await run037(db, 'A34');
   await run038(db, 'A35');
   await run039(db, 'A36');
+  await run040(db, 'A37');
   await db.close();
 }
 
@@ -2587,6 +2591,62 @@ async function run036(db, tag) {
   } finally { await fresh.close(); }
   const empty = new PGlite();
   try { let said = null; try { await empty.exec(read(FILES.m036)); } catch (e) { said = e.message || String(e); } check(/must exist first/.test(String(said)) && (await one(empty, "SELECT to_regclass('public.credit_ledger') IS NULL")) === true, `${tag}13: where profiles, listings and applications are not there the file says so and creates nothing`, String(said)); }
+  finally { await empty.close(); }
+}
+
+// ── db/040-prescreen.sql ─────────────────────────────────────────────────────────────────────
+// One nullable jsonb column on applications (the tenant's Yes or No to the listing's own terms,
+// lib/prescreen.js): no existing row is rewritten, row level security on applications is on with
+// no policy and no grant added, a row holds only the shape the app writes, and a second run
+// changes nothing.
+const applicationRules = async (db) => ({
+  constraints: await rows(db, "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.applications'::regclass ORDER BY conname"),
+  indexes: await rows(db, "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'applications' ORDER BY indexname"),
+  policies: await rows(db, "SELECT tablename, policyname, cmd, qual, with_check FROM pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname"),
+  triggers: await rows(db, "SELECT tgname, pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'public.applications'::regclass AND NOT tgisinternal ORDER BY tgname"),
+  grants: await rows(db, "SELECT grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'applications' AND grantee IN ('anon', 'authenticated') ORDER BY grantee, privilege_type"),
+});
+async function run040(db, tag) {
+  check((await one(db, "SELECT to_regclass('public.applications') IS NOT NULL")) === true, `${tag}0: applications is there`);
+  check(!(await hasColumn(db, 'applications', 'prescreen')), `${tag}0: no applications.prescreen before the file`);
+  check(/db\/040-prescreen\.sql/.test(read('db/schema-reference.sql')), `${tag}0: db/schema-reference.sql names the file`);
+  check(!/[—–]|\w - \w/.test(read(FILES.m040).replace(/^\s*-- ──.*$/gm, '')), `${tag}0: the file has no em dash, no en dash and no hyphen as punctuation`);
+  check(!/\b(age|birth|gender|sex|family|child|children|marital|religion|race|ethnic|origin|disab|citizen|income)\b/i.test(read(FILES.m040).replace(/^--.*$/gm, '')), `${tag}0: the file's statements name no protected ground and no income`);
+  const oldId = await one(db, "INSERT INTO public.applications (application_number, full_name) VALUES ('RL-VERIFY-040', 'Applicant 040') RETURNING id");
+  const before = await rows(db, 'SELECT * FROM public.applications ORDER BY id');
+  const shapeBefore = await partyCatalog(db, 'applications'); const rulesBefore = await applicationRules(db);
+  const rlsBefore = await one(db, "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.applications'::regclass");
+  await step(db, `${tag}1`, FILES.m040);
+  const col = (await rows(db, "SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'applications' AND column_name = 'prescreen'"))[0];
+  check(!!col && col.data_type === 'jsonb' && col.is_nullable === 'YES' && col.column_default == null, `${tag}1: prescreen is a nullable jsonb column with no default`, JSON.stringify(col));
+  check(/yes or no to the listing''?s own terms/.test((await one(db, "SELECT col_description('public.applications'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.applications'::regclass AND attname = 'prescreen'))")) || ''), `${tag}1: the column says what it is`);
+  check((await one(db, 'SELECT count(*)::int FROM public.applications WHERE prescreen IS NOT NULL')) === 0, `${tag}1: no existing application was given an answer (null)`);
+  const strip = (list) => list.map((r) => { const o = { ...r }; delete o.prescreen; return o; });
+  check(same(strip(await rows(db, 'SELECT * FROM public.applications ORDER BY id')), before), `${tag}1: no other column of any application moved`);
+  check(same((await partyCatalog(db, 'applications')).filter((r) => r.attname !== 'prescreen'), shapeBefore), `${tag}1: every other column of the table is as it was`);
+  // Row level security as for applications: on, with no policy and no grant of its own added.
+  check((await one(db, "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.applications'::regclass")) === true, `${tag}1: row level security is on for applications`, `before the file: ${rlsBefore}`);
+  const rules = await applicationRules(db);
+  check(same(rules.policies, rulesBefore.policies), `${tag}1: no policy was added, changed or dropped, on applications or any other table`);
+  check(same(rules.grants, rulesBefore.grants), `${tag}1: anon and authenticated hold on applications what they held, and no more`, JSON.stringify(rules.grants));
+  check(same(rules.indexes, rulesBefore.indexes) && same(rules.triggers, rulesBefore.triggers), `${tag}1: no index and no trigger changed`);
+  check(same(rules.constraints.filter((c) => c.conname !== 'applications_prescreen_shape'), rulesBefore.constraints) && rules.constraints.some((c) => c.conname === 'applications_prescreen_shape'), `${tag}1: one check is added, applications_prescreen_shape, and every other constraint is as it was`);
+  // Written the way pages/api/applications/mirror.js writes it.
+  const record = { v: 1, at: '2026-12-16T15:00:00.000Z', terms: [{ key: 'moveIn', value: 'Available Jan 15', answer: 'yes' }, { key: 'rent', value: '$2,400 a month', answer: 'yes' }, { key: 'pets', value: 'Pets allowed with restrictions', answer: 'no' }] };
+  await db.query('UPDATE public.applications SET prescreen = $2::jsonb WHERE id = $1', [oldId, JSON.stringify(record)]);
+  check(same(await one(db, 'SELECT prescreen FROM public.applications WHERE id = $1', [oldId]), record), `${tag}1: a record written the way the mirror writes it reads back whole`);
+  for (const [bad, what] of [['"yes"', 'a bare word'], ['[]', 'a list'], ['{"v":1}', 'an object with no terms'], ['{"v":1,"terms":[]}', 'no term at all'], ['{"v":1,"terms":[1,2,3,4,5,6]}', 'more than the five terms']]) {
+    check(/applications_prescreen_shape/.test(await refused(db, 'UPDATE public.applications SET prescreen = $2::jsonb WHERE id = $1', [oldId, bad]) || ''), `${tag}1: ${what} is refused`);
+  }
+  const shape = await partyCatalog(db, 'applications'); const held = await rows(db, 'SELECT * FROM public.applications ORDER BY id');
+  await step(db, `${tag}2 (040 again)`, FILES.m040);
+  check(same(await partyCatalog(db, 'applications'), shape), `${tag}2: a second run leaves every column of applications, its type, NOT NULL and default as they were`);
+  check(same(await applicationRules(db), rules), `${tag}2: and every constraint, index, policy, trigger and grant`);
+  check(same(await rows(db, 'SELECT * FROM public.applications ORDER BY id'), held), `${tag}2: and every row: the answers written before the second run are still there`);
+  await db.query("DELETE FROM public.applications WHERE application_number = 'RL-VERIFY-040'");
+  // Where there is no applications table: on an empty database the file says so and makes nothing.
+  const empty = new PGlite();
+  try { await empty.exec(read(FILES.m040)); check((await one(empty, "SELECT to_regclass('public.applications') IS NULL")) === true, `${tag}3: with no applications table the file creates nothing and does not fail`); }
   finally { await empty.close(); }
 }
 

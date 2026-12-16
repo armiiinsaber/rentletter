@@ -1,7 +1,8 @@
 // components/documentCheck/EditCheck.js  Checked for edits: what the edit check found in the
 // credit report a tenant uploaded, on the realtor's listing page (components/dashboard/
-// ListingView.js, in the applicant's open card under the Rentletter check). For the realtor only:
-// nothing of it is on the landlord's report.
+// ListingView.js, in the applicant's open card): the last item of the card's Verification section
+// (components/verification/VerificationSection.js), under the Rentletter check and the document
+// matching. For the realtor only: nothing of it is on the landlord's report.
 //
 //   each check    the result in one line ("No signs of editing found", "Looks edited, ask for a
 //                 fresh download", "Couldn't check this file"), the day of the upload, the reasons
@@ -13,9 +14,10 @@
 //                 sends the tenant one plain email (POST /api/documents/ask-fresh), once in 24
 //                 hours an application.
 //
-// It is read by the card itself (GET /api/documents/checks), only for an applicant whose
-// documents hold a credit report, so the listing page's own load is as it was. Nothing shows
-// where db/037-document-checks.sql has not run, in the sandbox, or when there is no check.
+// It is read by the card itself (GET /api/documents/checks) when the card is open, so the listing
+// page's own load is as it was. Nothing shows where db/037-document-checks.sql has not run or in
+// the sandbox. Where it has run and no credit report was checked yet, the block says so in one
+// plain line: what the check is, and that it runs when the tenant uploads a report.
 //
 // It is not a verified label and is drawn apart from every one of them on purpose: its own block
 // on paper, in ink and grey, with no tick, no icon, no red and no ink surface. It never takes the
@@ -41,6 +43,8 @@ import { SAMPLE_LINES, isSampleApplicant } from '../../lib/onboarding/sampleData
 
 export const EDIT_COPY = Object.freeze({
   eyebrow: CHECK_LABEL,
+  // Said where no credit report has been checked yet. There is no button: the report is the tenant's to upload.
+  idle: 'No credit report yet. One is checked for signs of editing when the tenant uploads it.',
   uploaded: (day) => `Uploaded ${day}`,
   ask: FRESH_LABEL,
   sheetTitle: (first) => `Ask ${first} for a fresh download?`,
@@ -90,7 +94,7 @@ export default function EditCheck({ applicant }) {
   const [note, setNote] = useState('');
   const alive = useRef(true);
   const linkId = applicant && applicant.linkId;
-  const wanted = adapter.kind === 'real' && !!linkId && hasCreditReport(applicant && applicant.docVerifications);
+  const wanted = adapter.kind === 'real' && !!linkId;
   const when = stamp(applicant && applicant.docVerifications);
   const load = useCallback(async () => {
     try {
@@ -102,7 +106,16 @@ export default function EditCheck({ applicant }) {
   useEffect(() => { alive.current = true; if (wanted) load(); return () => { alive.current = false; }; }, [wanted, load, when]);
 
   const checks = wanted && state && state.ready && Array.isArray(state.checks) ? state.checks : [];
-  if (!checks.length) return null;
+  if (!wanted || !state || !state.ready) return null;
+  // Nothing checked yet: the label over one plain line. No button: the report is the tenant's to upload.
+  if (!checks.length) {
+    return (
+      <div data-edit-idle="" data-verification-item="edits" style={{ marginTop: 'var(--s-4)' }}>
+        <div style={{ ...eyebrow, color: C.inkMute }}>{EDIT_COPY.eyebrow}</div>
+        <p data-verification-idle="edits" style={{ fontSize: 'var(--t-body-2)', lineHeight: 1.45, textWrap: 'balance', margin: 'var(--s-1) 0 0', color: C.inkSoft }}>{noWidow(EDIT_COPY.idle)}</p>
+      </div>
+    );
+  }
   const latest = checks[checks.length - 1];
   const who = first(applicant.application?.full_name);
 
@@ -118,7 +131,7 @@ export default function EditCheck({ applicant }) {
   };
 
   return (
-    <div data-edit-check={latest.result} data-edit-count={checks.length} id={`edit-check-${linkId}`} style={{ marginTop: 'var(--s-4)' }}>
+    <div data-edit-check={latest.result} data-edit-count={checks.length} data-verification-item="edits" id={`edit-check-${linkId}`} style={{ marginTop: 'var(--s-4)' }}>
       <div style={{ ...eyebrow, color: C.inkMute }}>{EDIT_COPY.eyebrow}</div>
       {checks.map((c, i) => <CheckLines key={c.id || i} check={c} province={province} />)}
       {latest.canAskFresh ? (

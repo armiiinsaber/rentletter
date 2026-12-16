@@ -1,19 +1,27 @@
 // The first run tour, walked in WebKit and in Chrome over the fake stack in production
-// (components/onboarding/Tour.js, lib/onboarding/tour.js, db/039-pilot-onboarding.sql):
+// (components/onboarding/Tour.js, lib/onboarding/tour.js, lib/onboarding/tourCopy.js,
+// db/039-pilot-onboarding.sql):
 //   1. a new realtor is offered the tour on their dashboard, once: Start tour and Skip tour
-//   2. started, it walks five steps over real parts of the screen at 390 and at 1440: the sample
-//      listing, its ranked applicants, the edit check, the Rentletter check with the credits,
-//      then New listing. Each step is one short line with Next and Skip tour, both real buttons;
-//      the card holds the focus, is whole on screen, and never lies over the part it points at
+//   2. started, it tells the sample listing's story in eight steps at 390 and at 1440: welcome,
+//      the sample listing, the ranked shortlist, the first applicant (the tour opens them, and
+//      Checked for edits says Looks edited), the second applicant (opened too: the finished
+//      Rentletter check), the credits, Coming soon, then New listing. Each step is a card with a
+//      title, one line, and Next, Back and Skip tour, all real buttons; the card holds the focus,
+//      is whole on screen, carries a pointer aimed at its part and never covers that part, which
+//      is whole on screen with the rest dimmed around it. At 390 the card docks at the bottom of
+//      the screen. Scrolled, and at another window size, it is placed again. The words come from
+//      the copy file
 //   3. it ends on Create your first listing, which opens the new listing form
 //   4. it is seen once across devices: a reload and a second device are not offered it
-//   5. Replay tour in the menu starts it again; Skip tour and Escape leave it
-//   6. replayed after the sample was removed, it skips the steps that need the sample, still
-//      shows the credits and ends on Create your first listing, with nothing empty pointed at
+//   5. Replay tour in the menu starts it again; Skip tour and Escape leave it. At 320 by 568
+//      every step docks, whole on screen and clear of its part
+//   6. replayed after the sample was removed, it skips the steps that need the sample and still
+//      shows welcome, the credits, Coming soon and Create your first listing, with nothing empty
+//      pointed at
 //   7. it never opens a real listing: for a realtor with listings of their own and no sample, it
 //      stays on the dashboard from its first step to its last
 // The fake stack server is this file's own, started in its turn (tests/helpers/devServer.mjs).
-// RL_SHOTS=<folder> also writes screenshots there; it changes nothing else.
+// RL_SHOTS=<folder> also writes a screenshot of every step at 390 there; it changes nothing else.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execSync } from 'node:child_process';
@@ -22,6 +30,7 @@ import { fakeBuild } from '../helpers/fakeBuild.mjs';
 import { requireWebkit, playwright as pw, haveWebkit, haveChrome, chromeBin } from '../helpers/browsers.mjs';
 import { reap } from '../helpers/reap.mjs';
 import { pilotTools, flat, HOT, OFFICE_PASSWORD } from '../helpers/pilotWalk.mjs';
+import { TOUR_COPY as C, TOUR_OFFER } from '../../lib/onboarding/tourCopy.js';
 
 const ROOT = new URL('../..', import.meta.url).pathname;
 const PORT = 3220; const BASE = process.env.TOUR_BASE || `http://localhost:${PORT}`;
@@ -62,17 +71,34 @@ async function step(page) {
   return page.evaluate(() => {
     const c = document.querySelector('[data-tour-card]'); const rings = [...document.querySelectorAll('[data-tour-ring]')]; const t = rings[0] || null;
     const a = c.getBoundingClientRect(); const b = t ? t.getBoundingClientRect() : null;
-    const over = b ? Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 : false;
-    const bar = document.querySelector('[data-shell-bar]'); const top = bar ? bar.getBoundingClientRect().bottom : 0;
+    const hit = (p, q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 0.5 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 0.5;
+    const bar = [...document.querySelectorAll('[data-shell-bar]')].find((x) => x.getClientRects().length); const barBox = bar ? bar.getBoundingClientRect() : null;
+    const top = barBox && barBox.top <= 0 && barBox.bottom > 0 && ['fixed', 'sticky'].includes(getComputedStyle(bar).position) ? barBox.bottom : 0;
     const buttons = [...c.querySelectorAll('button')];
+    const dims = [...document.querySelectorAll('[data-tour-dim]')].map((d) => d.getBoundingClientRect());
+    const arrow = c.querySelector('[data-tour-arrow]'); const ar = arrow ? arrow.getBoundingClientRect() : null;
+    const side = c.getAttribute('data-tour-side');
+    // The pointer aims at the part: its middle lies within the part's span, on the side the card is not.
+    const aims = ar && b ? (side === 'under' || side === 'over' ? (ar.left + ar.width / 2 >= b.left - 1 && ar.left + ar.width / 2 <= b.right + 1) : (ar.top + ar.height / 2 >= b.top - 1 && ar.top + ar.height / 2 <= b.bottom + 1)) : null;
+    const fixed = t ? (() => { for (let n = t; n && n !== document.body; n = n.parentElement) { if (['fixed', 'sticky'].includes(getComputedStyle(n).position)) return true; } return false; })() : false;
+    const open = [...document.querySelectorAll('.lv-head[aria-expanded="true"]')].map((h) => ([...h.querySelectorAll('.lv-name-row span[title]')].pop() || { textContent: '' }).textContent);
     return {
-      count: (c.querySelector('[data-tour-count]') || { textContent: '' }).textContent, line: c.querySelector('[data-tour-line]').textContent, buttons: buttons.map((x) => x.textContent), tags: buttons.map((x) => `${x.tagName}:${x.type}`),
+      count: (c.querySelector('[data-tour-count]') || { textContent: '' }).textContent, label: (c.querySelector('[data-tour-label]') || { textContent: '' }).textContent,
+      title: (c.querySelector('[data-tour-title]') || { textContent: '' }).textContent, line: c.querySelector('[data-tour-items]') ? '' : c.querySelector('[data-tour-line]').textContent,
+      items: [...c.querySelectorAll('[data-tour-item]')].map((x) => x.textContent),
+      buttons: buttons.map((x) => x.textContent), tags: buttons.map((x) => `${x.tagName}:${x.type}`),
       role: c.getAttribute('role'), labelled: !!document.getElementById(c.getAttribute('aria-labelledby')), focus: !!document.activeElement && !!document.activeElement.closest('[data-tour-card]'),
-      rings: rings.length, ringed: t ? (t.getAttribute('data-listing-card') ? 'card' : t.getAttribute('data-listing-row') ? 'row' : t.hasAttribute('data-ranked-list') ? 'ranked' : t.hasAttribute('data-edit-check') ? 'edit' : t.getAttribute('data-rentletter-party') ? 'check' : t.hasAttribute('data-credit-line') ? 'credits' : t.hasAttribute('data-shell-new') || t.hasAttribute('data-tab-new') ? 'new' : t.tagName) : null,
-      sample: t ? !!t.closest('[data-sample], [data-sample-check]') || !!document.querySelector('[data-sample-banner]') : false,
+      rings: rings.length, ringed: t ? (t.getAttribute('data-listing-card') ? 'card' : t.getAttribute('data-listing-row') ? 'row' : t.hasAttribute('data-ranked-list') || (t.parentElement && t.parentElement.hasAttribute('data-ranked-list') && !t.previousElementSibling) ? 'ranked' : t.hasAttribute('data-edit-check') ? 'edit' : t.getAttribute('data-rentletter-party') || t.hasAttribute('data-rentletter-head') ? 'check' : t.hasAttribute('data-credit-line') ? 'credits' : t.hasAttribute('data-shell-new') || t.hasAttribute('data-tab-new') ? 'new' : t.tagName) : null,
+      ringText: t ? t.textContent : '', inVerification: t ? !!t.closest('[data-verification]') : false,
+      sample: t ? !!t.closest('[data-sample], [data-sample-check], [data-verification-sample]') || !!document.querySelector('[data-sample-banner]') : false,
       described: t ? t.getAttribute('aria-describedby') : null, targetShown: b ? b.width > 0 && b.height > 0 : false,
-      over, whole: a.top >= top - 1 && a.bottom <= window.innerHeight + 1 && a.left >= 0 && a.right <= document.documentElement.clientWidth + 1,
-      part: b ? Math.min(b.bottom, window.innerHeight) - Math.max(b.top, 0) > 24 : false, path: location.pathname,
+      over: b ? hit(a, b) : false, whole: a.top >= top - 1 && a.bottom <= window.innerHeight + 1 && a.left >= 0 && a.right <= document.documentElement.clientWidth + 1,
+      // The part is whole on screen, under the bar, and no panel of the dim lies over it.
+      clear: b ? b.top >= (fixed ? 0 : top) - 1 && b.bottom <= window.innerHeight + 1 && b.left >= -1 && b.right <= document.documentElement.clientWidth + 1 && !dims.some((d) => hit(d, b)) : null,
+      dims: dims.length, dimmed: dims.reduce((sum, d) => sum + d.width * d.height, 0) / (window.innerWidth * window.innerHeight),
+      placed: c.getAttribute('data-tour-placed'), side, arrow: !!arrow, aims,
+      atBottom: Math.abs(window.innerHeight - a.bottom - 12) < 2, spans: Math.abs(a.width - (document.documentElement.clientWidth - 24)) < 2,
+      open, path: location.pathname,
     };
   });
 }
@@ -83,6 +109,59 @@ const menu = async (page, words) => {
   await page.locator('[data-command-input]').waitFor({ timeout: 30000 });
   await page.locator('[data-command-input]').fill(words);
 };
+const changed = (page, was) => page.waitForFunction((l) => { const c = document.querySelector('[data-tour-card]'); if (!c) return true; const now = (c.querySelector('[data-tour-count]') || { textContent: '' }).textContent; return now !== l; }, was, { timeout: 60000 });
+const lineOf = (key, balance) => (C[key].line || '').replace('{balance}', String(balance));
+
+// The steps with the sample listing, as the copy file words them: [key, the part, the page, the applicant open].
+const STORY = [
+  ['welcome', null, '/dashboard', null],
+  ['listing', /^(card|row)$/, '/dashboard', null],
+  ['ranked', /^ranked$/, '/listing/', null],
+  ['edited', /^edit$/, '/listing/', 'Jordan Sample'],
+  ['checked', /^check$/, '/listing/', 'Casey Example'],
+  ['credits', /^credits$/, '/dashboard', null],
+  ['soon', null, '/dashboard', null],
+  ['create', /^new$/, '/dashboard', null],
+];
+const BARE = ['welcome', 'credits', 'soon', 'create'];
+
+// One step, held to everything a step must be. docks: the screen is a phone's.
+async function held(page, { key, ringed, where, opened, n, of, docks, balance, at }) {
+  const s = await step(page);
+  assert.equal(flat(s.count), `Step ${n} of ${of}`, `${at}: its place`);
+  assert.equal(flat(s.title), C[key].title, `${at}: its title, from the copy file`);
+  if (key === 'soon') {
+    assert.equal(flat(s.label), 'Coming soon', `${at}: plainly labelled Coming soon`);
+    assert.deepEqual(s.items.map(flat), ['ID verification with a selfie', 'Credit reports straight from the bureau', 'Rent reporting that builds your tenants\' credit'], `${at}: the three, one line each`);
+    assert.deepEqual(s.items.map(flat), [...C.soon.items], `${at}: as the copy file words them`);
+  } else assert.equal(flat(s.line), lineOf(key, balance), `${at}: one short line, from the copy file`);
+  assert.ok(s.path.startsWith(where), `${at}: on ${where} (${s.path})`);
+  assert.ok(s.whole, `${at}: the card is whole on screen`);
+  assert.ok(s.focus, `${at}: the card holds the focus`); assert.deepEqual([s.role, s.labelled], ['dialog', true], `${at}: a labelled dialog`);
+  if (ringed) {
+    assert.match(String(s.ringed), ringed, `${at}: it points at the real part of the screen`);
+    assert.equal(s.rings, 1, `${at}: one ring`); assert.ok(s.targetShown, `${at}: the part is on the page, never an empty highlight`);
+    assert.equal(s.over, false, `${at}: the card never covers the part it points at`);
+    assert.equal(s.clear, true, `${at}: the part is whole on screen and nothing of the dim is over it`);
+    assert.equal(s.dims, 4, `${at}: the rest of the screen is dimmed around it`); assert.ok(s.dimmed > 0.3, `${at}: most of the screen is dimmed (${s.dimmed})`);
+    assert.deepEqual([s.arrow, s.aims], [true, true], `${at}: a pointer on the card, aimed at the part (${s.side})`);
+    assert.equal(s.described, 'tour-line', `${at}: and the part is described by its line`);
+    assert.equal(s.placed, docks ? 'dock' : 'beside', `${at}: ${docks ? 'docked' : 'beside its part'}`);
+    if (docks) assert.ok(s.spans, `${at}: the docked card spans the screen`);
+    if (docks && key !== 'create') assert.ok(s.atBottom, `${at}: at the bottom of the screen`);
+  } else {
+    assert.deepEqual([s.rings, s.ringed, s.arrow, s.placed, s.dims], [0, null, false, 'centre', 1], `${at}: a card of its own, pointing at nothing, with the screen dimmed behind it`);
+  }
+  if (opened) assert.deepEqual(s.open, [opened], `${at}: the tour opened ${opened}, and only them`);
+  if (key === 'edited') { assert.ok(s.inVerification, `${at}: inside the Verification section`); assert.match(flat(s.ringText), /Checked for edits.*Looks edited, ask for a fresh download/i, `${at}: and it says Looks edited`); }
+  if (key === 'checked') assert.ok(s.inVerification, `${at}: inside the Verification section`);
+  if (['listing', 'ranked', 'edited', 'checked'].includes(key)) assert.ok(s.sample, `${at}: on the sample listing, and nothing else`);
+  const want = n === of ? ['Create your first listing', 'Back', 'Close tour'] : n === 1 ? ['Next', 'Skip tour'] : ['Next', 'Back', 'Skip tour'];
+  assert.deepEqual(s.buttons, want, `${at}: its buttons`); assert.deepEqual(s.tags, want.map(() => 'BUTTON:button'), `${at}: every one a real button`);
+  for (const sel of ['[data-tour-primary]', '[data-tour-skip]', ...(n > 1 ? ['[data-tour-back]'] : [])]) await T.isButton(page.locator(sel), `${at}: ${sel}`);
+  assert.deepEqual(await T.lines(page, /data-tour-card/), [], `${at}: every line of the card reads even`);
+  return s;
+}
 
 async function walk(engine, launch, tag) {
   const browser = await engine.launch(launch);
@@ -93,60 +172,65 @@ async function walk(engine, launch, tag) {
     const link = (await founder.post('/api/pilot/links', { action: 'create', company: `Tour ${tag}`, maxSignups: 10 })).body.link;
 
     for (const w of [390, 1440]) {
+      const docks = w < 600;
       // ── 1. The offer ──
       walkStep(`${tag} ${w}: the tour is offered`);
       const me = await T.realtor(browser, w, { email: `tour.${tag}.${w}@harbourhomes.ca`, name: 'Tess Tour', data: { pilot_code: link.code } });
       const page = await me.ctx.newPage(); watch(page);
       await T.open(page, '/dashboard'); await page.locator('[data-listing-card][data-sample]').waitFor({ timeout: 60000 });
       const offer = await step(page);
-      assert.deepEqual([flat(offer.line), offer.buttons, offer.tags, offer.rings, offer.role, offer.labelled], ['New here? A short tour shows where things are.', ['Start tour', 'Skip tour'], ['BUTTON:button', 'BUTTON:button'], 0, 'dialog', true], `${tag} ${w}: one line, Start tour and Skip tour, pointing at nothing yet`);
+      assert.deepEqual([flat(offer.line), offer.buttons, offer.tags, offer.rings, offer.role, offer.labelled, offer.dims], [TOUR_OFFER.line, ['Start tour', 'Skip tour'], ['BUTTON:button', 'BUTTON:button'], 0, 'dialog', true, 0], `${tag} ${w}: one line, Start tour and Skip tour, pointing at nothing and dimming nothing yet`);
       assert.ok(offer.whole, `${tag} ${w}: the offer is whole on screen`);
       for (const sel of ['[data-tour-primary]', '[data-tour-skip]']) await T.isButton(page.locator(sel), `${tag} ${w}: ${sel}`);
       assert.deepEqual(await T.lines(page, /data-tour-card/), [], `${tag} ${w}: the offer's line reads even`);
       assert.equal((await T.profileOf(me.email)).tour_seen_at, null, `${tag} ${w}: not yet marked seen`);
       await page.locator('[data-tour-primary]').click();
 
-      // ── 2. The five steps ──
+      // ── 2. The eight steps of the story ──
       walkStep(`${tag} ${w}: the steps`);
-      const WANT = [
-        ['Step 1 of 5', 'This is a sample listing. It works like a real one, and nothing in it is sent.', /^(card|row)$/, '/dashboard'],
-        ['Step 2 of 5', 'Applicants are ranked against the criteria of the listing, best fit first.', /^ranked$/, '/listing/'],
-        ['Step 3 of 5', 'A credit report a tenant uploads is checked for signs of editing.', /^edit$/, '/listing/'],
-        ['Step 4 of 5', 'A Rentletter check phones the employer and the previous landlord for you. Each one uses 1 credit, and you have 100.', /^check$/, '/listing/'],
-        ['Step 5 of 5', 'That is the tour. Start with a listing of your own.', /^new$/, '/dashboard'],
-      ];
-      for (let i = 0; i < WANT.length; i++) {
-        const [count, line, ringed, where] = WANT[i]; const s = await step(page); const at = `${tag} ${w} step ${i + 1}`;
-        assert.equal(flat(s.count), count, `${at}: its place`); assert.equal(flat(s.line), line, `${at}: one short line`);
-        assert.match(String(s.ringed), ringed, `${at}: it points at the real part of the screen`); assert.ok(s.path.startsWith(where), `${at}: on ${where} (${s.path})`);
-        assert.equal(s.rings, 1, `${at}: one ring`); assert.ok(s.targetShown, `${at}: the part is on the page, never an empty highlight`);
-        assert.equal(s.over, false, `${at}: the card never lies over the part it points at`);
-        assert.ok(s.whole, `${at}: the card is whole on screen`); assert.ok(s.part, `${at}: with its part in view beside it`);
-        assert.ok(s.focus, `${at}: the card holds the focus`); assert.equal(s.described, 'tour-line', `${at}: and the part is described by its line`);
-        assert.deepEqual(s.tags, ['BUTTON:button', 'BUTTON:button'], `${at}: two real buttons`);
-        assert.deepEqual(s.buttons, i < 4 ? ['Next', 'Skip tour'] : ['Create your first listing', 'Close tour'], `${at}: its buttons`);
-        if (i > 0 && i < 4) assert.ok(s.sample, `${at}: on the sample listing, and nothing else`);
-        for (const sel of ['[data-tour-primary]', '[data-tour-skip]']) await T.isButton(page.locator(sel), `${at}: ${sel}`);
-        assert.deepEqual(await T.lines(page, /data-tour-card/), [], `${at}: the line reads even`);
-        if (w === 390 && tag === 'wk' && i === 2) await shot(page, 'tour-step-wk-390');
+      for (let i = 0; i < STORY.length; i++) {
+        const [key, ringed, where, opened] = STORY[i]; const at = `${tag} ${w} step ${i + 1} (${key})`;
+        const s = await held(page, { key, ringed, where, opened, n: i + 1, of: STORY.length, docks, balance: 100, at });
+        if (w === 390) await shot(page, `tour-${tag}-390-step-${i + 1}-${key}`);
         if (i === 0) assert.ok((await T.profileOf(me.email)).tour_seen_at, `${at}: starting the tour marks it seen on the account`);
-        if (i < 4) {
-          // By the keyboard on one step: the focus is on Next, Tab goes to Skip tour and back, Enter goes on.
-          if (i === 1) {
+        // The page scrolls and the window changes size under a step: the card is placed again,
+        // still whole on screen and still clear of its part.
+        if (key === 'ranked') {
+          await page.evaluate(() => window.scrollBy({ top: 90, behavior: 'instant' })); await page.waitForTimeout(500);
+          const scrolled = await step(page);
+          assert.deepEqual([scrolled.over, scrolled.whole, scrolled.rings], [false, true, 1], `${at}: scrolled, the card is placed again, whole and clear of its part`);
+          if (!docks) {
+            await page.setViewportSize({ width: 1100, height: 760 }); await page.waitForTimeout(500);
+            const sized = await step(page);
+            assert.deepEqual([sized.over, sized.whole, sized.aims], [false, true, true], `${at}: at another window size too, its pointer still on the part`);
+            await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(500);
+          }
+          // Back goes to the step before, on its own page, and Next comes back.
+          await page.locator('[data-tour-back]').click(); await changed(page, s.count);
+          const before = await step(page);
+          assert.deepEqual([flat(before.count), flat(before.title), before.path], ['Step 2 of 8', C.listing.title, '/dashboard'], `${at}: Back returns to the sample listing's step`);
+          await page.locator('[data-tour-primary]').click(); await changed(page, before.count);
+          const again = await step(page);
+          assert.deepEqual([flat(again.count), again.over], ['Step 3 of 8', false], `${at}: and Next comes back`);
+        }
+        if (i < STORY.length - 1) {
+          // By the keyboard on one step: the focus is on Next, Tab goes to Back, then Skip tour, and back; Enter goes on.
+          if (key === 'edited') {
             const on = () => page.evaluate(() => document.activeElement && document.activeElement.textContent);
             assert.equal(await on(), 'Next', `${at}: the focus is on Next`);
-            await page.keyboard.press('Tab'); assert.equal(await on(), 'Skip tour', `${at}: Tab reaches Skip tour`);
-            await page.keyboard.press('Shift+Tab'); assert.equal(await on(), 'Next', `${at}: and back`);
+            await page.keyboard.press('Tab'); assert.equal(await on(), 'Back', `${at}: Tab reaches Back`);
+            await page.keyboard.press('Tab'); assert.equal(await on(), 'Skip tour', `${at}: then Skip tour`);
+            await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Shift+Tab'); assert.equal(await on(), 'Next', `${at}: and back`);
             await page.keyboard.press('Enter');
           }
           else await page.locator('[data-tour-primary]').click();
-          await page.waitForFunction((l) => { const el = document.querySelector('[data-tour-line]'); return !el || el.textContent !== l; }, s.line, { timeout: 60000 });
+          await changed(page, s.count);
         }
       }
       // ── 3. Create your first listing ──
       await page.locator('[data-tour-primary]').click();
       await page.locator('.lf').first().waitFor({ timeout: 60000 });
-      assert.equal(await page.locator('[data-tour-card], [data-tour-ring]').count(), 0, `${tag} ${w}: the tour is over, and the new listing form is open`);
+      assert.equal(await page.locator('[data-tour-card], [data-tour-ring], [data-tour-dim]').count(), 0, `${tag} ${w}: the tour is over, the dim is gone, and the new listing form is open`);
 
       // ── 4. Once, across devices ──
       walkStep(`${tag} ${w}: seen once`);
@@ -163,10 +247,25 @@ async function walk(engine, launch, tag) {
       assert.deepEqual((await page.locator('[data-command-result] .cm-opt-label').allInnerTexts()).map(flat), ['Replay tour'], `${tag} ${w}: Replay tour is in the menu`);
       await page.keyboard.press('Enter');
       const again = await step(page);
-      assert.deepEqual([flat(again.count), again.buttons, again.over], ['Step 1 of 5', ['Next', 'Skip tour'], false], `${tag} ${w}: it starts again at its first step`);
+      assert.deepEqual([flat(again.count), flat(again.title), again.buttons, again.over, again.focus], ['Step 1 of 8', C.welcome.title, ['Next', 'Skip tour'], false, true], `${tag} ${w}: it starts again at its first step`);
       await page.keyboard.press('Escape');
       await page.locator('[data-tour-card]').waitFor({ state: 'detached', timeout: 30000 });
-      assert.equal(await page.locator('[data-tour-ring]').count(), 0, `${tag} ${w}: Escape leaves the tour, and the ring goes with it`);
+      assert.equal(await page.locator('[data-tour-ring], [data-tour-dim]').count(), 0, `${tag} ${w}: Escape leaves the tour, and the ring and the dim go with it`);
+
+      // ── 5b. The smallest phone: every step docks, whole on screen and clear of its part ──
+      if (w === 390 && tag === 'wk') {
+        walkStep(`${tag} 320: docked on the smallest phone`);
+        const small = await T.context(browser, 320, { height: 568 }); await T.signedIn(small, (await T.fake(`/__fake/auth?token=${encodeURIComponent(me.email)}`)).token); const sp = await small.newPage(); watch(sp);
+        await T.open(sp, '/dashboard'); await sp.locator('[data-listing-card][data-sample]').waitFor({ timeout: 60000 });
+        await menu(sp, 'replay tour'); await sp.keyboard.press('Enter');
+        for (let i = 0; i < STORY.length; i++) {
+          const [key, ringed, where, opened] = STORY[i];
+          const s = await held(sp, { key, ringed, where, opened, n: i + 1, of: STORY.length, docks: true, balance: 100, at: `${tag} 320 step ${i + 1} (${key})` });
+          if (i < STORY.length - 1) { await sp.locator('[data-tour-primary]').click(); await changed(sp, s.count); }
+        }
+        await sp.locator('[data-tour-skip]').click(); await sp.locator('[data-tour-card]').waitFor({ state: 'detached', timeout: 30000 });
+        await small.close();
+      }
 
       // ── 6. Replayed after the sample was removed ──
       walkStep(`${tag} ${w}: replayed with no sample`);
@@ -174,13 +273,12 @@ async function walk(engine, launch, tag) {
       await T.open(page, '/dashboard'); await page.locator('[data-get-started]').waitFor({ timeout: 60000 }); await page.locator('[data-credit-line]').waitFor({ timeout: 30000 });
       const went = []; page.on('framenavigated', (f) => { if (f === page.mainFrame()) went.push(new URL(f.url()).pathname); });
       await menu(page, 'replay tour'); await page.keyboard.press('Enter');
-      const credits = await step(page);
-      assert.deepEqual([flat(credits.count), flat(credits.line), credits.ringed, credits.buttons], ['Step 1 of 2', 'Each Rentletter check uses 1 credit. Your balance is here.', 'credits', ['Next', 'Skip tour']], `${tag} ${w}: the steps that need the sample are left out, and the credits are still shown`);
-      assert.deepEqual([credits.rings, credits.targetShown, credits.over, credits.whole, credits.focus], [1, true, false, true, true], `${tag} ${w}: no empty highlight, and the card beside its part`);
-      await page.locator('[data-tour-primary]').click();
-      await page.waitForFunction(() => /That is the tour/.test((document.querySelector('[data-tour-line]') || {}).textContent || ''), null, { timeout: 60000 });
-      const end = await step(page);
-      assert.deepEqual([flat(end.count), end.ringed, end.buttons, end.rings, end.over, end.whole], ['Step 2 of 2', 'new', ['Create your first listing', 'Close tour'], 1, false, true], `${tag} ${w}: and it ends on Create your first listing`);
+      for (let i = 0; i < BARE.length; i++) {
+        const key = BARE[i]; const row = STORY.find((x) => x[0] === key);
+        const s = await held(page, { key, ringed: row[1], where: '/dashboard', opened: null, n: i + 1, of: BARE.length, docks, balance: 100, at: `${tag} ${w} with no sample, step ${i + 1} (${key})` });
+        if (w === 390) await shot(page, `tour-${tag}-390-no-sample-step-${i + 1}-${key}`);
+        if (i < BARE.length - 1) { await page.locator('[data-tour-primary]').click(); await changed(page, s.count); }
+      }
       await page.locator('[data-tour-skip]').click();
       await page.locator('[data-tour-card]').waitFor({ state: 'detached', timeout: 30000 });
       assert.deepEqual(went.filter((p) => p.startsWith('/listing')), [], `${tag} ${w}: it opened no listing`);
@@ -198,6 +296,11 @@ async function walk(engine, launch, tag) {
     assert.ok((await T.profileOf(no.email)).tour_seen_at, `${tag}: Skip tour is kept on the account`);
     await T.open(np, '/dashboard'); await np.locator('[data-listing-card][data-sample]').waitFor({ timeout: 60000 }); await np.waitForTimeout(1200);
     assert.equal(await np.locator('[data-tour-card]').count(), 0, `${tag}: and the tour is not offered again`);
+    // With no credits (this account came through no pilot link) the credits' step is left out: nothing empty is pointed at.
+    await menu(np, 'replay tour'); await np.keyboard.press('Enter');
+    const seven = await step(np);
+    assert.deepEqual([flat(seven.count), flat(seven.title)], ['Step 1 of 7', C.welcome.title], `${tag}: seven steps for a realtor with no credits`);
+    await np.keyboard.press('Escape'); await np.locator('[data-tour-card]').waitFor({ state: 'detached', timeout: 30000 });
     await no.ctx.close();
 
     // ── 7. A realtor with listings of their own and no sample: never a real listing ──
@@ -210,12 +313,11 @@ async function walk(engine, launch, tag) {
       assert.ok(await sp.locator('[data-listing-card], [data-listing-row]').count() >= 2, `${tag}: it has real listings`);
       const went = []; sp.on('framenavigated', (f) => { if (f === sp.mainFrame()) went.push(new URL(f.url()).pathname); });
       await menu(sp, 'replay'); await sp.keyboard.press('Enter');
-      const first = await step(sp);
-      assert.deepEqual([flat(first.count), first.ringed, first.rings, first.over], ['Step 1 of 2', 'credits', 1, false], `${tag}: it begins at the credits, pointing at no listing`);
-      await sp.locator('[data-tour-primary]').click();
-      await sp.waitForFunction(() => /That is the tour/.test((document.querySelector('[data-tour-line]') || {}).textContent || ''), null, { timeout: 60000 });
-      const last = await step(sp);
-      assert.deepEqual([flat(last.count), last.ringed, last.buttons], ['Step 2 of 2', 'new', ['Create your first listing', 'Close tour']]);
+      for (let i = 0; i < BARE.length; i++) {
+        const key = BARE[i]; const row = STORY.find((x) => x[0] === key);
+        const s = await held(sp, { key, ringed: row[1], where: '/dashboard', opened: null, n: i + 1, of: BARE.length, docks: false, balance: 5, at: `${tag} real listings, step ${i + 1} (${key})` });
+        if (i < BARE.length - 1) { await sp.locator('[data-tour-primary]').click(); await changed(sp, s.count); }
+      }
       await sp.locator('[data-tour-skip]').click();
       assert.deepEqual(went.filter((p) => p.startsWith('/listing')), [], `${tag}: no real listing was ever opened`);
       assert.equal(await sp.locator('[aria-expanded="true"].lv-head').count(), 0);
@@ -225,5 +327,5 @@ async function walk(engine, launch, tag) {
   } finally { await browser.close(); }
 }
 
-test('the first run tour: offered once, five steps beside real parts of the screen, replayed from the menu, and without the sample it shows the credits and ends on Create your first listing, in WebKit', { timeout: 420000 }, async () => { requireWebkit(); await walk(pw.webkit, {}, 'wk'); });
+test('the first run tour: offered once, the sample listing\'s story in eight steps beside real parts of the screen, docked on a phone, replayed from the menu, and without the sample it shows welcome, the credits, Coming soon and Create your first listing, in WebKit', { timeout: 420000 }, async () => { requireWebkit(); await walk(pw.webkit, {}, 'wk'); });
 test('the same in Chrome', { skip: haveChrome ? false : 'Chrome binary absent', timeout: 420000 }, () => walk(pw.chromium, { executablePath: chromeBin }, 'cr'));

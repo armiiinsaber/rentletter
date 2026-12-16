@@ -69,10 +69,12 @@ import { partyFacts, INVITE_CARD } from '../../lib/parties';
 import { Pending } from '../brand/Loader';
 import RentletterCheck, { CheckResult } from '../verification/RentletterCheck';
 import EditCheck from '../documentCheck/EditCheck';
+import VerificationSection from '../verification/VerificationSection';
+import { prescreenView } from '../../lib/prescreen';
 import useCredits from '../verification/useCredits';
 import { SampleTag, SampleNote, RemoveSample } from '../onboarding/SampleTag';
 import { TOUR_OPEN_EVENT } from '../../lib/onboarding/tour';
-import { SAMPLE_LINES, SAMPLE_CHECK_NAME, isSampleListing, isSampleApplicant, sampleCheck } from '../../lib/onboarding/sampleData';
+import { SAMPLE_LINES, SAMPLE_CHECK_NAME, SAMPLE_EDITED_NAME, SAMPLE_TOUR_NAMES, isSampleListing, isSampleApplicant, sampleCheck } from '../../lib/onboarding/sampleData';
 
 // One row of the Details fold. The label holds one line on the left edge; the value holds the right
 // edge. A value that fits beside its label whole sits there; one that does not wraps (flex wrap) to
@@ -364,11 +366,12 @@ export default function ListingView({ initialProfile, initialListing, initialApp
   const sample = isSampleListing(listing);
   const [sampleNote, setSampleNote] = useState('');
   const sampleRentletter = useMemo(() => ({ ready: true, consent: true, check: sampleCheck() }), []);
-  // The tour asks for the strongest sample applicant's card to be open (components/onboarding/Tour.js).
-  // Only on the sample listing, and only that sample applicant: a real one is never opened by it.
+  // The tour asks for a sample applicant's card to be open (components/onboarding/Tour.js): the one
+  // whose credit report looks edited, then the one with the finished sample check.
+  // Only on the sample listing, and only a sample applicant: a real one is never opened by it.
   useEffect(() => {
     if (!sample) return undefined;
-    const open = () => { const a = applicants.find((x) => isSampleApplicant(x) && x.application.full_name === SAMPLE_CHECK_NAME); if (a) setOpenId((cur) => (cur === a.linkId ? cur : a.linkId)); };
+    const open = (e) => { const who = e && e.detail && e.detail.who; if (who === 'none') { setOpenId(null); return; } const name = SAMPLE_TOUR_NAMES[who]; const a = name ? applicants.find((x) => isSampleApplicant(x) && x.application.full_name === name) : null; if (a) setOpenId((cur) => (cur === a.linkId ? cur : a.linkId)); };
     window.addEventListener(TOUR_OPEN_EVENT, open);
     return () => window.removeEventListener(TOUR_OPEN_EVENT, open);
   }, [sample, applicants]);
@@ -1163,6 +1166,20 @@ export default function ListingView({ initialProfile, initialListing, initialApp
             {livingRows.length > 0 && renderSection(a, 'living', 'Living situation', false, renderRows(livingRows))}
           </div>
 
+          {/* Before you apply (lib/prescreen.js): which of the listing's own terms the tenant
+              confirmed at the start of the apply link, and which they did not, in plain lines. For
+              the realtor only: it never moves the Fit or the rank, and it is on no landlord's report. */}
+          {(() => {
+            const pre = prescreenView(app.prescreen);
+            if (!pre) return null;
+            return (
+              <div data-prescreen-line="" style={{ marginTop: 'var(--s-3)', paddingTop: 'var(--s-3)', borderTop: `1px solid ${C.rule}` }}>
+                <div style={{ fontSize: 'var(--t-eyebrow)', fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: C.inkMute }}>The listing's terms</div>
+                {pre.lines.map((text) => <p key={text} data-prescreen-said="" style={{ margin: 'var(--s-1) 0 0', fontSize: 'var(--t-body-2)', color: C.ink, lineHeight: 'var(--lh-body)', textWrap: 'balance' }}>{noWidow(text)}</p>)}
+              </div>
+            );
+          })()}
+
           {/* The people on this application (lib/parties.js): each under the primary with their role and
               standing, each opening to their own facts and documents with the same labels. Their income
               is stored and shown, never scored. */}
@@ -1203,24 +1220,27 @@ export default function ListingView({ initialProfile, initialListing, initialApp
 
           <ScreeningChecklist applicant={a} listing={listing} profile={profile} onChange={(conf) => patchConfirmations(a.linkId, conf)} onReference={(resp) => setApplicants((prev) => prev.map((x) => (x.linkId === a.linkId ? { ...x, referenceResponse: resp } : x)))} heldDocuments={(a.storedDocuments || []).filter((d) => !d.partyId)} partyDocuments={(a.storedDocuments || []).filter((d) => d && d.partyId && !d.deletedAt)} onViewDocument={viewDocument} />
 
+          {/* VERIFICATION (components/verification/VerificationSection.js): one heading over the three
+              checks, in this order: the Rentletter check, Document matching, Checked for edits. Each
+              keeps its own label, colour and wording. The realtor's own confirmations stay in the
+              checklist above. */}
+          <VerificationSection linkId={a.linkId} sample={isSampleApplicant(a) ? (app.full_name === SAMPLE_EDITED_NAME ? 'edited' : app.full_name === SAMPLE_CHECK_NAME ? 'checked' : '') : ''}>
           {/* The Rentletter check: the request (1 credit, behind its own confirm sheet), its state,
               and what Rentletter confirmed, apart from the realtor's own confirmations above. */}
           {isSampleApplicant(a) ? (
-            // A sample applicant is never asked about and never checked: the strongest shows a finished
+            // A sample applicant is never asked about and never checked: the second shows a finished
             // sample check, tagged, and the others show no check at all.
             app.full_name === SAMPLE_CHECK_NAME ? (
+              <div data-verification-item="rentletter">
               <div data-sample-check="">
                 <p style={{ margin: 'var(--s-4) 0 0' }}><SampleTag /></p>
                 <CheckResult check={sampleRentletter.check} province={listingProvince(listing, profile)} />
+              </div>
               </div>
             ) : null
           ) : (
             <RentletterCheck applicant={a} credits={credits} onChanged={async () => { await refreshApplicant(a.linkId); await reloadCredits(); }} />
           )}
-
-          {/* Checked for edits: what the edit check found in the credit report the tenant uploaded,
-              in its own block, apart from every verified label. For the realtor only. */}
-          <EditCheck applicant={a} />
 
           <ApplicantDocIntel
             listingId={listing.id}
@@ -1239,6 +1259,11 @@ export default function ListingView({ initialProfile, initialListing, initialApp
             docRequest={a.docRequest || null}
             focus={focusDocIntel?.linkId === a.linkId || focusDocFor?.linkId === a.linkId ? (focusDocIntel || focusDocFor) : null}
           />
+
+          {/* Checked for edits: what the edit check found in the credit report the tenant uploaded,
+              in its own block, apart from every verified label. For the realtor only. */}
+          <EditCheck applicant={a} />
+          </VerificationSection>
 
           {/* The profile the tenant shared by applying with it (lib/profileShares.js): the whitelist and
               the facts read from documents, each view logged for the tenant. */}

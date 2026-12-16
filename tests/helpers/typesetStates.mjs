@@ -21,6 +21,7 @@
 import { blockSupabase, noSupabaseLeft } from './noSupabase.mjs';
 import { pickDob, underMajorityAt } from './dob.mjs';
 import { fillName, fillTheirName } from './names.mjs';
+import { passPrescreen } from './prescreen.mjs';
 
 const wait = (p, ms = 400) => p.waitForTimeout(ms);
 const settle = async (p) => { await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await wait(p, 400); };
@@ -112,7 +113,8 @@ const STEPS = [
   async (p) => { await p.getByLabel('Desired move in date').fill('2026-12-01'); },
   async () => {}, async () => {},
 ];
-const applyStart = async (p) => { await open(p, `/apply/${INVITE}`); await p.getByLabel('Email').waitFor({ timeout: 30000 }); };
+// Before you apply comes first (components/apply/Prescreen.js): every term Yes, then the form.
+const applyStart = async (p) => { await open(p, `/apply/${INVITE}`); await passPrescreen(p, { wait: 30000 }); await p.getByLabel('Email').waitFor({ timeout: 30000 }); };
 // A listing in British Columbia, for the age rule's refusal there (lib/applyAge.js BC_UNDER_AGE):
 // the fake stack's realtors are in Ontario, so the page's own read of the province is answered
 // with BC, the rest of the answer as the server gave it. path: the GET that carries the province.
@@ -534,6 +536,11 @@ export const STATES = [
   { name: 'billing, subscribed', kind: 'billing', server: 'on', go: async (p, f) => { await f('/__fake/state?plan=paid'); await open(p, '/billing'); } },
   { name: 'billing, payment past due', kind: 'billing', server: 'on', go: async (p, f) => { await f('/__fake/state?plan=past_due&days=3'); await open(p, '/billing'); } },
   // ── tenant ──
+  // Before you apply: the listing's terms, then with a No and the line that asks for every answer.
+  { name: 'apply, before you apply', kind: 'tenant', go: async (p) => { await open(p, `/apply/${INVITE}`); await p.locator('[data-prescreen]').waitFor({ timeout: 30000 }); await wait(p, 300); }, steps: async function* (p) {
+    await p.locator('[data-prescreen-start]').click(); await p.locator('[data-prescreen-no]').first().click(); await p.locator('[data-prescreen-still]').waitFor({ timeout: 15000 }); await wait(p, 300);
+    yield 'apply, before you apply, a No and a term left unanswered';
+  } },
   { name: 'apply, the first step', kind: 'tenant', go: applyStart, steps: async function* (p) { for (let i = 0; i < STEPS.length; i++) { await STEPS[i](p); await tap(p, 'Continue'); yield i + 2 > STEPS.length ? 'apply, review' : `apply, step ${i + 2}`; } } },
   { name: 'apply, through the short link', kind: 'tenant', go: (p) => open(p, '/a/WWWWWWW') },
   { name: 'apply, British Columbia, under 19', kind: 'tenant', go: async (p) => { const under = await underMajorityAt(p, 19); await inBC(p, '/api/invite/resolve'); await applyStart(p); await STEPS[0](p); await tap(p, 'Continue'); await fillName(p, 'Maximiliano Castellanos Ruiz'); await pickDob(p, under); await p.getByLabel('Phone').fill('4165550142'); await tap(p, 'Continue'); await p.getByText(BC_UNDER_AGE).first().waitFor({ timeout: 15000 }); } },
@@ -707,7 +714,7 @@ export const STATES = [
     yield 'landlord report, a co applicant whose employer you confirmed';
   } },
   // After the realtor's shared profile states: its last steps send an application to L1 under the same sample name.
-  { name: 'one tap apply, the offer', kind: 'tenant', phase: 'alone', go: async (p, f) => { await tenantProfile(p, f, 'who=6&docs=1'); await open(p, `/apply/${INVITE}`); await p.locator('[data-one-tap]').waitFor({ timeout: 30000 }); await wait(p, 300); }, steps: async function* (p) {
+  { name: 'one tap apply, the offer', kind: 'tenant', phase: 'alone', go: async (p, f) => { await tenantProfile(p, f, 'who=6&docs=1'); await open(p, `/apply/${INVITE}`); await passPrescreen(p, { wait: 30000 }); await p.locator('[data-one-tap]').waitFor({ timeout: 30000 }); await wait(p, 300); }, steps: async function* (p) {
     await p.locator('[data-one-tap-apply]').click(); await p.locator('[data-one-tap-share]').waitFor({ timeout: 30000 }); await wait(p, 500);
     yield 'one tap apply, the review of what is shared';
     // The share request after submit fails once: the application is sent, the done page says the

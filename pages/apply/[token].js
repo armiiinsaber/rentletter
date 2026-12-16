@@ -5,7 +5,9 @@
 // Flow (KV only — no Supabase, no realtor login):
 //   1. Resolve the invite token via GET /api/invite/resolve (reads linvite:{token}).
 //      Missing/expired -> friendly "link no longer active" message (NOT a 404).
-//   2. Render the standard tenant application form (same fields generate.js expects).
+//   2. Before you apply: one short step that shows the listing's own terms and asks for a Yes or
+//      a No to each (components/apply/Prescreen.js, lib/prescreen.js). A No never blocks.
+//      Then render the standard tenant application form (same fields generate.js expects).
 //   3. On submit -> POST /api/generate (mode 'application' => app:{RL} in KV, free, no AI)
 //      -> POST /api/invite/tag to link the RL to this invite
 //      -> best-effort POST /api/send to email the tenant their number.
@@ -43,6 +45,8 @@ import { runSubmitChain, SAVING_COPY } from '../../lib/submitChain';
 import { ARCHIVED_LINE, ARCHIVED_CODE } from '../../lib/listingArchiveRule';
 import Loader, { Pending, ScreenLoader } from '../../components/brand/Loader';
 import ConsentBox, { useConsentReady } from '../../components/verification/ConsentBox';
+import Prescreen from '../../components/apply/Prescreen';
+import { termsFromUnit, cleanAnswers } from '../../lib/prescreen';
 
 // ?from={prefillToken}: the invite from Pipeline (pages/api/pipeline/invite.js). Resolved on the
 // server through the service role (lib/pipeline.js readPrefill): the token maps to an application
@@ -153,6 +157,14 @@ export default function ApplyPage({ invited = null, archived = false }) {
   const [keep, setKeep] = useState({ state: 'idle', message: '' }); // idle | busy | done | error
   const [invite, setInvite] = useState(null); // { realtorName, realtorBrokerage, listingName, unit }
   const [form, setForm] = useState(EMPTY_FORM);
+  // Before you apply (lib/prescreen.js): the tenant's Yes or No to each of the listing's own
+  // terms, answered before the application's first step. started: the step is behind them. The
+  // answers ride with the submission and nothing here reads them: a No stops nothing.
+  const [prescreen, setPrescreen] = useState({ answers: {}, started: false });
+  // Once the application starts, what took the step's place comes into view from its top: an
+  // effect after commit, no timer, as a step change does below.
+  const stackRef = useRef(null);
+  useEffect(() => { if (prescreen.started && stackRef.current) stackRef.current.scrollIntoView({ block: 'start' }); }, [prescreen.started]);
   const [error, setError] = useState('');
   const [result, setResult] = useState(null); // { applicationNumber, ownerToken }
   // The document request minted at submission (pages/api/applications/mirror.js): the upload token
@@ -494,7 +506,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
         headers: { 'Content-Type': 'application/json' },
         // The date of birth stays on this device: only the age of majority answer travels.
         // The offer to pay rent upfront goes only when this page asked for it. The name goes as its two parts and the full name they make.
-        body: JSON.stringify({ ...form, prepayMonths: invite?.asksPrepay ? form.prepayMonths : undefined, firstName: String(form.firstName || '').trim(), lastName: String(form.lastName || '').trim(), fullName: joinName(form.firstName, form.lastName), withdrawnFromParentalControl: withdrawnForSubmit(form, ageRule), dateOfBirth: undefined, age: undefined, ageConfirmed: ageForSubmit(form, ageRule), mode: 'application', inviteToken: token, verificationConsent: consentReady && !invite?.sandbox && verificationConsent === true ? true : undefined }),
+        body: JSON.stringify({ ...form, prepayMonths: invite?.asksPrepay ? form.prepayMonths : undefined, firstName: String(form.firstName || '').trim(), lastName: String(form.lastName || '').trim(), fullName: joinName(form.firstName, form.lastName), withdrawnFromParentalControl: withdrawnForSubmit(form, ageRule), dateOfBirth: undefined, age: undefined, ageConfirmed: ageForSubmit(form, ageRule), mode: 'application', inviteToken: token, prescreen: prescreen.started ? cleanAnswers(prescreen.answers) : undefined, verificationConsent: consentReady && !invite?.sandbox && verificationConsent === true ? true : undefined }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || json?.error || !json?.applicationNumber) {
@@ -817,6 +829,10 @@ export default function ApplyPage({ invited = null, archived = false }) {
   };
 
   const inkMute = C.inkInverseMute, inkText = C.inkInverse;
+  // The listing's own terms, where it has them. With none there is no step and the form opens as it did.
+  const terms = termsFromUnit(invite && invite.unit);
+  const beforeApplying = terms.length > 0 && !prescreen.started;
+  const startApplication = () => setPrescreen((p) => ({ ...p, started: true }));
 
   return (
     <>
@@ -1004,7 +1020,10 @@ export default function ApplyPage({ invited = null, archived = false }) {
                   picked. Without a point nothing is drawn and no gap is left. */}
               {invite?.unit?.location ? <ListingMap address={invite.unit.address || invite.listingName || ''} location={invite.unit.location} label={invite.listingName || invite.unit.address || 'the listing'} /> : null}
 
-              <div className="mp-stack">
+              <div className="mp-stack" ref={stackRef} style={{ scrollMarginTop: 'var(--s-4)' }}>
+                {/* Before you apply: the listing's terms, each answered Yes or No, before anything of
+                    the application shows. Then the account, the saved profile and the form, as ever. */}
+                {beforeApplying ? <Prescreen terms={terms} answers={prescreen.answers} onAnswer={(key, answer) => setPrescreen((p) => ({ ...p, answers: { ...p.answers, [key]: answer } }))} onStart={startApplication} /> : (<>
                 {/* Saved profile offer: the apply in seconds entry point, when this device or session holds
                     one. It unmounts the moment a choice is made; an error brings it back with the message. */}
                 {/* An account whose email is not confirmed yet: applying with the profile waits for
@@ -1068,6 +1087,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
                   </div>
                 )}
                 {stepCard(step)}
+                </>)}
               </div>
             </>
           )}

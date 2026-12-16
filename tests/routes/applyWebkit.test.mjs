@@ -17,6 +17,7 @@ import { reap } from '../helpers/reap.mjs';
 import { blockSupabase, noSupabaseLeft } from '../helpers/noSupabase.mjs';
 import { pickDob } from '../helpers/dob.mjs';
 import { fillName } from '../helpers/names.mjs';
+import { passPrescreen } from '../helpers/prescreen.mjs';
 
 const PORT = 3181; const BASE = `http://localhost:${PORT}`;
 const ROOT = new URL('../..', import.meta.url).pathname;
@@ -85,6 +86,7 @@ async function walk(browserType, launch, tag) {
   };
   try {
     await page.goto(URL_APPLY, { waitUntil: 'networkidle' });
+    await passPrescreen(page, { wait: 15000 }); // Before you apply, every term Yes
     await page.getByRole('button', { name: 'Use my saved profile' }).waitFor({ timeout: 15000 });
     await shot('1-landing');
     await page.getByRole('button', { name: 'Use my saved profile' }).tap();
@@ -94,6 +96,7 @@ async function walk(browserType, launch, tag) {
     await shot('2-after-use-profile');
 
     await page.goto(URL_APPLY, { waitUntil: 'networkidle' });
+    await passPrescreen(page, { wait: 15000 }); // Before you apply, every term Yes
     await page.getByRole('button', { name: 'Start fresh' }).waitFor({ timeout: 15000 });
     await page.getByRole('button', { name: 'Start fresh' }).tap();
     await page.waitForTimeout(200);

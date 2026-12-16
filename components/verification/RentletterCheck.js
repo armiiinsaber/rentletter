@@ -1,6 +1,8 @@
 // components/verification/RentletterCheck.js  The Rentletter check on one applicant, on the
 // realtor's listing page (components/dashboard/ListingView.js, in the open card under the
-// screening checklist).
+// screening checklist): the first item of the card's Verification section
+// (components/verification/VerificationSection.js). Before a check is asked for it says in one
+// plain line what the check is, over the button that asks.
 //
 //   the request   "Request Rentletter check" with "1 credit" under it. It opens a confirm sheet
 //                 that says what is checked, that it uses 1 credit and how many are left; only the
@@ -34,6 +36,7 @@ import { useProvince } from '../dashboard/RealtorClock';
 import { formatListingDate } from '../../lib/dates';
 import { CONFIRMED_HEADING, PARTY_LABEL, isOpen } from '../../lib/verification/questions';
 import { remainingLine } from '../../lib/verification/credits';
+import { VerificationIdle } from './VerificationSection';
 
 export const CHECK_COPY = Object.freeze({
   eyebrow: 'Rentletter check',
@@ -67,8 +70,10 @@ export function CheckResult({ check, province = null }) {
   if (!check || check.status !== 'done') return null;
   return (
     <div data-rentletter-result="" style={{ marginTop: 'var(--s-3)', background: C.inst, color: C.instText, borderRadius: R.card, padding: 'var(--s-4)' }}>
-      <div style={{ ...eyebrow, color: C.instMute }}>{CONFIRMED_HEADING}</div>
-      <p style={{ ...line, color: C.instMute, marginTop: 'var(--s-1)' }}>{noWidow(`By phone, finished ${formatListingDate(check.finishedAt, province)}. These are the answers as they were given.`)}</p>
+      <div data-rentletter-head="">
+        <div style={{ ...eyebrow, color: C.instMute }}>{CONFIRMED_HEADING}</div>
+        <p style={{ ...line, color: C.instMute, marginTop: 'var(--s-1)' }}>{noWidow(`By phone, finished ${formatListingDate(check.finishedAt, province)}. These are the answers as they were given.`)}</p>
+      </div>
       {check.parties.map((p) => (
         <div key={p.party} data-rentletter-party={p.party} style={{ marginTop: 'var(--s-4)', paddingTop: 'var(--s-3)', borderTop: `1px solid ${C.instRule}` }}>
           <div style={{ fontSize: 'var(--t-body-2)', fontWeight: 700, color: C.instText }}>{PARTY_LABEL[p.party]}</div>
@@ -130,8 +135,9 @@ export default function RentletterCheck({ applicant, credits, onChanged }) {
   };
 
   return (
-    <div data-rentletter-check={check ? check.status : 'none'} id={`rentletter-${applicant.linkId}`} style={{ marginTop: 'var(--s-4)' }}>
+    <div data-rentletter-check={check ? check.status : 'none'} data-verification-item="rentletter" id={`rentletter-${applicant.linkId}`} style={{ marginTop: 'var(--s-4)' }}>
       <div style={{ ...eyebrow, color: C.inkMute }}>{CHECK_COPY.eyebrow}</div>
+      {!check ? <VerificationIdle kind="rentletter" /> : null}
       {check ? (
         <p data-rentletter-status="" style={{ ...line, color: C.ink, fontWeight: 600, marginTop: 'var(--s-1)' }}>
           {check.statusLabel}{check.status === 'done' || !check.requestedAt ? '' : `, requested ${formatListingDate(check.requestedAt, province)}`}
