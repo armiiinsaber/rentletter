@@ -3,6 +3,10 @@
 // Carries a "Draft — pending legal review" banner until counsel sign-off.
 import LegalPage from '../components/LegalPage';
 
+// The date the policy was last changed, shown at the top of the page as Last updated. Written as
+// it reads ("Month D, YYYY"); change it here whenever the text below changes.
+export const PRIVACY_UPDATED = 'November 23, 2026';
+
 const CONTENT = `# Privacy Policy
 1001557180 Ontario Inc., operating as Rentletter
 Effective date: ____________, 2026
@@ -102,6 +106,7 @@ export default function PrivacyPolicy() {
   return (
     <LegalPage
       content={CONTENT}
+      updated={PRIVACY_UPDATED}
       metaTitle="Privacy Policy · Rentletter"
       metaDescription="How Rentletter collects, uses, and protects personal information under PIPEDA and Canadian privacy law."
     />

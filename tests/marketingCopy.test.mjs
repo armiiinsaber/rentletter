@@ -5,7 +5,9 @@
 // The founder's decisions (copy-cleanup): the FAQ's "Is it only for Ontario?" and its answer are
 // gone, the hero keeps the red rule alone above the headline, the landing page's footer reads
 // "© 2026 Rentletter · Canada · Not legal advice" (the year is the current one), and the emails'
-// footers stay as they were.
+// footers stay as they were. The footer of every other public page (components/SiteFooter.js,
+// contact-privacy) reads the same three facts, the company's name in place of Rentletter on the
+// terms and the privacy policy, and both footers show the business phone beside the email.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -23,7 +25,7 @@ const SELLING = [
   'pages/index.js', 'pages/signup.js', 'pages/signin.js', 'pages/join/index.js', 'pages/join/[code].js', 'pages/realtors.js', 'pages/landlord.js',
   'pages/onboarding.js', 'pages/billing.js', 'pages/demo.js', 'pages/_app.js', 'pages/_document.js', 'pages/forgot-password.js', 'pages/reset-password.js',
   'components/dashboard/Paywall.js', 'components/ui.js', 'pages/api/send.js', 'lib/nudges.js', 'lib/verification/emails.js', 'lib/documentCheck/emails.js',
-  'scripts/brand/kit.mjs', 'public/manifest.webmanifest', 'public/offline.html', ...emails,
+  'scripts/brand/kit.mjs', 'public/manifest.webmanifest', 'public/offline.html', 'components/SiteFooter.js', 'lib/brand/contact.js', 'pages/faq.js', ...emails,
 ].filter((f) => existsSync(join(ROOT, f)));
 
 test('no selling page, meta tag, social tag or email names Ontario and BC', () => {
@@ -42,6 +44,13 @@ test('no selling page, meta tag, social tag or email names Ontario and BC', () =
   // two drawn in the gap (.lp-legal), so no line starts or ends with a dot.
   assert.match(home, /<div className="lp-legal"[^>]*>\n\s+<span>© \{new Date\(\)\.getFullYear\(\)\} Rentletter<\/span><span>Canada<\/span><span>Not legal advice<\/span>\n\s+<\/div>/);
   assert.match(home, /\.lp-legal > span \+ span::before \{ content: '·';/);
+  // The other public pages' footer: the same three facts and the same dots, drawn from 480px.
+  const site = src('components/SiteFooter.js');
+  assert.match(site, /<div className="sf-legal"[^>]*>\n\s+<span>© \{new Date\(\)\.getFullYear\(\)\} \{company \? '1001557180 Ontario Inc\.' : 'Rentletter'\}<\/span><span>Canada<\/span><span>Not legal advice<\/span>\n\s+<\/div>/);
+  assert.match(site, /\.sf-legal > span \+ span::before \{ content: '·';/);
+  // Both footers: the phone beside the email, from the one constant.
+  assert.match(home, /<FooterCol title="Contact" links=\{\[\[CONTACT_EMAIL, CONTACT_MAILTO, 'email'\], \[PHONE\.display, PHONE\.href, 'phone'\]\]\} \/>/);
+  assert.match(site, /data-footer-link="email"[^>]*>\{CONTACT_EMAIL\}<\/a><\/li>\n\s+<li><a href=\{PHONE\.href\} data-footer-link="phone"/);
   // The hero: the red rule alone above the headline, no label and no place.
   const heroAt = home.indexOf('<div className="lp-hero-text">');
   const aboveHeadline = home.slice(heroAt, home.indexOf('<h1', heroAt));

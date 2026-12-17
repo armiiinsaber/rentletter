@@ -4,10 +4,12 @@
 // is kept in an HttpOnly cookie (30 days) so it survives the sign up round trip; the button
 // carries it to the sign up page as well. An unknown code, a link switched off and a full link
 // read the same: one plain line, and the normal sign up. Where db/039-pilot-onboarding.sql has
-// not run there is no such page.
+// not run there is no such page. Under the page, the footer of every public page
+// (components/SiteFooter.js), outside main, so main still holds the one action.
 import Head from 'next/head';
 import { C } from '../../components/theme';
 import { GlobalStyle, Wordmark } from '../../components/ui';
+import SiteFooter from '../../components/SiteFooter';
 import { getSupabaseAdminClient } from '../../lib/supabase/admin';
 import { linkForPage } from '../../lib/pilot/links';
 import { setPilotCookie } from '../../lib/pilot/redeem';
@@ -56,6 +58,7 @@ export default function PilotLink({ active, code, company, credits, days }) {
           )}
         </div>
       </main>
+      <SiteFooter />
     </>
   );
 }

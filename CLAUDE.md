@@ -409,6 +409,31 @@ terms and the tenant answers each with a real Yes or No button (`lib/prescreen.j
   kept and the server logs one line.
 - A walk passes the step through `tests/helpers/prescreen.mjs`.
 
+## Contact and the privacy policy (where a credit bureau reviewer looks)
+
+A credit bureau reviews rentletter.ca before approving us: the privacy policy clearly linked and a
+customer facing phone number listed, on every public page.
+
+- The business phone, the email and the hours are written once, in `lib/brand/contact.js`
+  (`PHONE`, `CONTACT_EMAIL`, `CONTACT_HOURS`). The number is typed there and nowhere else in the
+  codebase, this file included: `tests/contactPhone.test.mjs` reads every text file for it.
+- Every public page has a footer with Privacy, the email and the phone as a tap to call link. The
+  homepage keeps its own (`pages/index.js`); every other public page draws
+  `components/SiteFooter.js`: the FAQ, compliance, the terms and the privacy policy (through
+  `components/LegalPage.js`, whose legal line names 1001557180 Ontario Inc.), the realtor's sign in
+  and sign up (`components/auth/AuthShell.js`), the tenant's (`components/tenant/AccountPage.js`),
+  the pilot page and the apply page. Footer links are quiet: never bold, never underlined.
+- The phone is never shown inside the signed in realtor app or in an email.
+- The FAQ ends on Contact (`#contact`): the email and the phone as real buttons, and the hours. A
+  reply is promised within one business day, never within 24 hours.
+- The privacy policy's text is counsel's and is never changed here. Its Last updated date is
+  `PRIVACY_UPDATED` in `pages/privacy.js`, shown under the title; change it whenever the text does.
+- The tenant's sign up and the apply form's Submit carry one plain line, "By continuing you agree
+  to our Terms and Privacy Policy." (`TermsLine` in `components/tenant/TenantAuthForm.js`), its two
+  links opened in a new tab so nothing typed is lost. The realtor's sign up keeps its required,
+  unticked box with the same two links in place of the line.
+- `tests/routes/footerWebkit.test.mjs` and `tests/routes/termsLineWebkit.test.mjs` walk them.
+
 ## Trent (the voice helper)
 
 Trent is the Door drawn as a character (`components/trent`, `lib/trent`,

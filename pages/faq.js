@@ -1,6 +1,8 @@
 // /pages/faq.js
 // FAQ — current model: realtors first, plus solo landlords and property
-// managers. Grouped by audience. Smooth accordion animation.
+// managers. Grouped by audience. Smooth accordion animation. It ends on Contact (#contact): the
+// email and the business phone as real buttons and the hours, all from lib/brand/contact.js, then
+// the footer of every public page (components/SiteFooter.js).
 
 import Head from 'next/head';
 import Link from 'next/link';
@@ -9,6 +11,8 @@ import { C, R } from '../components/theme';
 import { GlobalStyle, Wordmark, ScrollHeader, Icon } from '../components/ui';
 import AppHead from '../components/AppHead';
 import { noWidow } from '../lib/typeset';
+import SiteFooter from '../components/SiteFooter';
+import { CONTACT_EMAIL, CONTACT_MAILTO, CONTACT_HOURS, PHONE } from '../lib/brand/contact';
 
 // The first question is the homepage's too (pages/index.js FEW_RENTALS).
 const FAQS = [
@@ -31,7 +35,7 @@ const FAQS = [
   {
     category: 'General',
     q: 'Who is behind Rentletter?',
-    a: 'Rentletter is an independent product built in Toronto. For anything this page does not cover, email info@rentletter.ca, the Rentletter team responds within 24 hours.',
+    a: 'Rentletter is an independent product built in Toronto. For anything this page does not cover, email info@rentletter.ca, the Rentletter team responds within one business day.',
   },
 
   // ─── FOR REALTORS ────────────────────────────────
@@ -141,7 +145,7 @@ export default function FAQ() {
           <p style={{ fontSize: 'clamp(15px, 3vw, 17px)', color: C.inkSoft, marginBottom: 40, lineHeight: 1.6, maxWidth: 600 }}>
             Can&apos;t find what you need? Email{' '}
             <a href="mailto:info@rentletter.ca" style={{ color: C.redText, textDecoration: 'underline' }}>info@rentletter.ca</a>{' '}
-            and the Rentletter team replies within 24 hours.
+            and the Rentletter team replies within one business day.
           </p>
 
           {categories.map(cat => (
@@ -184,24 +188,36 @@ export default function FAQ() {
             </section>
           ))}
 
-          {/* CTA at bottom */}
-          <section className="rl-card" style={{ marginTop: 36, padding: 'clamp(24px, 4vw, 40px)', background: C.inkFill, color: C.onInk, border: 'none' }}>
+          {/* Contact, at the bottom: the email and the phone as real buttons, and the hours. */}
+          <section id="contact" data-faq-contact="" aria-labelledby="faq-contact" className="rl-card" style={{ marginTop: 36, padding: 'clamp(24px, 4vw, 40px)', background: C.inkFill, color: C.onInk, border: 'none', scrollMarginTop: 96 }}>
             <div style={{ fontSize: 11, color: C.blush, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: 10 }}>
               Still have a question?
             </div>
-            <h3 className="t-d3" style={{ color: C.onInk, margin: '0 0 var(--gap-line)' }}>
-              Talk to the Rentletter team.
-            </h3>
-            <p style={{ fontSize: 'var(--t-body)', color: C.inkInverse, lineHeight: 1.6, marginBottom: 20, maxWidth: 520 }}>
-              {noWidow('Real human responses within 24 hours.')}
+            <h2 id="faq-contact" className="t-d3" style={{ color: C.onInk, margin: '0 0 var(--gap-line)' }}>
+              Contact
+            </h2>
+            <p style={{ fontSize: 'var(--t-body)', color: C.inkInverse, lineHeight: 1.6, margin: 0, maxWidth: 520 }}>
+              {noWidow('Real human responses within one business day.')}
             </p>
-            <a href="mailto:info@rentletter.ca" className="rl-btn" style={{
-              display: 'inline-flex', alignItems: 'center', gap: 9,
-              background: C.redFill, color: C.onRed, padding: '14px var(--gap-card)', borderRadius: 'var(--btn-radius)',
-              fontSize: 14, fontWeight: 600, textDecoration: 'none',
-            }}>
-              <Icon name="mail" size={16} /> info@rentletter.ca
-            </a>
+            <p data-faq-hours="" style={{ fontSize: 'var(--t-body)', color: C.inkInverse, lineHeight: 1.6, margin: '0 0 20px', maxWidth: 520 }}>
+              {noWidow(CONTACT_HOURS)}
+            </p>
+            <div className="rl-ctrl-row">
+              <a href={CONTACT_MAILTO} data-faq-email="" className="rl-btn" style={{
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 9,
+                background: C.redFill, color: C.onRed, padding: '0 var(--gap-card)', borderRadius: 'var(--btn-radius)',
+                fontSize: 14, fontWeight: 600, textDecoration: 'none',
+              }}>
+                <Icon name="mail" size={16} /> {CONTACT_EMAIL}
+              </a>
+              <a href={PHONE.href} data-faq-phone="" className="rl-btn" style={{
+                display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 9,
+                background: 'transparent', color: C.onInk, border: '1px solid rgba(var(--c-on-ink-rgb), 0.4)', padding: '0 var(--gap-card)', borderRadius: 'var(--btn-radius)',
+                fontSize: 14, fontWeight: 600, textDecoration: 'none',
+              }}>
+                <Icon name="phone" size={16} /> {PHONE.display}
+              </a>
+            </div>
           </section>
 
           <div style={{ marginTop: 48, paddingTop: 28, borderTop: `1px solid ${C.rule}`, display: 'flex', gap: 'var(--s-3)', flexWrap: 'wrap' }}>
@@ -211,6 +227,7 @@ export default function FAQ() {
           </div>
         </main>
 
+        <SiteFooter />
       </div>
     </>
   );

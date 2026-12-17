@@ -7,6 +7,7 @@ import DeviceFrame, { DEVICE_BREAKPOINT } from '../components/DeviceFrame';
 import { noWidow } from '../lib/typeset';
 import HeroDemo from '../components/mockups/HeroDemo';
 import HomeDoor from '../components/brand/HomeDoor';
+import { CONTACT_EMAIL, CONTACT_MAILTO, PHONE } from '../lib/brand/contact';
 
 
 // ─── THE PAGE ──────────────────────────────────────────────────────────────────────────────
@@ -493,7 +494,7 @@ export default function Home() {
           </section>
 
           {/* ── FOOTER ── */}
-          <footer className="lp-foot" style={{ padding: 'clamp(48px, 7vw, 72px) clamp(20px, 4vw, 32px) 48px', borderTop: `1px solid ${C.rule}`, background: C.card }}>
+          <footer className="lp-foot" data-site-footer="" style={{ padding: 'clamp(48px, 7vw, 72px) clamp(20px, 4vw, 32px) 48px', borderTop: `1px solid ${C.rule}`, background: C.card }}>
             <div className="lp-w-wide">
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 'clamp(28px, 4vw, 48px)', alignItems: 'start' }}>
                 <div style={{ minWidth: 180 }}>
@@ -503,8 +504,8 @@ export default function Home() {
                   </p>
                 </div>
                 <FooterCol title="Product" links={[['Dashboard', '/dashboard'], ['Book a demo', DEMO_MAIL], ['FAQ', '/faq']]} />
-                <FooterCol title="Company" links={[['Compliance', '/compliance'], ['Privacy', '/privacy'], ['Terms', '/terms'], ['Tenant profile', '/my-application']]} />
-                <FooterCol title="Contact" links={[['info@rentletter.ca', 'mailto:info@rentletter.ca']]} />
+                <FooterCol title="Company" links={[['Compliance', '/compliance'], ['Privacy', '/privacy', 'privacy'], ['Terms', '/terms', 'terms'], ['Tenant profile', '/my-application']]} />
+                <FooterCol title="Contact" links={[[CONTACT_EMAIL, CONTACT_MAILTO, 'email'], [PHONE.display, PHONE.href, 'phone']]} />
               </div>
               {/* Three facts, a dot between each two drawn in the gap and clipped where a line wraps:
                   no line starts or ends with a dot, and no fact breaks across lines. */}
@@ -789,8 +790,8 @@ function FooterCol({ title, links }) {
     <div>
       <div style={{ fontSize: 11, color: C.inkMute, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 14 }}>{title}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-        {links.map(([label, href]) => (
-          <a key={label} href={href} style={{ color: C.inkSoft, textDecoration: 'none', fontSize: 13.5, lineHeight: 1.3 }}>{label}</a>
+        {links.map(([label, href, mark]) => (
+          <a key={label} href={href} data-footer-link={mark || undefined} style={{ color: C.inkSoft, textDecoration: 'none', fontSize: 13.5, lineHeight: 1.3 }}>{label}</a>
         ))}
       </div>
     </div>

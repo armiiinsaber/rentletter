@@ -3,11 +3,14 @@
 // /terms). Public + indexable. Renders a verbatim content string supporting: "# " H1,
 // "## " H2, "- " bullets, **bold** inline, and paragraphs (one per line). On-brand,
 // ~720px reading column, mobile-first. A "Draft — pending legal review" banner sits at
-// the very top of every page.
+// the very top of every page. updated (the privacy policy's PRIVACY_UPDATED): a Last updated line
+// under the title; the text itself is counsel's and is never changed here. The footer is every
+// public page's (components/SiteFooter.js), naming the company.
 import Head from 'next/head';
 import Link from 'next/link';
 import { C, R } from './theme';
 import { GlobalStyle, Wordmark, ScrollHeader, Icon } from './ui';
+import SiteFooter from './SiteFooter';
 
 // A hyphenated word ("third-party") never breaks at its hyphen: each one is set whole, on one line.
 const whole = (text, key) => String(text).split(/(\S*\w-\w\S*)/).map((part, i) => (i % 2 === 1 ? <span key={`${key}-${i}`} style={{ whiteSpace: 'nowrap' }}>{part}</span> : part));
@@ -35,7 +38,7 @@ function parseBlocks(content) {
 
 const pStyle = { fontSize: 'clamp(14.5px, 2.2vw, 16px)', color: C.inkSoft, lineHeight: 1.7, margin: '0 0 16px', overflowWrap: 'anywhere' };
 
-export default function LegalPage({ content, metaTitle, metaDescription }) {
+export default function LegalPage({ content, metaTitle, metaDescription, updated = null }) {
   const blocks = parseBlocks(content);
   return (
     <>
@@ -62,7 +65,9 @@ export default function LegalPage({ content, metaTitle, metaDescription }) {
 
           {blocks.map((b, i) => {
             if (b.type === 'h1') {
-              return <h1 key={i} className="rl-serif" style={{ fontSize: 'clamp(32px, 6vw, 46px)', letterSpacing: '-0.025em', lineHeight: 1.08, color: C.ink, margin: '0 0 14px' }}>{b.text}</h1>;
+              const title = <h1 key={i} className="rl-serif" style={{ fontSize: 'clamp(32px, 6vw, 46px)', letterSpacing: '-0.025em', lineHeight: 1.08, color: C.ink, margin: '0 0 14px' }}>{b.text}</h1>;
+              if (!updated || i !== 0) return title;
+              return [title, <p key={`${i}-updated`} data-last-updated="" style={{ ...pStyle, fontSize: 13.5, color: C.inkMute }}>Last updated <span style={{ whiteSpace: 'nowrap' }}>{updated}</span></p>];
             }
             if (b.type === 'h2') {
               return <h2 key={i} style={{ fontSize: 'clamp(18px, 3vw, 22px)', fontWeight: 800, letterSpacing: '-0.01em', lineHeight: 1.3, color: C.ink, margin: '36px 0 12px' }}>{inline(b.text)}</h2>;
@@ -78,19 +83,8 @@ export default function LegalPage({ content, metaTitle, metaDescription }) {
           })}
         </main>
 
-        {/* Footer with the legal links (present wherever a footer appears). */}
-        <footer style={{ borderTop: `1px solid ${C.rule}`, background: C.card, padding: 'clamp(28px, 5vw, 44px) clamp(20px, 4vw, 40px)' }}>
-          <div style={{ maxWidth: 880, margin: '0 auto', display: 'flex', gap: 'clamp(14px, 3vw, 28px)', flexWrap: 'wrap', alignItems: 'center' }}>
-            <Link href="/" style={FOOTLINK}>Home</Link>
-            <Link href="/privacy" style={FOOTLINK}>Privacy Policy</Link>
-            <Link href="/terms" style={FOOTLINK}>Terms of Service</Link>
-            <a href="mailto:info@rentletter.ca" style={FOOTLINK}>info@rentletter.ca</a>
-            <span style={{ fontSize: 12.5, color: C.inkMute, marginLeft: 'auto' }}>© {new Date().getFullYear()} 1001557180 Ontario Inc.</span>
-          </div>
-        </footer>
+        <SiteFooter company />
       </div>
     </>
   );
 }
-
-const FOOTLINK = { color: C.inkSoft, fontSize: 13, fontWeight: 500, textDecoration: 'none' };

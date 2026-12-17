@@ -1,12 +1,14 @@
 // /pages/compliance.js
 // Public-facing compliance / HRTO documentation page.
 // Designed to be sent to PMC legal teams to short-circuit early objections.
+// The footer is every public page's (components/SiteFooter.js).
 
 import Head from 'next/head';
 import Link from 'next/link';
 import { C, R } from '../components/theme';
 import { GlobalStyle, Wordmark, ScrollHeader } from '../components/ui';
 import AppHead from '../components/AppHead';
+import SiteFooter from '../components/SiteFooter';
 
 export default function CompliancePage() {
   return (
@@ -115,6 +117,7 @@ export default function CompliancePage() {
             Last updated: May 2026 · For institutional inquiries: <a href="mailto:info@rentletter.ca" style={{ color: C.inkSoft, textDecoration: 'underline' }}>info@rentletter.ca</a>
           </div>
         </main>
+        <SiteFooter />
       </div>
     </>
   );

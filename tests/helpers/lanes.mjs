@@ -70,6 +70,12 @@
 // measured 740s, 755s and 752s in WebKit and 805s, 861s and 915s in Chrome (2026-12-16), lane c
 // the longest by 110s in Chrome, so the edit check's photo walk (about 11s and 40s) and the
 // reconsider walk (about 21s and 23s) moved from lane c to lane a, the shortest in both.
+// contact-privacy added two walks: the footer of every public page (tests/routes/footerWebkit.test.mjs,
+// port 3224, about 30s an engine) and the Terms and Privacy line (termsLineWebkit, port 3225, about
+// 15s). Its first gate measured 760s, 755s and 768s in WebKit and 849s, 855s and 863s in Chrome with
+// the footer walk in lane a, while the taps walk in lane a stopped at its first check after 15s of
+// its usual 60 to 80s; with the taps walk whole, lane a would run about 60s past the others, so the
+// footer walk runs in lane b and the Terms line walk in lane c.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
@@ -92,6 +98,7 @@ export const LANES = Object.freeze({
     'sampleWebkit',
     'screeningWebkit',
     'verificationWebkit',
+    'footerWebkit',
   ]),
   c: Object.freeze([
     'trentWebkit', 'addressMapWebkit', 'photosFirstWebkit', 'accountsApplyWebkit',
@@ -100,6 +107,7 @@ export const LANES = Object.freeze({
     'verifyTenantWebkit',
     'tourWebkit',
     'prescreenWebkit',
+    'termsLineWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);

@@ -1,10 +1,12 @@
 // components/auth/AuthShell.js
 // Shared layout for the realtor auth screens (sign in / up / reset). Brand
-// paper background, centered rounded card, wordmark. Presentation only.
+// paper background, centered rounded card, wordmark. Presentation only. Under the card, the footer
+// of every public page (components/SiteFooter.js): the policies, the email and the phone.
 import Head from 'next/head';
 import { GlobalStyle, Wordmark } from '../ui';
 import AppHead from '../AppHead';
 import { C, R, SH } from '../theme';
+import SiteFooter from '../SiteFooter';
 
 export default function AuthShell({ title, eyebrow, heading, sub, children, footer }) {
   return (
@@ -52,6 +54,7 @@ export default function AuthShell({ title, eyebrow, heading, sub, children, foot
           )}
         </div>
       </div>
+      <SiteFooter />
     </>
   );
 }

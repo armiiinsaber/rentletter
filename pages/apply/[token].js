@@ -12,6 +12,9 @@
 //      -> POST /api/invite/tag to link the RL to this invite
 //      -> best-effort POST /api/send to email the tenant their number.
 //   4. Show the tenant their RL number with a clear confirmation.
+// Under Submit, the one plain line that agrees to the Terms and the Privacy Policy
+// (components/tenant/TenantAuthForm.js TermsLine); under every state of the page, the footer of
+// every public page (components/SiteFooter.js).
 import { useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
@@ -36,7 +39,8 @@ import { youLine } from '../../components/tenant/ProfileVault';
 import { SOURCE } from '../../lib/profileFacts';
 import { checkText, KIND_LABEL } from '../../lib/tenantVaultRules';
 import PartiesCard from '../../components/tenant/PartiesCard';
-import TenantAuthForm from '../../components/tenant/TenantAuthForm';
+import TenantAuthForm, { TermsLine } from '../../components/tenant/TenantAuthForm';
+import SiteFooter from '../../components/SiteFooter';
 import ConfirmBanner from '../../components/tenant/ConfirmBanner';
 import { RETENTION_DAYS } from '../../lib/documentRetention';
 import { rowToForm } from '../../lib/pipelinePrefill';
@@ -823,7 +827,8 @@ export default function ApplyPage({ invited = null, archived = false }) {
             {(step > 1 || fromReview) && <button type="button" onClick={fromReview ? () => { setFromReview(false); setStep(STEPS.length); } : goBack} className="mp-link">{fromReview ? 'Back to review' : 'Back'}</button>}
           </div>
         )}
-        {last && <p className="mp-note" style={{ marginTop: 'var(--gap-card)' }}>{noWidow(invited ? 'This creates a new application for this unit. Your earlier one is unchanged.' : 'This creates one application for this unit. Later changes go through your profile page.')}</p>}
+        {last && <TermsLine style={{ marginTop: 'var(--gap-card)' }} />}
+        {last && <p className="mp-note" style={{ marginTop: 'var(--gap-line)' }}>{noWidow(invited ? 'This creates a new application for this unit. Your earlier one is unchanged.' : 'This creates one application for this unit. Later changes go through your profile page.')}</p>}
       </div>
     );
   };
@@ -1093,6 +1098,7 @@ export default function ApplyPage({ invited = null, archived = false }) {
           )}
         </div>
       </div>
+      <SiteFooter />
     </>
   );
 }

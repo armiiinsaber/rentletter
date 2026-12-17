@@ -50,6 +50,11 @@ test('19: no em or en dash, as a character or an entity, in any file under lib a
   assert.ok(legal, 'the landing page has its legal line');
   assert.equal(legal[1].trim(), '<span>© {new Date().getFullYear()} Rentletter</span><span>Canada</span><span>Not legal advice</span>');
   assert.equal(/[—–]|&mdash;|&ndash;| - /.test(legal[1]), false, 'no dash in the legal line');
+  // The footer of every other public page (components/SiteFooter.js): the same line, no dash either.
+  const site = read('components/SiteFooter.js').match(/<div className="sf-legal"[^>]*>\n\s+(.+)\n/);
+  assert.ok(site, 'the shared footer has its legal line');
+  assert.equal(site[1].trim(), "<span>© {new Date().getFullYear()} {company ? '1001557180 Ontario Inc.' : 'Rentletter'}</span><span>Canada</span><span>Not legal advice</span>");
+  assert.equal(/[—–]|&mdash;|&ndash;| - /.test(read('components/SiteFooter.js')), false, 'no dash in the shared footer');
 });
 
 test('20: the request email no longer says documents verify credit', () => {

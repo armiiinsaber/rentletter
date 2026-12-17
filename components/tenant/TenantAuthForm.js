@@ -15,6 +15,11 @@
 // session cookie is set; a page with no onDone goes to `next`.
 // On the tenant classes (components/tenant/ProfileFacts.js ProfileStyles): mp-form, mp-input,
 // mp-label, mp-btn, mp-link, mp-alert, mp-note.
+// TermsLine: the one plain line under the button that creates an account here, and under the apply
+// form's Submit (pages/apply/[token].js). Terms and Privacy Policy are links inside the sentence to
+// the pages to read, each opened in a new tab, so nothing typed is lost. Each is a 44px target: its
+// padding reaches above and below the words and an equal negative margin keeps the sentence's lines
+// where they are.
 import { useState, useId } from 'react';
 import { noWidow } from './ProfileFacts';
 import { Pending } from '../brand/Loader';
@@ -37,6 +42,17 @@ export const AUTH_COPY = Object.freeze({
   linkIntro: 'Enter your email and we send you a link that signs you in. No password needed.',
   failed: 'Something went wrong. Please try again.',
 });
+
+export function TermsLine({ style = null }) {
+  return (
+    <p className="mp-note" data-terms-line="" style={style || undefined}>
+      By continuing you agree to our{' '}
+      <a href="/terms" target="_blank" rel="noopener noreferrer" data-inline-link="" style={{ color: C.ink, textDecoration: 'underline', whiteSpace: 'nowrap', display: 'inline-block', padding: '14px 0', margin: '-14px 0' }}>Terms</a>
+      {' '}and{' '}
+      <a href="/privacy" target="_blank" rel="noopener noreferrer" data-inline-link="" style={{ color: C.ink, textDecoration: 'underline', whiteSpace: 'nowrap', display: 'inline-block', padding: '14px 0', margin: '-14px 0' }}>Privacy Policy</a>.
+    </p>
+  );
+}
 
 async function send(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -171,6 +187,7 @@ export default function TenantAuthForm({ start = 'signin', onDone = null, onView
         <PasswordField id={`${uid}-new`} label="Password" value={password} onChange={setPassword} autoComplete="new-password" name="new-password" hint={AUTH_COPY.passwordHint} />
         {alert}
         <button type="submit" className="mp-btn ta-go" disabled={busy || !ready}><Pending busy={busy} label="Creating your account">{AUTH_COPY.signUpButton}</Pending></button>
+        <TermsLine />
         <div className="ta-links">{toSignIn}</div>
       </form>
     );
