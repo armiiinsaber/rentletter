@@ -291,6 +291,59 @@ editing, at no cost to anyone, and the realtor sees the answer on the applicant
 - It has not been proved on real Equifax and TransUnion downloads. Until it
   has, treat a result as a prompt to look, never as a finding.
 
+## Source check (the employer and the landlord, looked up before the founder calls)
+
+When a Rentletter check is requested and its credit spent, the server looks up the employer and
+the previous landlord the tenant named in public sources, so the founder calls a number
+Rentletter found itself (`lib/sourceCheck`, `pages/api/sourceCheck`, `components/sourceCheck`,
+`db/041-source-check.sql`).
+
+- Settings, server only, read from the environment in `lib/sourceCheck/config.js` alone:
+  `SOURCE_CHECK_ENABLED` (on only when it is exactly "1"; unset is off) and
+  `SOURCE_CHECK_DAILY_CAP` (runs in any 24 hours across every realtor, 100 when unset). It ships
+  switched off. While it is off nothing runs, nothing shows and nothing is spent.
+- It runs only for a check that spent its credit, after the request's answer was sent
+  (`pages/api/verification/request.js`, `lib/sourceCheck/start.js`), never for an application
+  with no check and never for a sample. A failure never blocks the check: the run says "Source
+  check didn't complete" and the check is worked as before.
+- Never research the tenant: their name is in no request and no search. A previous landlord whose
+  name does not read as a business is never searched for and its name is sent nowhere; the one
+  line kept is "Private landlord, not researched". An employer whose name is the applicant's own
+  is not researched either (`lib/sourceCheck/subjects.js`). Only a business's public main line,
+  never a staff member. Public web search and the pages it returns only: no paid registry, no
+  login, no site that forbids it.
+- Everything from the web is untrusted. The model answers in codes only, and every sentence that
+  is stored or shown is written by the server from a fixed list (`lib/sourceCheck/words.js`
+  statementFor). A finding with any other key, a source that is not a page this run's searches
+  returned, or a number that is not a phone number is dropped whole
+  (`lib/sourceCheck/shape.js`). No text of a page or of the model is ever stored or shown.
+- Limits: 8 searches and 60 seconds a run (`lib/sourceCheck/config.js`), one run a check and one
+  more from the founder's Run again, and the daily cap. The runs and the cap are held in the
+  database under a lock (`start_source_check`); past the cap the row says "Not run, daily limit".
+  A finished run never changes. The model is one constant, `SOURCE_CHECK_MODEL`.
+- The founder's call screen shows the Source check panel above the call scripts: each finding,
+  its source, and each public number with a real button, Use this number, which fills the
+  check's own phone field and marks it Found independently. A number that differs says "The
+  number given doesn't match the business's public number."
+- The realtor sees Source check as the last item of Verification, after Checked for edits, only
+  once the founder marked the check done: plain lines on paper with their source, and which
+  numbers were called. No tick, no icon, no red, no ink surface, no button, and never in the
+  place of a verified label, of Employer confirmed or of Confirmed by Rentletter. It never
+  changes Fit or a rank.
+- Nothing of it reaches the landlord: not the report page, the PDF, the pasted text or the
+  snapshot.
+- Never the words fake, fraud, forged, verified or AI anywhere in it
+  (`tests/sourceCheckWords.test.mjs`). New copy here never names a province.
+- `source_check_runs` has row level security on with no policy and nothing granted: a realtor
+  reads the findings of their own finished checks through `pages/api/sourceCheck/findings.js`
+  only. A row holds nothing about the tenant.
+- Tests fake the model and the web (`tests/helpers/fakeSourceCheck.mjs`,
+  `tests/helpers/fakeSourceCheckServer.mjs`); `tests/routes/sourceCheckWebkit.test.mjs` walks it.
+- Before `db/041-source-check.sql` has run nothing of it runs or shows and the server logs one
+  line (`lib/sourceCheck/store.js`).
+- It has not been run against the real model and the real web. Until it has, treat a finding as
+  a prompt to open the source, never as a fact.
+
 ## Pilot links, the sample listing, the tour and the screening question
 
 What a new realtor meets (`lib/pilot`, `lib/onboarding`, `pages/pilot`, `pages/api/pilot`,
@@ -376,6 +429,9 @@ Confirmed by Rentletter (`components/verification/RentletterCheck.js`); Document
   section is not a verified label.
 - Employer confirmed, the realtor's own check, stays in the screening checklist above the
   section, never inside it.
+- A fourth item, Source check, is drawn last by the section itself
+  (`components/sourceCheck/SourceCheckItem.js`), only while `SOURCE_CHECK_ENABLED` is on and the
+  check is done; until then the section is the three items.
 - An item that has not run says in one plain line what it is and how it starts, with a real
   button where the realtor can start it (Ask for consent, Request Rentletter check, Add
   documents). Checked for edits has no button: the report is the tenant's to upload. Its line

@@ -38,8 +38,8 @@ export const CEILING = Number(process.env.TEST_CEILING_MS || 20 * 60 * 1000);
 // map, Trent, evening, tenant polish and verification walks; 3214 to 3216 the three walks of the
 // edit check; 3217 the name and birth date walk; 3218 to 3221 the pilot link, sample listing,
 // tour and screening question walks; 3222 and 3223 the pre screening and Verification section
-// walks; 3224 and 3225 the footer and the Terms line walks).
-const WALK_PORTS = [3123, 3125, 3152, 3153, 3157, 3159, 3161, 3162, 3163, 3164, 3165, 3166, 3167, 3168, 3169, 3174, 3175, 3176, 3177, 3178, 3179, 3180, 3181, 3182, 3183, 3184, 3185, 3186, 3187, 3188, 3189, 3190, 3191, 3192, 3193, 3194, 3195, 3196, 3197, 3198, 3199, 3200, 3201, 3202, 3203, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3214, 3215, 3216, 3217, 3218, 3219, 3220, 3221, 3222, 3223, 3224, 3225];
+// walks; 3224 and 3225 the footer and the Terms line walks; 3226 the source check walk).
+const WALK_PORTS = [3123, 3125, 3152, 3153, 3157, 3159, 3161, 3162, 3163, 3164, 3165, 3166, 3167, 3168, 3169, 3174, 3175, 3176, 3177, 3178, 3179, 3180, 3181, 3182, 3183, 3184, 3185, 3186, 3187, 3188, 3189, 3190, 3191, 3192, 3193, 3194, 3195, 3196, 3197, 3198, 3199, 3200, 3201, 3202, 3203, 3204, 3205, 3206, 3207, 3208, 3209, 3210, 3211, 3212, 3213, 3214, 3215, 3216, 3217, 3218, 3219, 3220, 3221, 3222, 3223, 3224, 3225, 3226];
 const WALK_FILES = ['/tmp/rentletter-dev-3123.turn', '/tmp/rentletter-dev-3123.lane-a.turn', '/tmp/rentletter-dev-3123.lane-b.turn', '/tmp/rentletter-dev-3123.lane-c.turn', '/tmp/rentletter-dev-3123.lock', '/tmp/rentletter-dev-3123.users'];
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 

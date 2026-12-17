@@ -11,6 +11,10 @@
 //
 // Never asked, recorded or shown here: an amount of income. Nothing of a call is recorded but
 // what the founder types: there is no recording and no way to make one.
+// Above the call scripts, when the source check is switched on, the Source check panel
+// (components/sourceCheck/SourceCheckPanel.js): what public sources said about the employer and
+// the previous landlord, with Use this number on each public number found. The button fills that
+// party's phone field here, marks it Found independently and saves it as Save number does.
 // Same admin session and shell as the other office pages; every request goes through
 // /api/verification/office, which refuses anyone without the founder's session.
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react';
@@ -23,6 +27,7 @@ import Loader from '../../components/brand/Loader';
 import { PARTIES, PARTY_LABEL, QUESTIONS, PHONE_SOURCES, OUTCOMES, scriptFor } from '../../lib/verification/questions';
 import { PILOT } from '../../lib/verification/credits';
 import PilotLinks from '../../components/onboarding/PilotLinks';
+import SourceCheckPanel from '../../components/sourceCheck/SourceCheckPanel';
 
 export async function getServerSideProps({ req, res }) {
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
@@ -273,6 +278,13 @@ function CheckScreen({ id, onBack, onSignedOut }) {
         <button type="button" className="ad-btn secondary" data-check-back="" onClick={onBack}>Back to Checks</button>
       </div>
       {err ? <p className="ck-line" role="alert" style={{ marginBottom: 12 }}>{err}</p> : null}
+      <SourceCheckPanel id={id} closed={closed} phones={phones} busy={busy} onSignedOut={onSignedOut}
+        onUse={async (party, phone) => {
+          answered(() => setPhones((p) => ({ ...p, [party]: { phone, source: 'independent' } })));
+          const ok = await act(`phone:${party}`, { action: 'phone', party, phone, source: 'independent' });
+          if (ok) load(true);
+          return ok;
+        }} />
       {PARTIES.map((party) => {
         const script = scriptFor(party, c.applicantName);
         const ph = phones[party] || { phone: '', source: 'independent' };

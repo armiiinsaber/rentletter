@@ -16,10 +16,18 @@
 // beside a real button where the realtor can start it. Checked for edits holds its own line
 // (components/documentCheck/EditCheck.js EDIT_COPY.idle), so every word of the edit check stays
 // in the files its word rules are read from.
+// A fourth item, Source check, comes last, after Checked for edits: what public sources said
+// about the employer and the previous landlord (components/sourceCheck/SourceCheckItem.js). The
+// section draws it itself, after whatever the card put inside, so it is always the last one. It
+// asks the server by the applicant's link and shows nothing until that realtor's own Rentletter
+// check is done; while the source check is switched off it never shows.
 import { C } from '../theme';
 import { noWidow } from '../../lib/typeset';
+import SourceCheckItem from '../sourceCheck/SourceCheckItem';
 
 export const VERIFICATION_ORDER = Object.freeze(['rentletter', 'matching', 'edits']);
+// The item the section draws itself, after the three above.
+export const VERIFICATION_LAST = 'sourceCheck';
 export const VERIFICATION_COPY = Object.freeze({
   heading: 'Verification',
   matching: 'Document matching',
@@ -52,6 +60,8 @@ export default function VerificationSection({ linkId, sample = '', children }) {
     <section data-verification="" data-verification-sample={sample || undefined} aria-labelledby={id} style={{ marginTop: 'var(--s-4)', paddingTop: 'var(--s-3)', borderTop: `1px solid ${C.rule}` }}>
       <h3 id={id} data-verification-heading="" style={{ margin: 0, fontSize: 'var(--t-body)', fontWeight: 700, letterSpacing: '-0.01em', color: C.ink, lineHeight: 1.3 }}>{VERIFICATION_COPY.heading}</h3>
       {children}
+      {/* A sample applicant is never researched, so the sample asks for nothing. */}
+      {sample ? null : <SourceCheckItem linkId={linkId} />}
     </section>
   );
 }

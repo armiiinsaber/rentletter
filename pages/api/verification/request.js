@@ -9,6 +9,12 @@
 // tenant has not consented or withdrew, 402 is the entitlement's own, 409 { code: 'no_credit' }
 // with zero credits, and 503 { code: 'migration_missing' } where db/036 has not run. A new
 // request emails the founder office (lib/verification/notify.js).
+//
+// A new request also starts the source check (lib/sourceCheck/start.js), after the answer has
+// been sent and never before it: the realtor does not wait for it, and nothing it does can fail
+// the request. Only a request that spent its credit starts one, so never a sample, never an
+// applicant without a check and never a second tap. With SOURCE_CHECK_ENABLED off it is not
+// started at all.
 import { withRealtor } from '../../../lib/realtorRoute';
 import { ownedApplicant } from '../../../lib/ownApplicant';
 import { requestCheck } from '../../../lib/verification/checks';
@@ -16,6 +22,10 @@ import { creditSummary } from '../../../lib/verification/credits';
 import { notifyFounder } from '../../../lib/verification/notify';
 import { invalidateSignals } from '../../../lib/signalsCache';
 import { isSampleListing, sampleRefusal } from '../../../lib/onboarding/sampleData';
+import { runInBackground } from '../../../lib/sourceCheck/start';
+
+// The source check runs on after the answer, for 60 seconds at most; the route allows for it.
+export const config = { maxDuration: 90 };
 
 export default withRealtor(async ({ user, admin }, req, res) => {
   const { linkId } = req.body || {};
@@ -37,5 +47,7 @@ export default withRealtor(async ({ user, admin }, req, res) => {
     await notifyFounder(admin, { id: r.checkId, profile_id: user.id, application_id: junction.application_id, listing_id: listing.id });
   }
   const summary = await creditSummary(admin, user.id);
-  return res.status(200).json({ ok: true, state: r.status, checkId: r.checkId, balance: summary.balance });
+  res.status(200).json({ ok: true, state: r.status, checkId: r.checkId, balance: summary.balance });
+  if (r.status === 'requested') runInBackground(admin, r.checkId);
+  return undefined;
 }, { label: '[verification/request]' });

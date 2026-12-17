@@ -661,3 +661,32 @@
 --   Row level security is as it is for applications: on, with no policy, so the service role
 --     alone reads and writes the table. No policy, grant, index or trigger is added or changed.
 --   No row is rewritten: an application from before the file holds null.
+
+-- ── The source check's runs (db/041-source-check.sql) ───────────────────────────────────────────
+--   source_check_runs   one row a run of a Rentletter check's source check (lib/sourceCheck): the
+--                       employer and the previous landlord the tenant named, looked up in public
+--                       sources before the founder office calls.
+--     id           uuid, primary key
+--     check_id     uuid, NOT NULL, verification_checks(id) ON DELETE CASCADE
+--     run_number   smallint, NOT NULL: 1 the run made with the request, 2 the one more the founder
+--                  asked for, 0 the row that says the daily limit was reached (not a run).
+--                  UNIQUE (check_id, run_number)
+--     status       text, NOT NULL: running, done, failed or daily_limit
+--     findings     jsonb, NOT NULL, default []: a list of 16 at most, each
+--                  { party, kind, confidence, statement, url, host, phone } as the server kept it
+--                  (lib/sourceCheck/shape.js). Empty unless the run is done.
+--     sources      jsonb, NOT NULL, default []: the page addresses the findings came from
+--     searches     smallint, NOT NULL, default 0: 0 to 8
+--     model        text, 80 characters at most
+--     started_at   timestamptz, NOT NULL, default now()
+--     finished_at  timestamptz: set exactly when the run is no longer running
+--   start_source_check(check, cap, again, model) is the one way a run starts, under one lock: one
+--     run a check, one more when asked again, never a third, and no more than the cap in any 24
+--     hours across every realtor (past it, one daily_limit row and nothing started). A finished
+--     check starts nothing. The service role alone may call it.
+--   A finished run never changes; a running one changes only by finishing
+--     (source_check_runs_no_rewrite).
+--   Row level security is on with no policy, and nothing is granted to anon or to authenticated:
+--     the service role alone reads and writes. A realtor reads the findings of their own finished
+--     checks through the server (pages/api/sourceCheck/findings.js), never from the table.
+--   A row holds nothing about the tenant and no text from a web page. events.type is unchanged.

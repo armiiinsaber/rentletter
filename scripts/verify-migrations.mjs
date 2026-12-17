@@ -28,6 +28,9 @@
 //                         changes, is never checked and never counts, then again)
 //                         then 040 (the answers of Before you apply: one nullable column on
 //                         applications, row level security as it was, what a row may hold, then again)
+//                         then 041 (the source check's runs: one run a check, one more when asked again,
+//                         the cap in any 24 hours, a finished run that never changes, and that no
+//                         realtor reads the table, their own findings or another's, then again)
 //   Path B  upgrade       baseline, the OLD 001 (git show b11f1f8, four income kinds), 002, 003,
 //                         one income_sources row carrying the fourth kind, 004, 004 again, 001 again,
 //                         three drifted rows, 005, 005 again, 006, 007, credit-shared, 008, 009, 010, 011, 012, 013, each twice,
@@ -93,6 +96,7 @@ const FILES = {
   m038: 'db/038-name-parts.sql',
   m039: 'db/039-pilot-onboarding.sql',
   m040: 'db/040-prescreen.sql',
+  m041: 'db/041-source-check.sql',
   reportSnapshots: 'db/report-snapshots.sql',
   parity: 'db/state-parity-check.sql',
   m999: 'db/999-application-state-rollback.sql',
@@ -2072,6 +2076,7 @@ async function pathA() {
   await run038(db, 'A35');
   await run039(db, 'A36');
   await run040(db, 'A37');
+  await run041(db, 'A38');
   await db.close();
 }
 
@@ -2591,6 +2596,157 @@ async function run036(db, tag) {
   } finally { await fresh.close(); }
   const empty = new PGlite();
   try { let said = null; try { await empty.exec(read(FILES.m036)); } catch (e) { said = e.message || String(e); } check(/must exist first/.test(String(said)) && (await one(empty, "SELECT to_regclass('public.credit_ledger') IS NULL")) === true, `${tag}13: where profiles, listings and applications are not there the file says so and creates nothing`, String(said)); }
+  finally { await empty.close(); }
+}
+
+// ── db/041-source-check.sql ──────────────────────────────────────────────────────────────────
+// The source check's runs (lib/sourceCheck). One table, one function and one trigger, proved by
+// doing what the file must refuse:
+//   one run a check, one more when the founder asks again, and never a third
+//   no more than the cap in any 24 hours across every realtor: past it one row says so, nothing
+//     starts, and a run from more than 24 hours ago no longer counts
+//   a finished check starts nothing, and neither does a check that is not there
+//   a finished run never changes; a running one changes only by finishing, and only a run that
+//     is done holds findings
+//   row level security is on with no policy and nothing granted: one realtor cannot read
+//     another realtor's findings from the table, nor their own, nor start a run; anon holds nothing
+// then the file again, a check deleted (its runs go with it), and the file where db/036 has not run.
+const V041 = { app1: 'f0410000-0000-4000-8000-000000000001', app2: 'f0410000-0000-4000-8000-000000000002', app3: 'f0410000-0000-4000-8000-000000000003', mine1: 'f0410000-0000-4000-8000-000000000011', mine2: 'f0410000-0000-4000-8000-000000000012', theirs: 'f0410000-0000-4000-8000-000000000019' };
+async function catalog041(db) {
+  return {
+    columns: await rows(db, "SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'source_check_runs' ORDER BY ordinal_position"),
+    constraints: await rows(db, "SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'public.source_check_runs'::regclass ORDER BY conname"),
+    indexes: await rows(db, "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'source_check_runs' ORDER BY indexname"),
+    policies: await rows(db, "SELECT tablename, policyname, cmd, qual, with_check FROM pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname"),
+    triggers: await rows(db, "SELECT tgname, pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgrelid = 'public.source_check_runs'::regclass AND NOT tgisinternal ORDER BY tgname"),
+    grants: await rows(db, "SELECT grantee, privilege_type FROM information_schema.role_table_grants WHERE table_schema = 'public' AND table_name = 'source_check_runs' AND grantee IN ('anon', 'authenticated', 'PUBLIC') ORDER BY grantee, privilege_type"),
+    rls: await one(db, "SELECT relrowsecurity FROM pg_class WHERE oid = 'public.source_check_runs'::regclass"),
+    events: await one(db, "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'events_type_check'"),
+  };
+}
+async function run041(db, tag) {
+  check(!(await hasTable(db, 'source_check_runs')) && !(await hasFunction(db, 'start_source_check')), `${tag}0: no source_check_runs and no start_source_check before the file`);
+  check(await hasTable(db, 'verification_checks'), `${tag}0: db/036 has run`);
+  check(/db\/041-source-check\.sql/.test(read('db/schema-reference.sql')), `${tag}0: db/schema-reference.sql names the file`);
+  check(!/[—–]|\w - \w/.test(read(FILES.m041).replace(/^\s*-- ──.*$/gm, '')), `${tag}0: the file has no em dash, no en dash and no hyphen as punctuation`);
+  check(!/\b(fake|fraud\w*|forged|verified|AI)\b/.test(read(FILES.m041)), `${tag}0: nor a word the feature never uses`);
+  const policiesBefore = await rows(db, "SELECT tablename, policyname, cmd, qual, with_check FROM pg_policies WHERE schemaname = 'public' ORDER BY tablename, policyname");
+  const checksShape = await rows(db, "SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'verification_checks' ORDER BY ordinal_position");
+
+  await step(db, `${tag}1`, FILES.m041);
+  const cat = await catalog041(db);
+  check(same(cat.columns.map((c) => c.column_name), ['id', 'check_id', 'run_number', 'status', 'findings', 'sources', 'searches', 'model', 'started_at', 'finished_at']), `${tag}1: a run is its check, its number, its state, the findings, the sources, the searches, the model and its two times`, JSON.stringify(cat.columns.map((c) => c.column_name)));
+  check(cat.columns.filter((c) => /tenant|applicant|name|email|income|salary|note|text|page|html|body/i.test(c.column_name)).length === 0, `${tag}1: no column for the tenant, for an income or for a page's text`);
+  check(cat.rls === true, `${tag}1: row level security is on`);
+  check(cat.grants.length === 0, `${tag}1: nothing is granted to anon, to authenticated or to everyone`, JSON.stringify(cat.grants));
+  check(same(cat.policies, policiesBefore) && cat.policies.every((p) => p.tablename !== 'source_check_runs'), `${tag}1: no policy on the table, and none added, changed or dropped anywhere`);
+  for (const role of ['anon', 'authenticated']) for (const fn of ['start_source_check', 'source_check_runs_keep']) check((await one(db, `SELECT has_function_privilege('${role}', p.oid, 'EXECUTE') FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname = '${fn}'`)) === false, `${tag}1: ${role} may not call ${fn}`);
+  check((await one(db, "SELECT has_function_privilege('service_role', p.oid, 'EXECUTE') FROM pg_proc p WHERE p.proname = 'start_source_check'")) === true, `${tag}1: the service role may start a run`);
+  check(same(cat.triggers.map((t) => t.tgname), ['source_check_runs_no_rewrite']), `${tag}1: one trigger`);
+  check(same(cat.constraints.map((c) => c.conname).filter((n) => !/_not_null$/.test(n)), ['source_check_runs_check_id_fkey', 'source_check_runs_empty_unless_done', 'source_check_runs_findings_shape', 'source_check_runs_finished_set', 'source_check_runs_limit_row', 'source_check_runs_model_length', 'source_check_runs_number_check', 'source_check_runs_one_per_number', 'source_check_runs_pkey', 'source_check_runs_searches_check', 'source_check_runs_sources_shape', 'source_check_runs_status_check']), `${tag}1: its constraints, by name (a NOT NULL the engine lists as a constraint aside)`, JSON.stringify(cat.constraints.map((c) => c.conname)));
+  check(same(await rows(db, "SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'verification_checks' ORDER BY ordinal_position"), checksShape), `${tag}1: verification_checks is as it was`);
+
+  // The people: two applicants of ID.me's with a check each, one of ID.other's with a check.
+  for (const [id, n] of [[V041.app1, 'S1'], [V041.app2, 'S2'], [V041.app3, 'S3']]) await db.query('INSERT INTO public.applications (id, application_number, full_name) VALUES ($1, $2, $3)', [id, `RL-2026-V041-${n}`, `Tenant ${n}`]);
+  for (const [id, listing, a] of [[V041.mine1, ID.live, V041.app1], [V041.mine2, ID.live, V041.app2], [V041.theirs, ID.theirs, V041.app3]]) await db.query('INSERT INTO public.listing_applicants (id, listing_id, application_id) VALUES ($1, $2, $3)', [id, listing, a]);
+  for (const a of [V041.app1, V041.app2, V041.app3]) await db.query("INSERT INTO public.verification_consents (application_id, consent_version) VALUES ($1, '2026-12-12.1')", [a]);
+  for (const p of [ID.me, ID.other]) await db.query("INSERT INTO public.credit_ledger (profile_id, delta, reason, actor) VALUES ($1, 5, 'grant', 'founder')", [p]);
+  const ask = async (profile, l) => { const r = await one(db, 'SELECT public.request_verification_check($1, $2)', [profile, l]); if (r.status !== 'requested') throw new StepError(`the check was not requested: ${JSON.stringify(r)}`); return r.check_id; };
+  const c1 = await ask(ID.me, V041.mine1); const c2 = await ask(ID.me, V041.mine2); const c9 = await ask(ID.other, V041.theirs);
+  const start = (c, cap = 100, again = false) => one(db, 'SELECT public.start_source_check($1, $2, $3, $4)', [c, cap, again, 'claude-sonnet-5-5']);
+  const runsOf = (c) => rows(db, 'SELECT run_number, status FROM public.source_check_runs WHERE check_id = $1 ORDER BY run_number', [c]);
+  const FINDING = JSON.stringify([{ party: 'employer', kind: 'phone', confidence: 'found', statement: 'A public phone number for this business was found: 416 555 0100.', url: 'https://employer.example/contact', host: 'employer.example', phone: '416 555 0100' }]);
+  const finish = (id, status = 'done') => db.query("UPDATE public.source_check_runs SET status = $2, findings = $3::jsonb, sources = $4::jsonb, searches = 3, finished_at = now() WHERE id = $1", [id, status, status === 'done' ? FINDING : '[]', status === 'done' ? '["https://employer.example/contact"]' : '[]']);
+
+  // ── one run, one more, never a third ──
+  const first = await start(c1);
+  check(first.status === 'started' && first.run_number === 1 && !!first.run_id, `${tag}2: a check's first run starts`, JSON.stringify(first));
+  check(same(await rows(db, 'SELECT status, model, findings, sources, searches, finished_at FROM public.source_check_runs WHERE id = $1', [first.run_id]), [{ status: 'running', model: 'claude-sonnet-5-5', findings: [], sources: [], searches: 0, finished_at: null }]), `${tag}2: the row is running, names its model and holds nothing yet`);
+  check((await start(c1)).status === 'already' && (await start(c1, 100, true)).status === 'already', `${tag}2: while it is running nothing else starts, asked again or not`);
+  await finish(first.run_id);
+  check((await start(c1)).status === 'already', `${tag}2: a second request starts nothing once a run was made`);
+  const second = await start(c1, 100, true);
+  check(second.status === 'started' && second.run_number === 2, `${tag}2: asked again, one more starts`, JSON.stringify(second));
+  await finish(second.run_id, 'failed');
+  check((await start(c1, 100, true)).status === 'no_more' && (await start(c1)).status === 'no_more', `${tag}2: and never a third`);
+  check(same(await runsOf(c1), [{ run_number: 1, status: 'done' }, { run_number: 2, status: 'failed' }]), `${tag}2: the check holds its two runs`);
+  check(/source_check_runs_one_per_number/.test(await refused(db, "INSERT INTO public.source_check_runs (check_id, run_number, status) VALUES ($1, 2, 'running')", [c1])) && /source_check_runs_number_check/.test(await refused(db, "INSERT INTO public.source_check_runs (check_id, run_number, status) VALUES ($1, 3, 'running')", [c1])), `${tag}2: for every writer: no second row for a number, and no number past two`);
+  check((await start('f0410000-0000-4000-8000-0000000000ff')).status === 'not_found', `${tag}2: a check that is not there starts nothing`);
+
+  // ── the cap in any 24 hours, across every realtor ──
+  check((await start(c9, 2)).status === 'daily_limit', `${tag}3: with two runs made today and a cap of two, another realtor's check starts nothing`);
+  check(same(await runsOf(c9), [{ run_number: 0, status: 'daily_limit' }]), `${tag}3: one row says the daily limit was reached`);
+  check((await start(c9, 2)).status === 'daily_limit' && (await runsOf(c9)).length === 1, `${tag}3: asked again past the cap, still one such row`);
+  check((await start(c2, 0)).status === 'daily_limit' && (await start(c2, 2, true)).status === 'daily_limit', `${tag}3: a cap of none holds everything, and asking again does not pass the cap`);
+  check((await one(db, 'SELECT count(*)::int FROM public.source_check_runs WHERE run_number > 0')) === 2, `${tag}3: no run was started past the cap`);
+  // A run from more than 24 hours ago no longer counts (the verifier alone moves a clock).
+  await db.exec('SET session_replication_role = replica');
+  try { await db.query("UPDATE public.source_check_runs SET started_at = now() - interval '25 hours', finished_at = now() - interval '25 hours' WHERE id = $1", [first.run_id]); } finally { await db.exec('SET session_replication_role = origin'); }
+  const late = await start(c9, 2);
+  check(late.status === 'started' && late.run_number === 1, `${tag}3: once a run is more than 24 hours old the cap has room again`, JSON.stringify(late));
+  check(same(await runsOf(c9), [{ run_number: 0, status: 'daily_limit' }, { run_number: 1, status: 'running' }]), `${tag}3: the limit row is not a run: the check still had its first`);
+  check((await start(c2, 2)).status === 'daily_limit', `${tag}3: and the cap is full again`);
+  await finish(late.run_id);
+
+  // ── what a row may hold, and that a finished run never changes ──
+  check(/never changes/.test(await refused(db, "UPDATE public.source_check_runs SET findings = '[]'::jsonb WHERE id = $1", [first.run_id])) && /never changes/.test(await refused(db, "UPDATE public.source_check_runs SET status = 'running', finished_at = NULL WHERE id = $1", [second.run_id])), `${tag}4: a finished run never changes, done or failed`);
+  check(/never changes/.test(await refused(db, "UPDATE public.source_check_runs SET status = 'done' WHERE run_number = 0")), `${tag}4: nor does the row of the daily limit`);
+  const open = await start(c2, 100);
+  check(open.status === 'started', `${tag}4: a run to break rules on`);
+  check(/only by finishing/.test(await refused(db, 'UPDATE public.source_check_runs SET searches = 2 WHERE id = $1', [open.run_id])), `${tag}4: a running run changes only by finishing`);
+  check(/keeps its check/.test(await refused(db, "UPDATE public.source_check_runs SET status = 'done', finished_at = now(), check_id = $2 WHERE id = $1", [open.run_id, c9])), `${tag}4: and never moves to another check`);
+  check(/source_check_runs_empty_unless_done/.test(await refused(db, "UPDATE public.source_check_runs SET status = 'failed', finished_at = now(), findings = $2::jsonb WHERE id = $1", [open.run_id, FINDING])), `${tag}4: a run that did not complete holds no finding`);
+  check(/source_check_runs_finished_set/.test(await refused(db, "UPDATE public.source_check_runs SET status = 'done' WHERE id = $1", [open.run_id])), `${tag}4: a finished run has its finish time`);
+  check(/source_check_runs_searches_check/.test(await refused(db, "UPDATE public.source_check_runs SET status = 'done', finished_at = now(), searches = 9 WHERE id = $1", [open.run_id])), `${tag}4: never more than eight searches`);
+  check(/source_check_runs_findings_shape/.test(await refused(db, "UPDATE public.source_check_runs SET status = 'done', finished_at = now(), findings = '{\"statement\":\"x\"}'::jsonb WHERE id = $1", [open.run_id])), `${tag}4: the findings are a list`);
+  check(/source_check_runs_findings_shape/.test(await refused(db, "UPDATE public.source_check_runs SET status = 'done', finished_at = now(), findings = (SELECT jsonb_agg(g) FROM generate_series(1, 17) g) WHERE id = $1", [open.run_id])), `${tag}4: of sixteen at most`);
+  check(/source_check_runs_limit_row/.test(await refused(db, "INSERT INTO public.source_check_runs (check_id, run_number, status, finished_at) VALUES ($1, 0, 'done', now())", [c2])) && /source_check_runs_status_check/.test(await refused(db, "INSERT INTO public.source_check_runs (check_id, run_number, status, finished_at) VALUES ($1, 2, 'checked', now())", [c2])), `${tag}4: number 0 is the limit row alone, and a state is one of the four`);
+  await finish(open.run_id);
+  // A finished check starts nothing.
+  await db.query("UPDATE public.verification_checks SET status = 'done' WHERE id = $1", [c2]);
+  check((await start(c2, 100, true)).status === 'closed', `${tag}4: a finished check starts no run`);
+
+  // ── row level security: no realtor reads the table ──
+  const asUser = async (uid, fn) => { await db.exec(`SET request.jwt.claim.sub = '${uid}'; SET ROLE authenticated`); try { return await fn(); } finally { await db.exec('RESET ROLE; RESET request.jwt.claim.sub'); } };
+  const asAnon = async (fn) => { await db.exec('SET ROLE anon'); try { return await fn(); } finally { await db.exec('RESET ROLE'); } };
+  check((await one(db, "SELECT count(*)::int FROM public.source_check_runs r JOIN public.verification_checks c ON c.id = r.check_id WHERE c.profile_id = $1 AND r.status = 'done'", [ID.other])) === 1 && (await one(db, "SELECT count(*)::int FROM public.source_check_runs r JOIN public.verification_checks c ON c.id = r.check_id WHERE c.profile_id = $1 AND r.status = 'done'", [ID.me])) === 2, `${tag}5: each realtor has findings to be read (the server's own read)`);
+  check((await asUser(ID.other, () => one(db, 'SELECT count(*)::int FROM public.verification_checks'))) === 1, `${tag}5: a realtor still reads their own checks, as db/036 lets them`);
+  for (const [who, uid, theirs] of [['one realtor', ID.me, c9], ['the other realtor', ID.other, c1]]) {
+    check(/permission denied/.test(await asUser(uid, () => refused(db, 'SELECT findings FROM public.source_check_runs WHERE check_id = $1', [theirs]))), `${tag}5: ${who} cannot read the other's findings`);
+    check(/permission denied/.test(await asUser(uid, () => refused(db, 'SELECT count(*) FROM public.source_check_runs'))), `${tag}5: nor their own from the table: the server's route is the only reader`);
+    check(/permission denied/.test(await asUser(uid, () => refused(db, 'SELECT r.findings FROM public.verification_checks c JOIN public.source_check_runs r ON r.check_id = c.id'))), `${tag}5: nor through a check they may read`);
+    check(/permission denied/.test(await asUser(uid, () => refused(db, "UPDATE public.source_check_runs SET findings = '[]'::jsonb"))) && /permission denied/.test(await asUser(uid, () => refused(db, 'DELETE FROM public.source_check_runs'))) && /permission denied/.test(await asUser(uid, () => refused(db, "INSERT INTO public.source_check_runs (check_id, run_number, status) VALUES ($1, 1, 'running')", [theirs]))), `${tag}5: nor write, change or delete a run`);
+    check(/permission denied/.test(await asUser(uid, () => refused(db, 'SELECT public.start_source_check($1, 100, true, $2)', [theirs, 'x']))), `${tag}5: nor start one past the server`);
+  }
+  for (const sql of ['SELECT count(*) FROM public.source_check_runs', 'DELETE FROM public.source_check_runs', "SELECT public.start_source_check('f0410000-0000-4000-8000-0000000000ff', 100, false, 'x')"]) check(/permission denied/.test(await asAnon(() => refused(db, sql))), `${tag}5: anon is refused (${sql.split(' ').slice(0, 2).join(' ')})`);
+  // With row level security on and no policy, even a role granted the table would read no row.
+  await db.exec('GRANT SELECT ON public.source_check_runs TO authenticated');
+  try { check((await asUser(ID.me, () => one(db, 'SELECT count(*)::int FROM public.source_check_runs'))) === 0 && (await asUser(ID.other, () => one(db, 'SELECT count(*)::int FROM public.source_check_runs'))) === 0, `${tag}5: and were the table ever granted by mistake, row level security with no policy still shows neither realtor a row`); }
+  finally { await db.exec('REVOKE ALL ON public.source_check_runs FROM authenticated'); }
+
+  // ── the file again ──
+  const shape = await catalog041(db); const held = await rows(db, 'SELECT * FROM public.source_check_runs ORDER BY id');
+  check(held.length === 6, `${tag}6: six rows before the second run`, String(held.length));
+  await step(db, `${tag}6 (041 again)`, FILES.m041);
+  check(same(await catalog041(db), shape), `${tag}6: a second run leaves every column, constraint, index, policy, trigger and grant as they were`);
+  check(same(await rows(db, 'SELECT * FROM public.source_check_runs ORDER BY id'), held), `${tag}6: and every row`);
+  check(/never changes/.test(await refused(db, "UPDATE public.source_check_runs SET searches = 1 WHERE id = $1", [first.run_id])) && (await start(c1, 100, true)).status === 'no_more' && /permission denied/.test(await asUser(ID.me, () => refused(db, 'SELECT count(*) FROM public.source_check_runs'))), `${tag}6: the rules still hold after it`);
+
+  // ── a check is deleted: its runs go with it. Then everything this function added. ──
+  await db.exec('SET session_replication_role = replica');
+  try { await db.query('DELETE FROM public.credit_ledger WHERE check_id = $1', [c9]); } finally { await db.exec('SET session_replication_role = origin'); }
+  await db.query('DELETE FROM public.applications WHERE id = $1', [V041.app3]);
+  check((await one(db, 'SELECT count(*)::int FROM public.verification_checks WHERE id = $1', [c9])) === 0 && (await one(db, 'SELECT count(*)::int FROM public.source_check_runs WHERE check_id = $1', [c9])) === 0 && (await one(db, 'SELECT count(*)::int FROM public.source_check_runs')) === 4, `${tag}7: deleting an applicant takes their check and its runs, and no other`);
+  await db.exec('SET session_replication_role = replica');
+  try {
+    for (const t of ['source_check_runs', 'credit_ledger', 'verification_checks', 'verification_consents']) await db.exec(`DELETE FROM public.${t}`);
+    await db.query('DELETE FROM public.listing_applicants WHERE id = ANY($1)', [[V041.mine1, V041.mine2, V041.theirs]]);
+    await db.query('DELETE FROM public.applications WHERE id = ANY($1)', [[V041.app1, V041.app2, V041.app3]]);
+  } finally { await db.exec('SET session_replication_role = origin'); }
+
+  // Where db/036 has not run the file says so and creates nothing.
+  const empty = new PGlite();
+  try { let said = null; try { await empty.exec(read(FILES.m041)); } catch (e) { said = e.message || String(e); } check(/run db\/036-verification\.sql first/.test(String(said)) && (await one(empty, "SELECT to_regclass('public.source_check_runs') IS NULL")) === true, `${tag}8: where db/036 has not run the file says so and creates nothing`, String(said)); }
   finally { await empty.close(); }
 }
 

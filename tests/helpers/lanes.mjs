@@ -76,6 +76,12 @@
 // the footer walk in lane a, while the taps walk in lane a stopped at its first check after 15s of
 // its usual 60 to 80s; with the taps walk whole, lane a would run about 60s past the others, so the
 // footer walk runs in lane b and the Terms line walk in lane c.
+// source-check added one walk: the founder's panel, the realtor's item and the switch
+// (tests/routes/sourceCheckWebkit.test.mjs, port 3226, with a server of its own,
+// tests/helpers/fakeSourceCheckServer.mjs, about 28s in WebKit and 85s in Chrome) in lane a. Its
+// gate measured 799s, 784s and 774s in WebKit and 992s, 887s and 868s in Chrome (2026-12-17),
+// lane a the longest by 124s in Chrome, so the name and birth date walk (about 18s and 47s) moved
+// from lane a to lane c, the shortest in both.
 export const LANES = Object.freeze({
   a: Object.freeze([
     'backWebkit', 'tapsWebkit', 'edgeWebkit', 'zoomWebkit',
@@ -83,9 +89,9 @@ export const LANES = Object.freeze({
     'eveningWebkit',
     'verifyRequestWebkit',
     'editCheckCleanWebkit',
-    'nameBirthWebkit',
     'pilotWebkit',
     'editCheckPhotoWebkit', 'reconsiderWebkit',
+    'sourceCheckWebkit',
   ]),
   b: Object.freeze([
     'onePlaceWebkit', 'wideWebkit', 'shellWebkit', 'nativeWebkit', 'listingsDeskWebkit', 'revealWebkit', 'doorRolloutWebkit',
@@ -108,6 +114,7 @@ export const LANES = Object.freeze({
     'tourWebkit',
     'prescreenWebkit',
     'termsLineWebkit',
+    'nameBirthWebkit',
   ]),
 });
 export const AFTER = Object.freeze([]);
